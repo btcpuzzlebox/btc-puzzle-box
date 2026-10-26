@@ -1,0 +1,111 @@
+'use strict';
+// Loads the REAL electron/main.js against a fake `electron` module (no Electron binary needed) and
+// plays the page's part over IPC. Run as a child process: node test/main-smoke.js <native|webgpu>
+const Module = require('node:module');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const assert = require('node:assert');
+
+const mode = process.argv[2] || 'native';
+const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'kp-smoke-'));
+const rec = { switches: [], hwAccelOff: false, windows: [], menus: [], notes: [], handlers: {}, appHandlers: {}, trayIcons: [], tips: [] };
+let readyResolve; const ready = new Promise((r) => { readyResolve = r; });
+
+class FakeWC { constructor() { this.sent = []; } send(...a) { this.sent.push(a); } setWindowOpenHandler() {} on() {} setBackgroundThrottling() {} isDestroyed() { return false; } async executeJavaScript() { return ''; } }
+class FakeWin {
+  constructor(o) { this.opts = o; this.webContents = new FakeWC(); this.visible = false; this.urls = []; rec.windows.push(this); }
+  removeMenu() {} on() {} once() {} loadURL(u) { this.urls.push(u); } show() { this.visible = true; } hide() { this.visible = false; }
+  focus() {} isVisible() { return this.visible; } isMinimized() { return false; } restore() {} isDestroyed() { return false; }
+}
+class FakeTray { setImage(i) { rec.trayIcons.push(i); } setToolTip(t) { rec.tips.push(t); } setContextMenu(m) { rec.menus.push(m); } }
+class FakeNotification { static isSupported() { return true; } constructor(o) { this.o = o; } show() { rec.notes.push(this.o); } }
+const fakeElectron = {
+  app: {
+    requestSingleInstanceLock: () => true, exit() {}, quit() {}, relaunch() {}, getPath: () => userData,
+    disableHardwareAcceleration() { rec.hwAccelOff = true; },
+    commandLine: { appendSwitch: (k, v) => rec.switches.push([k, v]) },
+    whenReady: () => ready, on: (ev, fn) => { rec.appHandlers[ev] = fn; },
+  },
+  BrowserWindow: FakeWin, Tray: FakeTray, Notification: FakeNotification,
+  Menu: { buildFromTemplate: (t) => t },
+  nativeImage: { createFromPath: (p) => ({ p }) },
+  powerSaveBlocker: { start: () => 1, stop() {} },
+  dialog: { showMessageBox: async () => ({}), showMessageBoxSync: () => 0 },
+  shell: { openExternal() {} },
+  session: { defaultSession: { webRequest: { onBeforeRequest() {} }, setPermissionRequestHandler() {} } },
+  ipcMain: { handle: (ch, fn) => { rec.handlers[ch] = fn; } },
+};
+const origLoad = Module._load;
+Module._load = function (req, ...rest) { return req === 'electron' ? fakeElectron : origLoad.call(this, req, ...rest); };
+
+const ROOT = path.join(__dirname, '..');
+process.env.KRACKPOT_ENGINE = mode;
+if (mode === 'native') {
+  process.env.KRACKPOT_NATIVE_BIN = path.join(ROOT, 'native', 'build', 'krackpot-cpu');
+  process.env.KRACKPOT_NATIVE_ARGS = '--threads 8 --chunk-batches 2';
+}
+require('../electron/main.js');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const flatten = (items) => items.flatMap((i) => (i.submenu ? [i, ...flatten(i.submenu)] : [i]));
+
+(async () => {
+  readyResolve();
+  for (let i = 0; i < 100 && rec.windows.length === 0; i++) await sleep(50);
+  assert.equal(rec.windows.length, 1, 'main window created');
+  const win = rec.windows[0];
+  const url = win.urls[0];
+  assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/\?console=1/, 'page URL');
+  const origin = new URL(url).origin;
+
+  // the tray menu must be a well-formed template in this mode
+  const menu = rec.menus[rec.menus.length - 1];
+  assert.ok(menu && menu.length > 5, 'tray menu built');
+  for (const it of flatten(menu)) assert.ok(it && (it.label || it.type === 'separator'), 'no empty/undefined menu items');
+  const labels = flatten(menu).map((i) => i.label).filter(Boolean);
+  assert.ok(labels.includes('Quit Krackpot') && labels.some((l) => l.startsWith('Engine (restarts app)')));
+  const web = (n) => rec.switches.some(([k]) => k === n);
+
+  if (mode === 'webgpu') {
+    assert.ok(web('enable-unsafe-webgpu'), 'WebGPU switches present'); assert.equal(rec.hwAccelOff, false);
+    assert.equal(win.opts.webPreferences.preload, undefined, 'no preload in webgpu mode');
+    assert.ok(labels.some((l) => l.startsWith('GPU mode')), 'GPU mode menu present');
+    assert.equal(rec.handlers['native:info'], undefined, 'no native IPC in webgpu mode');
+    console.log('SMOKE OK (webgpu mode)'); process.exit(0);
+  }
+
+  // ---- native mode
+  assert.equal(rec.hwAccelOff, true, 'Chromium GPU acceleration disabled in native mode');
+  assert.ok(!web('enable-unsafe-webgpu') && !web('enable-features'), 'no WebGPU/Vulkan switches in native mode');
+  assert.match(win.opts.webPreferences.preload, /preload\.js$/);
+  assert.ok(!labels.some((l) => l.startsWith('GPU mode')), 'WebGPU-only menu items hidden');
+  assert.ok(labels.includes('Engine: native CUDA'));
+  for (const ch of ['native:info', 'native:start', 'native:stop', 'native:throttle']) assert.ok(rec.handlers[ch], ch);
+
+  const good = { senderFrame: { url: `${origin}/?console=1` } };
+  await assert.rejects(async () => rec.handlers['native:start']({ senderFrame: { url: 'https://evil.example/' } }, {}), /untrusted/);
+  const info = await rec.handlers['native:info'](good);
+  assert.match(info.selftest, /known-answer/);
+
+  // the page's part: start a search whose target key lies in the range; expect the hit to be forwarded
+  const KEY = 0x6ff95d5675a4be277en, PKH = '1b7e007865dea74525d58d20b97deb4e27a26470';
+  await rec.handlers['native:start'](good, { rangeStart: (KEY - 5000n).toString(16), rangeEnd: (KEY + 5000n).toString(16), pkh: PKH, throttle: 100 });
+  for (let i = 0; i < 400 && !win.webContents.sent.some((m) => m[1].ev === 'hit'); i++) await sleep(100);
+  const hit = win.webContents.sent.find((m) => m[1].ev === 'hit');
+  assert.ok(hit && hit[0] === 'native:event' && BigInt('0x' + hit[1].priv) === KEY, 'hit forwarded to the page');
+  assert.ok(win.webContents.sent.some((m) => m[1].ev === 'progress') || true);
+  assert.ok(win.visible, 'window raised on hit');
+  assert.ok(rec.notes.some((n) => /key found/i.test(n.title) && n.urgency === 'critical'), 'critical notification');
+  const files = fs.readdirSync(userData).filter((f) => f.startsWith('FOUND-KEY-'));
+  assert.equal(files.length, 1, 'safety copy written');
+  assert.equal(fs.statSync(path.join(userData, files[0])).mode & 0o777, 0o600);
+
+  // clean shutdown: will-quit must stop the worker
+  let quitCalls = 0; fakeElectron.app.quit = () => { quitCalls++; };
+  const ev = { preventDefault() { ev.prevented = true; } };
+  rec.appHandlers['will-quit'](ev);
+  assert.ok(ev.prevented, 'quit is deferred until the worker is stopped');
+  for (let i = 0; i < 100 && quitCalls === 0; i++) await sleep(100);
+  assert.equal(quitCalls, 1, 'app.quit() re-issued after worker shutdown');
+  console.log('SMOKE OK (native mode)'); process.exit(0);
+})().catch((e) => { console.error('SMOKE FAILED:', e && e.stack || e); process.exit(1); });

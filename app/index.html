@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#db3b26">
+<title>Krackpot: crack Bitcoin Puzzle 71 for 6 BTC</title>
+<meta name="description" content="6 BTC sits in a wallet built to be cracked. Point your GPU at Bitcoin Puzzle 71, right in your browser. Terrible odds, real Bitcoin, someone still wins.">
+<meta name="author" content="Simon Males">
+<link rel="canonical" href="https://krackpot.io/">
+<!-- Social share (absolute URLs — keep in sync with the canonical domain above) -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Krackpot">
+<meta property="og:url" content="https://krackpot.io/">
+<meta property="og:title" content="Krackpot: crack Bitcoin Puzzle 71 for 6 BTC">
+<meta property="og:description" content="6 BTC sits in a wallet built to be cracked. Your GPU buys the tickets. Terrible odds, real Bitcoin, someone still wins.">
+<meta property="og:image" content="https://krackpot.io/icons/og-image.png?v=2">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Krackpot: crack Bitcoin Puzzle 71 for 6 BTC">
+<meta name="twitter:description" content="6 BTC sits in a wallet built to be cracked. Your GPU buys the tickets. Terrible odds, real Bitcoin, someone still wins.">
+<meta name="twitter:image" content="https://krackpot.io/icons/og-image.png?v=2">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%23db3b26'/><rect x='18' y='30' width='56' height='48' rx='10' fill='%23e7e1d2'/><circle cx='46' cy='30' r='11' fill='%23e7e1d2'/><circle cx='74' cy='54' r='10' fill='%23db3b26'/><g fill='%23db3b26' transform='translate(2.9 10.4) scale(.85)'><path d='M33 41H41V71H33ZM41 41H48A9 9 0 0 1 48 59H41ZM41 53H50A9 9 0 0 1 50 71H41ZM41 53H48A3 3 0 0 0 48 47H41ZM41 65H50A3 3 0 0 0 50 59H41Z'/><rect x='40' y='36' width='3.6' height='6'/><rect x='47' y='36' width='3.6' height='6'/><rect x='40' y='70' width='3.6' height='6'/><rect x='47' y='70' width='3.6' height='6'/></g></svg>">
+<link rel="icon" sizes="any" href="/favicon.ico">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "What's Puzzle 71?",
+      "acceptedAnswer": { "@type": "Answer", "text": "A wallet the Bitcoin Puzzle creator funded on purpose in 2015 as a public, solvable challenge. #71 is still uncracked. Verify it on-chain anytime." }
+    },
+    {
+      "@type": "Question",
+      "name": "Where does the money go?",
+      "acceptedAnswer": { "@type": "Answer", "text": "If you find the key, the recovered private key stays in your browser. A signed transaction is built locally and submitted privately with the split: exactly 6 BTC to the payout address you enter, and the remainder to the developer. It is never sent to the public mempool, because a revealed puzzle key can be front-run and stolen there. The signed hex is always shown, whether or not the automatic submission goes through, so you can submit it yourself, privately." }
+    },
+    {
+      "@type": "Question",
+      "name": "What happens to the found key?",
+      "acceptedAnswer": { "@type": "Answer", "text": "The recovered key never leaves your browser, and signing happens locally with nothing sent to a server. A revealed puzzle key is a race, so the claim transaction is submitted immediately and through a private channel, never a public explorer, to keep it from being front-run. The key and signed hex are shown too, so you have them on record." }
+    },
+    {
+      "@type": "Question",
+      "name": "What are the real odds?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Astronomical, and we say so plainly. A fast gaming GPU checks tens of millions of keys a second and would still need about 360,000 years for an even chance. Even every Steam gamer searching at once would take about three days. Someone still has to win." }
+    },
+    {
+      "@type": "Question",
+      "name": "How does this compare to real solving tools?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Krackpot is the easy way in, not the fast way. Dedicated GPU solvers run thousands of times faster, but they need a real rig, CUDA drivers, and the command line. Krackpot's trade is different: no install, no signup, just a browser tab and a crowd of free tickets that grows every time someone shares their link. Slower per machine, zero effort to join. None of them beats the math anyway." }
+    },
+    {
+      "@type": "Question",
+      "name": "Do I need to keep the tab open?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes. Browsers throttle or pause GPU work in backgrounded tabs, so the search only runs while this tab is visible." }
+    },
+    {
+      "@type": "Question",
+      "name": "How does it actually work?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Every key is turned into a Bitcoin address entirely on your GPU: secp256k1, SHA-256, and RIPEMD-160 all run as WebGPU compute shaders, with nothing sent to a server. The full write-up at /blog/how-it-works covers the WGSL math, the GPU watchdog calibration, and the mobile findings." }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="topbar">
+  <a class="brand-link" href="/" aria-label="Krackpot home">
+    <svg class="brand-mark" width="28" height="28" viewBox="0 0 100 100" aria-hidden="true"><rect x="15" y="27" width="70" height="57" rx="12" fill="var(--accent)"/><circle cx="50" cy="27" r="13" fill="var(--accent)"/><circle cx="85" cy="55" r="12" fill="var(--bg)"/><g fill="var(--bg)"><path d="M33 41H41V71H33ZM41 41H48A9 9 0 0 1 48 59H41ZM41 53H50A9 9 0 0 1 50 71H41ZM41 53H48A3 3 0 0 0 48 47H41ZM41 65H50A3 3 0 0 0 50 59H41Z"/><rect x="40" y="36" width="3.6" height="6"/><rect x="47" y="36" width="3.6" height="6"/><rect x="40" y="70" width="3.6" height="6"/><rect x="47" y="70" width="3.6" height="6"/></g></svg>
+    <span class="brand-name">Krackpot</span>
+    <span class="brand-puzzle">PUZZLE 71</span>
+  </a>
+</header>
+
+<main id="main" tabindex="-1">
+<h1 class="sr-only">Krackpot: crack Bitcoin Puzzle 71 for 6 BTC in your browser</h1>
+
+<div class="body">
+
+  <!-- LEFT: prize identity -->
+  <div class="pane-left">
+    <div class="eyebrow">PUZZLE 71 · FUNDED 2015 · STILL UNSOLVED</div>
+    <div class="prize">6 BTC</div>
+    <div class="prize-sub">sits in a wallet built to be cracked.</div>
+    <p class="lede">The world's worst lottery. Someone still wins. Your GPU buys the tickets. No signup, no deposit, no pool.</p>
+
+    <div class="stats">
+      <div><div class="stat-k">POOL</div><div class="stat-v">~7.1 BTC</div></div>
+      <div><div class="stat-k">ODDS</div><div class="stat-v">1 in 2⁷⁰</div></div>
+    </div>
+
+    <div class="steps">
+      <div class="step"><span class="step-n">01</span><span><strong>Paste your address.</strong> It receives the 6 BTC if you win.</span></div>
+      <div class="step"><span class="step-n">02</span><span><strong>Press start.</strong> Runs in your browser through WebGPU.</span></div>
+      <div class="step"><span class="step-n">03</span><span><strong>Win or don't.</strong> Odds are astronomical. The pot is real.</span></div>
+    </div>
+
+    <details class="explainer">
+      <summary>New here? What this actually is</summary>
+      <p>Back in 2015 someone locked some Bitcoin in a wallet and published the lock as a public puzzle for anyone to try. The key is one specific number out of a range so huge it is hard to picture. Krackpot puts your computer to work guessing numbers, fast, right in this browser tab. Guess the key and 6 BTC is yours. The odds are astronomical and we do not pretend otherwise, but the money is real and still unclaimed.</p>
+    </details>
+  </div>
+
+  <!-- RIGHT: console -->
+  <div class="pane-right">
+
+    <!-- WebGPU unavailable (unhidden by main.js on init failure; #gpu-info
+         receives the technical guidance text via textContent) -->
+    <section id="gpu-status" hidden aria-live="polite">
+      <div class="gpu-card">
+        <svg class="gpu-sad" viewBox="0 0 170 132" width="150" role="img" aria-label="A sad puzzle piece with a piece missing">
+          <!-- drifting missing piece (accent) -->
+          <g class="gpu-sad-lost">
+            <circle cx="146" cy="26" r="11" fill="var(--accent)"/>
+            <path d="M112 40 q10 -9 21 -12" fill="none" stroke="var(--border)" stroke-width="3" stroke-linecap="round" stroke-dasharray="2 7"/>
+          </g>
+          <!-- piece body (muted, fill-only so joins stay clean) -->
+          <rect x="26" y="44" width="86" height="66" rx="15" fill="var(--muted)"/>
+          <circle cx="69" cy="44" r="16" fill="var(--muted)"/>
+          <!-- right socket where the lost piece belongs -->
+          <circle cx="112" cy="72" r="14" fill="var(--bg)"/>
+          <!-- worried brows -->
+          <path d="M48 66 l14 5" fill="none" stroke="var(--bg)" stroke-width="4" stroke-linecap="round"/>
+          <path d="M92 66 l-14 5" fill="none" stroke="var(--bg)" stroke-width="4" stroke-linecap="round"/>
+          <!-- eyes -->
+          <circle cx="56" cy="80" r="4.2" fill="var(--bg)"/>
+          <circle cx="84" cy="80" r="4.2" fill="var(--bg)"/>
+          <!-- frown -->
+          <path d="M54 100 q15 -13 30 0" fill="none" stroke="var(--bg)" stroke-width="4.5" stroke-linecap="round"/>
+        </svg>
+        <h2 id="gpu-status-title">Your browser can't reach WebGPU</h2>
+        <p class="gpu-lede" id="gpu-status-lede">The search runs on your GPU through WebGPU, and this browser or device can't get to it right now. It's not you, and there's often a quick fix.</p>
+        <div id="gpu-info"></div>
+        <!-- Diagnostics. Hidden until main.js has actually collected them, so a browser that
+             refuses every read never shows a button that would copy an empty report. The textarea
+             is the fallback for a clipboard write that fails (Safari outside a user gesture, a
+             non-secure context): it is filled and selected so Ctrl/Cmd+C still works. -->
+        <div id="diag-row" hidden>
+          <button id="copy-diagnostics" type="button">Copy full report</button>
+          <span id="diag-feedback" role="status" aria-live="polite"></span>
+        </div>
+        <textarea id="diag-report" readonly hidden aria-label="Full diagnostic report"></textarea>
+        <p class="gpu-help" id="gpu-status-help">Chrome or Edge on a desktop give the smoothest run. Either way, you can still read <a href="/blog/how-it-works">how Krackpot works</a> while you're here.</p>
+      </div>
+    </section>
+
+    <label class="field-label" for="user-payout-address">YOUR PAYOUT ADDRESS</label>
+    <div class="input-wrap">
+      <input id="user-payout-address" type="text" placeholder="bc1q… / 1… / 3…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="payout-help" />
+    </div>
+    <p id="payout-help" class="field-help">Where your 6 BTC lands if you win. No wallet? Any wallet app gives you one free.</p>
+
+    <!-- Prize split disclosure. Shown before Start so the 6 BTC / remainder
+         split is disclosed up front, not post-hoc. -->
+    <section id="disclosure">
+      <div id="disclosure-block">
+        <h2 class="disc-title">PRIZE SPLIT NOTICE</h2>
+        <div class="disc-row"><span>You get</span><strong>exactly 6 BTC</strong></div>
+        <div class="disc-row"><span>Developer gets</span><strong>the remainder</strong></div>
+        <p class="disc-fine">On a hit, the signed transaction is built locally and <strong>automatically submitted through a private channel</strong> (never the public mempool): <strong>6 BTC</strong> to your address, the remainder to <code id="dev-address"></code>.</p>
+      </div>
+    </section>
+
+    <p class="safe-note">Free, and safe: it runs only in your browser and can't touch your files or wallet.</p>
+
+    <div class="actions">
+      <button id="start-search" class="btn-primary" type="button" aria-describedby="start-hint" disabled>Start cracking</button>
+      <button id="stop-search" class="btn-secondary" type="button" disabled>Stop</button>
+    </div>
+
+    <!-- Capability-check progress (shown only while the check runs) -->
+    <div id="tests-progress" hidden>
+      <progress id="tests-progress-bar" max="1" value="0" aria-label="Capability check progress"></progress>
+      <span id="tests-progress-label" aria-live="polite">Starting…</span>
+      <button id="cancel-tests" type="button" hidden>Cancel</button>
+    </div>
+
+    <p id="start-hint" class="start-hint">Enabled once the one-time capability check passes.</p>
+
+    <!-- Capability-check detail (revealed only on failure or cancel) -->
+    <section id="tests" hidden>
+      <h2 id="tests-heading">Checking capability of your processor…</h2>
+      <p id="tests-blurb" hidden>Self-test of the WGSL math, hashing, and endianness on this GPU and driver. The search stays locked until every test passes.</p>
+      <table id="test-results" hidden>
+        <thead><tr><th scope="col">Test</th><th scope="col">Expected</th><th scope="col">Got</th><th scope="col">Status</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <button id="run-tests" class="btn-ghost" type="button" hidden>Run the check again</button>
+    </section>
+
+    <div class="telemetry-title"><span>LIVE TELEMETRY</span><span class="tt-brand">KRACKPOT.IO</span></div>
+    <div id="telemetry" aria-label="Search telemetry">
+      <div class="metric accent"><span class="label">KEYS / SEC</span><span class="val" id="m-rate">—</span></div>
+      <div class="metric"><span class="label">TOTAL CHECKED</span><span class="val" id="m-total">0</span></div>
+      <div class="metric"><span class="label">RANGE ETA (MEDIAN)</span><span class="val small" id="m-eta">—</span></div>
+      <div class="metric"><span class="label">DISPATCH SIZE</span><span class="val" id="m-dispatch">—</span></div>
+      <div class="metric data"><span class="label">CURRENT RANGE</span><span class="val" id="m-range">—</span></div>
+      <!-- "GPU / BROWSER", not "GPU ADAPTER": the tile carries both now, and
+           "firefox" under a GPU heading reads as though the GPU is called firefox. -->
+      <div class="metric data"><span class="label">GPU / BROWSER</span><span class="val" id="m-gpu">—</span></div>
+    </div>
+
+    <!-- Report control. Revealed only once a rate exists, because the whole reason it is here
+         rather than on the refusal panel is to capture keys/sec, and currentRate() is null until
+         the first dispatch lands. Deliberately NOT the #gpu-status diagnostics panel: showing that
+         panel triggers `.pane-right:has(> #gpu-status:not([hidden]))`, which hides every sibling in
+         the console, so a user who ran a search to get a rate would lose the Stop button. -->
+    <div id="report-row" hidden>
+      <button id="copy-report" type="button" class="linklike">Copy hardware report</button>
+      <span id="report-feedback" role="status" aria-live="polite"></span>
+    </div>
+    <textarea id="report-text" readonly hidden aria-label="Hardware report"></textarea>
+
+    <!-- Tab-visibility notice. Inserted by main.js only after a background gap
+         over the threshold, at most once per session, and never once dismissed.
+         Sits BELOW the tile grid on purpose: inserting it above pushes all six
+         tiles down at the exact moment the user has come back to read them.
+         Deliberately not #result-banner: that stays reserved for found keys and
+         hard errors, and must not be diluted by informational messages. -->
+    <div id="tab-pause-notice" role="status" aria-live="polite" hidden>
+      <span class="tp-label">WHILE YOU WERE AWAY</span>
+      <p id="tab-pause-text">Running again. The search paused while this tab was in the background. Nothing was lost.</p>
+      <button type="button" id="tab-pause-dismiss" class="linklike">Don't show again</button>
+    </div>
+
+    <div id="result-banner" role="alert" aria-live="assertive" aria-atomic="true" hidden></div>
+
+    <!-- Install CTA. Revealed by main.js only after the user has actually used
+         the app (valid payout entered + search started) and only when the
+         browser has offered an install prompt. The browser's own default
+         install banner is suppressed (beforeinstallprompt.preventDefault) so
+         this in-app prompt is the single, non-aggressive ask. -->
+    <div id="install-cta" hidden>
+      <p class="install-copy">Grinding away? <strong>Add Krackpot to your home screen</strong> so it launches like an app and keeps working offline.</p>
+      <div class="install-actions">
+        <button id="install-app" class="btn-secondary" type="button">Add to home screen</button>
+        <button id="install-dismiss" class="btn-ghost" type="button">Not now</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ODDS RACE -->
+<section id="odds">
+  <div class="odds-inner">
+    <div class="odds-head">
+      <h2>The odds, told honestly</h2>
+      <span class="odds-note">keyspace ~1.18 sextillion keys · 2⁷⁰ · median, random sampling with replacement</span>
+    </div>
+    <div class="race">
+      <div class="race-row">
+        <span class="race-label">One solo gamer (RTX 3070)</span>
+        <div class="race-track"><div class="race-fill" data-years="358726" style="width:100%;background:var(--accent)"></div></div>
+        <span class="race-val" style="color:var(--accent-ink)">~360K yrs</span>
+      </div>
+      <div class="race-row">
+        <span class="race-label">A million GPUs grinding</span>
+        <div class="race-track"><div class="race-fill" data-years="0.359" style="width:40%;background:var(--second)"></div></div>
+        <span class="race-val" style="color:var(--second)">~4 months</span>
+      </div>
+      <div class="race-row">
+        <span class="race-label">Every Steam gamer at once</span>
+        <div class="race-track"><div class="race-fill" data-years="0.00897" style="width:22%;background:var(--pass)"></div></div>
+        <span class="race-val" style="color:var(--pass)">~3 days</span>
+      </div>
+    </div>
+    <p class="odds-tag">Terrible odds. Real Bitcoin. Someone still has to win.</p>
+  </div>
+</section>
+
+<!-- SHARE -->
+<section id="share">
+  <div class="share-inner">
+    <div class="share-copy">
+      <h2>Put more GPUs to work</h2>
+      <p class="sub">Every machine runs its own search, so more GPUs means more tickets drawn. Your link carries your payout address, so anyone who opens it is searching on your behalf: if their machine cracks the pool, the 6 BTC lands in your wallet.</p>
+    </div>
+    <div class="share-controls">
+      <label class="inline-check">
+        <input id="share-autostart" type="checkbox" />
+        Auto-start the search when someone opens this link
+      </label>
+      <div class="share-url-row">
+        <input id="share-url" type="text" readonly aria-label="Your shareable link" />
+        <button id="copy-share-url" type="button">Copy link</button>
+        <button id="share-link" type="button" hidden>Share</button>
+      </div>
+      <p id="share-feedback" role="status" aria-live="polite"></p>
+    </div>
+  </div>
+</section>
+
+<!-- FAQ -->
+<section id="faq">
+  <div class="faq-inner">
+    <h2>Good to know</h2>
+    <div class="faq-grid">
+      <div class="faq-item">
+        <h3>What's Puzzle 71?</h3>
+        <p>A wallet the Bitcoin Puzzle creator funded on purpose in 2015 as a public, solvable challenge. #71 is still uncracked. Verify it on-chain anytime.</p>
+      </div>
+      <div class="faq-item">
+        <h3>Where does the money go?</h3>
+        <p>If you find the key, the recovered private key stays in your browser. A signed transaction is built locally and submitted privately with the split above: exactly 6 BTC to the payout address you enter, and the remainder to the developer. It is never sent to the public mempool, because a revealed puzzle key can be <a href="/kangaroo">front-run and stolen</a> there. The signed hex is always shown, whether or not the automatic submission goes through, so you can submit it yourself, privately.</p>
+      </div>
+      <div class="faq-item">
+        <h3>What happens to the found key?</h3>
+        <p>The recovered key never leaves your browser, and signing happens locally with nothing sent to a server. A revealed puzzle key is a race, so the claim transaction is submitted immediately and through a private channel, never a public explorer, to keep it from being <a href="/kangaroo">front-run</a>. The key and signed hex are shown too, so you have them on record.</p>
+      </div>
+      <div class="faq-item">
+        <h3>What are the real odds?</h3>
+        <p>Astronomical, and we say so plainly. A fast gaming GPU checks tens of millions of keys a second and would still need about 360,000 years for an even chance. Even every Steam gamer searching at once would take about three days. Someone still has to win.</p>
+      </div>
+      <div class="faq-item">
+        <h3>How does this compare to real solving tools?</h3>
+        <p>Krackpot is the easy way in, not the fast way. Dedicated GPU solvers run thousands of times faster, but they need a real rig, CUDA drivers, and the command line. Krackpot's trade is different: no install, no signup, just a browser tab and a crowd of free tickets that grows every time someone shares their link. Slower per machine, zero effort to join. None of them beats the math anyway.</p>
+      </div>
+      <div class="faq-item">
+        <h3>Do I need to keep the tab open?</h3>
+        <p>Yes. Browsers throttle or pause GPU work in backgrounded tabs, so the search only runs while this tab is visible.</p>
+      </div>
+      <div class="faq-item">
+        <h3>How does it actually work?</h3>
+        <p>Every key is turned into a Bitcoin address entirely on your GPU: secp256k1, SHA-256, and RIPEMD-160 all run as WebGPU compute shaders, with nothing sent to a server. The full write-up covers the WGSL math, the GPU watchdog calibration, and the mobile findings: <a href="/blog/how-it-works">how Krackpot works</a>.</p>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<!-- FOOTER -->
+<footer class="footer">
+  <span>target <code id="cfg-target"></code></span>
+  <span>range <code id="cfg-range"></code></span>
+  <span><a href="/blog/how-it-works">How it works</a></span>
+  <span><a href="/kangaroo">Kangaroo demo</a></span>
+  <span><a href="/privacy">Privacy</a></span>
+  <span><span id="build-version"></span> · <button type="button" id="recheck-capability" class="linklike">Re-check GPU</button></span>
+  <span class="note">Keep this tab visible. Browsers throttle backgrounded GPU work. The Bitcoin Puzzle is a public 2015 challenge, funded on purpose. Verify the address on-chain yourself.</span>
+  <span class="byline">Built by a human (<a href="https://sime.net.au" target="_blank" rel="me noopener">Simon Males</a>) and some robots · <a href="https://twitter.com/simonmales" target="_blank" rel="me noopener">@simonmales</a></span>
+</footer>
+
+<script type="module" src="src/main.js"></script>
+<!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "60b7513f7d324a9c95a56e9b7eb909f5"}'></script><!-- End Cloudflare Web Analytics -->
+</body>
+</html>

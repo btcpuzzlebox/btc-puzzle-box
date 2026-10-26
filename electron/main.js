@@ -1,0 +1,417 @@
+'use strict';
+const {
+  app, BrowserWindow, Tray, Menu, nativeImage, Notification, powerSaveBlocker, dialog, shell, session, ipcMain,
+} = require('electron');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const { loadConfig } = require('./config');
+const { startServer } = require('./server');
+const { initialStatus, reduceStatus, redact, formatRate, GPU_FAILURE_RE } = require('./status');
+const { isValidBitcoinAddress } = require('./address');
+const { NativeEngine } = require('./native');
+const { setupNative } = require('./native-glue');
+
+if (!app.requestSingleInstanceLock()) { app.exit(0); return; }
+
+const ROOT = path.join(__dirname, '..');
+const WEB_ROOT = path.join(ROOT, 'app');
+const asset = (n) => path.join(ROOT, 'build', n);
+const { cfg, save } = loadConfig(app.getPath('userData'));
+
+// ---------------------------------------------------------------- engine selection
+// "native": a CUDA worker process does the search (native/); "webgpu": the page does it in Chromium.
+// auto = native when the worker binary exists, and WebGPU for one launch after a native failure.
+const nativeBin = [process.env.KRACKPOT_NATIVE_BIN,
+  path.join(process.resourcesPath || '', 'native', 'krackpot-cuda'),
+  path.join(ROOT, 'native', 'build', 'krackpot-cuda')]
+  .filter(Boolean).find((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } });
+const ENGINES = ['auto', 'native', 'webgpu'];
+const engineCfg = ENGINES.includes(process.env.KRACKPOT_ENGINE) ? process.env.KRACKPOT_ENGINE
+  : (ENGINES.includes(cfg.engine) ? cfg.engine : 'auto');
+const fallbackNow = engineCfg === 'auto' && cfg.nativeFallback;
+if (cfg.nativeFallback) { cfg.nativeFallback = false; save(); }
+const useNative = !!nativeBin && engineCfg !== 'webgpu' && !fallbackNow;
+const native = { engine: null, down: false };
+
+// ---------------------------------------------------------------- GPU profiles
+// Same idea as run-ubuntu.sh: Chromium on Linux needs the right Vulkan/ANGLE flags to
+// reach a real GPU, and which set works depends on driver + session. Flags can only be
+// set before startup, so a failed profile is recorded and the app relaunches with the next.
+const PROFILES = {
+  default: { features: ['Vulkan'], switches: [] },
+  vulkan: { features: ['Vulkan'], switches: [['use-angle', 'vulkan']] },
+  'vulkan-x11': {
+    features: ['Vulkan', 'VulkanFromANGLE', 'DefaultANGLEVulkan'],
+    switches: [['use-vulkan', 'native'], ['use-angle', 'vulkan'], ['ozone-platform', 'x11']],
+  },
+  'vulkan-nosurface': { features: ['Vulkan'], switches: [['use-angle', 'vulkan'], ['disable-vulkan-surface']] },
+  native: { features: [], switches: [] },
+};
+const ORDER = Object.keys(PROFILES);
+
+const envProfile = process.env.KRACKPOT_GPU_PROFILE;
+const profileLocked = !!envProfile || cfg.gpu.locked;
+let profile = envProfile && PROFILES[envProfile] ? envProfile : (PROFILES[cfg.gpu.profile] ? cfg.gpu.profile : 'default');
+
+const sw = (k, v) => (v === undefined ? app.commandLine.appendSwitch(k) : app.commandLine.appendSwitch(k, v));
+sw('ozone-platform-hint', 'auto');
+// A hidden/tray window must keep running at full speed.
+sw('disable-background-timer-throttling');
+sw('disable-renderer-backgrounding');
+sw('disable-backgrounding-occluded-windows');
+sw('disable-features', 'IntensiveWakeUpThrottling,CalculateNativeWinOcclusion');
+if (useNative) {
+  // The page does no GPU work in native mode: keep Chromium off the NVIDIA GPU entirely (no VRAM, no wake-ups).
+  app.disableHardwareAcceleration();
+} else {
+  sw('enable-unsafe-webgpu');
+  sw('ignore-gpu-blocklist');
+  if (PROFILES[profile].features.length) sw('enable-features', PROFILES[profile].features.join(','));
+  for (const [k, v] of PROFILES[profile].switches) sw(k, v);
+}
+if (process.env.KRACKPOT_EXTRA_FLAGS) {
+  for (const f of process.env.KRACKPOT_EXTRA_FLAGS.split(/\s+/).filter(Boolean)) {
+    const [k, v] = f.replace(/^--/, '').split('=');
+    sw(k, v);
+  }
+}
+
+// ---------------------------------------------------------------- state
+let win = null, tray = null, web = null, quitting = false, blockerId = null;
+let status = initialStatus();
+let gpuFatalShown = false;
+const startHidden = process.argv.includes('--hidden') || cfg.startHidden;
+
+const relaunch = () => {
+  quitting = true;
+  try { native.engine?.proc?.kill('SIGTERM'); } catch { /* it also exits when its stdin closes */ }
+  const opts = process.env.APPIMAGE ? { execPath: process.env.APPIMAGE, args: process.argv.slice(1) } : {};
+  app.relaunch(opts);
+  app.exit(0);
+};
+
+function notify(title, body, urgency = 'normal') {
+  try { if (Notification.isSupported()) new Notification({ title, body, urgency, icon: asset('icon.png') }).show(); }
+  catch { /* notifications are best-effort */ }
+}
+
+// ---------------------------------------------------------------- page / log bridge
+const pageUrl = () => {
+  const q = new URLSearchParams({ console: '1' });
+  if (cfg.autoStartSearch && isValidBitcoinAddress(cfg.pay)) { q.set('autostart', '1'); q.set('pay', cfg.pay); }
+  if (cfg.throttle < 100) q.set('throttle', String(cfg.throttle));
+  return `${web.origin}/?${q}`;
+};
+
+function onLogLine(raw) {
+  console.log(redact(raw));
+  status = reduceStatus(status, raw);
+  if (GPU_FAILURE_RE.test(raw)) handleGpuFailure(raw);
+  else if (/GPU adapter:/.test(raw)) handleGpuOk();
+  if (/HIT verified/.test(raw)) {
+    showWindow();
+    notify('Krackpot: puzzle key found!',
+      'Open the window now. The private key and signed transaction are on screen. Save the key before closing anything.',
+      'critical');
+  }
+  refresh();
+}
+
+function handleGpuOk() {
+  if (useNative || profileLocked) return;
+  if (cfg.gpu.profile !== profile || cfg.gpu.tried.length) {
+    cfg.gpu = { profile, tried: [], locked: false };
+    save();
+  }
+}
+
+function handleGpuFailure(raw) {
+  if (useNative || profileLocked) return;
+  const tried = [...new Set([...cfg.gpu.tried, profile])];
+  const next = ORDER.find((p) => !tried.includes(p));
+  if (next) {
+    cfg.gpu = { profile: next, tried, locked: false };
+    save();
+    console.log(`[Krackpot] GPU profile '${profile}' failed; relaunching with '${next}'`);
+    relaunch();
+    return;
+  }
+  cfg.gpu = { profile: ORDER[0], tried: [], locked: false };
+  save();
+  if (gpuFatalShown) return;
+  gpuFatalShown = true;
+  showWindow();
+  dialog.showMessageBox(win, {
+    type: 'error', title: 'Krackpot: no usable GPU',
+    message: 'Chromium could not get a real WebGPU adapter with any GPU mode.',
+    detail: `Tried: ${tried.join(', ')}.\nLast error: ${redact(raw).replace(/^\[Krackpot\]\s*/, '')}\n\n` +
+      'Check that Vulkan works:  sudo apt install mesa-vulkan-drivers vulkan-tools && vulkaninfo --summary\n' +
+      'NVIDIA users need the proprietary driver (its Vulkan ICD). Use the tray menu > "GPU diagnostics" for chrome://gpu.',
+  }).catch(() => {});
+}
+
+// ---------------------------------------------------------------- payout sync
+const readPayoutFromPage = async () => {
+  try {
+    const v = await win.webContents.executeJavaScript('localStorage.getItem("puzzlecrack.payout")');
+    return typeof v === 'string' ? v.trim() : '';
+  } catch { return ''; }
+};
+
+// Keep the stored payout address equal to what the user last typed in the app, so an
+// auto-started search can never pay an outdated address.
+async function syncPayout() {
+  if (!win || win.isDestroyed()) return;
+  const v = await readPayoutFromPage();
+  if (isValidBitcoinAddress(v)) {
+    if (v !== cfg.pay) { cfg.pay = v; save(); }
+  } else if (cfg.autoStartSearch) {
+    cfg.autoStartSearch = false; save();
+    notify('Krackpot: auto-start turned off', 'The payout address in the app is empty or invalid.');
+    refresh();
+  }
+}
+
+async function setAutoStartSearch(on) {
+  if (!on) { cfg.autoStartSearch = false; save(); refresh(); return; }
+  const v = await readPayoutFromPage();
+  if (!isValidBitcoinAddress(v)) {
+    showWindow();
+    notify('Krackpot', 'Enter a valid payout address in the app window first, then enable auto-start.');
+    refresh();
+    return;
+  }
+  cfg.pay = v; cfg.autoStartSearch = true; save(); refresh();
+}
+
+// ---------------------------------------------------------------- window
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1100, height: 820, show: false, title: 'Krackpot', icon: asset('icon.png'),
+    backgroundColor: '#e7e1d2', autoHideMenuBar: true,
+    webPreferences: {
+      preload: useNative ? path.join(__dirname, 'preload.js') : undefined,
+      backgroundThrottling: false, contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false,
+    },
+  });
+  win.removeMenu();
+  win.webContents.setBackgroundThrottling(false);
+
+  // The page retitles itself "Paused" when hidden; the search keeps running, so keep a fixed title.
+  win.on('page-title-updated', (e) => e.preventDefault());
+
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\//.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(web.origin)) { e.preventDefault(); if (/^https:\/\//.test(url)) shell.openExternal(url); } });
+
+  win.once('ready-to-show', () => { if (!startHidden) win.show(); refresh(); });
+  win.on('minimize', () => { win.hide(); onHidden(); });
+  win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); onHidden(); } });
+  win.on('show', refresh);
+  win.on('hide', refresh);
+  win.webContents.on('render-process-gone', (_e, d) => {
+    console.error('[Krackpot] renderer gone:', d.reason);
+    if (!quitting) { status = { ...initialStatus(), phase: 'error', error: `renderer ${d.reason}` }; win.loadURL(pageUrl()); }
+  });
+  win.loadURL(pageUrl());
+}
+
+function onHidden() {
+  syncPayout();
+  if (!cfg.trayHintShown) {
+    cfg.trayHintShown = true; save();
+    notify('Krackpot is still running', 'It lives in the system tray. Use the tray icon to show the window or quit.');
+  }
+  refresh();
+}
+
+function showWindow() {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+// ---------------------------------------------------------------- login autostart (.desktop file)
+const AUTOSTART_FILE = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'autostart', 'krackpot.desktop');
+const loginAutostartOn = () => fs.existsSync(AUTOSTART_FILE);
+function setLoginAutostart(on) {
+  try {
+    if (on) {
+      fs.mkdirSync(path.dirname(AUTOSTART_FILE), { recursive: true });
+      const exe = process.env.APPIMAGE || process.execPath;
+      fs.writeFileSync(AUTOSTART_FILE,
+        `[Desktop Entry]\nType=Application\nName=Krackpot\nComment=Krackpot WebGPU puzzle search (tray)\n` +
+        `Exec="${exe}" --hidden\nIcon=krackpot\nTerminal=false\nX-GNOME-Autostart-enabled=true\n`);
+    } else fs.rmSync(AUTOSTART_FILE, { force: true });
+  } catch (e) { notify('Krackpot', `Could not change login autostart: ${e.message}`); }
+  refresh();
+}
+
+// ---------------------------------------------------------------- native engine
+function onNativeFatal(msg) {
+  console.error('[Krackpot] native engine unavailable:', msg);
+  if (engineCfg === 'auto') {
+    cfg.nativeFallback = true; save();
+    notify('Krackpot: native CUDA engine unavailable', `${msg}. Using the WebGPU engine for this session.`);
+    relaunch();
+    return;
+  }
+  showWindow();
+  dialog.showMessageBox(win, {
+    type: 'error', title: 'Krackpot: native CUDA engine failed', message: msg,
+    detail: 'Choose Engine > WebGPU in the tray menu to use the browser engine, or fix the problem and restart.',
+  }).catch(() => {});
+}
+
+function startNativeEngine() {
+  const extra = (process.env.KRACKPOT_NATIVE_ARGS || '').split(/\s+/).filter(Boolean);
+  native.engine = new NativeEngine({
+    bin: nativeBin,
+    args: extra,
+    log: (l) => console.log(redact(l)),
+  });
+  setupNative({
+    ipcMain, engine: native.engine,
+    getWebContents: () => (win && !win.isDestroyed() ? win.webContents : null),
+    isTrustedUrl: (u) => u.startsWith(`${web.origin}/`),
+    userDataDir: app.getPath('userData'),
+    onHit: () => {
+      showWindow();
+      notify('Krackpot: puzzle key found!', 'Open the window now. A private copy of the key was also saved in the app data folder.', 'critical');
+    },
+    log: (l) => console.log(redact(l)),
+  });
+  native.engine.on('event', (m) => { if (m.ev === 'fatal' && m.permanent) onNativeFatal(m.msg); });
+  native.engine.start().catch(() => { /* reported through the permanent fatal event */ });
+}
+
+function setEngine(name) { cfg.engine = name; cfg.nativeFallback = false; save(); relaunch(); }
+
+// ---------------------------------------------------------------- tray
+const trayIcons = {};
+const icon = (n) => (trayIcons[n] ??= nativeImage.createFromPath(asset(`tray-${n}.png`)));
+
+function statusText() {
+  if (status.hit) return 'KEY FOUND: open the window';
+  switch (status.phase) {
+    case 'searching': return `Searching${status.rate ? ` · ${formatRate(status.rate)}` : ''}`;
+    case 'checking': return 'Checking GPU…';
+    case 'ready': return 'Ready: press Start in the window';
+    case 'stopped': return 'Stopped';
+    case 'error': return `Error: ${status.error || 'see window'}`;
+    default: return 'Starting…';
+  }
+}
+
+function setGpuMode(name) {
+  cfg.gpu = name ? { profile: name, tried: [], locked: true } : { profile: ORDER[0], tried: [], locked: false };
+  save(); relaunch();
+}
+
+function refresh() {
+  if (!tray) return;
+  const searching = status.phase === 'searching';
+  tray.setImage(icon(status.hit ? 'alert' : searching ? 'running' : status.phase === 'error' ? 'alert' : status.phase === 'ready' ? 'ready' : 'idle'));
+  tray.setToolTip(`Krackpot: ${statusText()}`);
+  const visible = !!win && win.isVisible();
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: visible ? 'Hide to tray' : 'Show Krackpot', click: () => (visible ? win.hide() : showWindow()) },
+    { type: 'separator' },
+    { label: statusText(), enabled: false },
+    ...(status.gpu ? [{ label: `GPU: ${status.gpu.slice(0, 60)}`, enabled: false }] : []),
+    { label: `Engine: ${useNative ? 'native CUDA' : 'WebGPU (browser)'}`, enabled: false },
+    { type: 'separator' },
+    { label: 'Start search automatically on launch', type: 'checkbox', checked: cfg.autoStartSearch, click: (i) => setAutoStartSearch(i.checked) },
+    { label: 'Start hidden in tray', type: 'checkbox', checked: cfg.startHidden, click: (i) => { cfg.startHidden = i.checked; save(); } },
+    { label: 'Launch at login', type: 'checkbox', checked: loginAutostartOn(), click: (i) => setLoginAutostart(i.checked) },
+    { label: 'Keep system awake while searching', type: 'checkbox', checked: cfg.keepAwake, click: (i) => { cfg.keepAwake = i.checked; save(); refresh(); } },
+    {
+      label: useNative ? 'GPU load' : 'GPU load (reloads page)',
+      submenu: [100, 75, 50, 25, 10].map((n) => ({
+        label: `${n}%`, type: 'radio', checked: cfg.throttle === n,
+        click: () => {
+          cfg.throttle = n; save();
+          if (useNative) native.engine?.setThrottle(n);          // live, no reload
+          else { status = initialStatus(); win.loadURL(pageUrl()); }
+          refresh();
+        },
+      })),
+    },
+    {
+      label: 'Engine (restarts app)',
+      submenu: [
+        { label: 'Auto (native CUDA if available)', type: 'radio', checked: engineCfg === 'auto', click: () => setEngine('auto') },
+        { label: 'Native CUDA', type: 'radio', checked: engineCfg === 'native', click: () => setEngine('native') },
+        { label: 'WebGPU (browser engine)', type: 'radio', checked: engineCfg === 'webgpu', click: () => setEngine('webgpu') },
+      ],
+    },
+    ...(useNative ? [] : [
+      {
+        label: 'GPU mode (restarts app)',
+        submenu: [
+          { label: 'Auto-detect (recommended)', type: 'radio', checked: !profileLocked, click: () => setGpuMode(null) },
+          ...ORDER.map((n) => ({ label: n, type: 'radio', checked: profileLocked && profile === n, click: () => setGpuMode(n) })),
+        ],
+      },
+      { label: 'GPU diagnostics (chrome://gpu)', click: () => new BrowserWindow({ width: 1000, height: 800, title: 'chrome://gpu' }).loadURL('chrome://gpu') },
+    ]),
+    { type: 'separator' },
+    { label: 'Quit Krackpot', click: () => app.quit() },
+  ]));
+
+  const wantBlock = searching && cfg.keepAwake;
+  if (wantBlock && blockerId === null) blockerId = powerSaveBlocker.start('prevent-app-suspension');
+  else if (!wantBlock && blockerId !== null) { powerSaveBlocker.stop(blockerId); blockerId = null; }
+}
+
+// ---------------------------------------------------------------- lifecycle
+app.on('second-instance', () => showWindow());
+app.on('before-quit', (e) => {
+  if (quitting) return;
+  if (status.hit && !dialog.showMessageBoxSync({
+    type: 'warning', buttons: ['Keep running', 'Quit anyway'], defaultId: 0, cancelId: 0,
+    message: 'A puzzle key was found in this session.',
+    detail: 'Make sure you have saved the private key and the signed transaction before quitting.',
+  })) { e.preventDefault(); showWindow(); return; }
+  quitting = true;
+});
+app.on('window-all-closed', () => { /* keep running in the tray */ });
+// Never leave the CUDA worker running (and the GPU busy) after the app is gone.
+app.on('will-quit', (e) => {
+  if (native.engine && !native.down) {
+    e.preventDefault(); native.down = true;
+    native.engine.shutdown().finally(() => app.quit());
+  }
+});
+
+app.whenReady().then(async () => {
+  // Desktop app: no analytics beacon, no permission prompts, no external navigation.
+  session.defaultSession.webRequest.onBeforeRequest(
+    { urls: ['https://static.cloudflareinsights.com/*', 'https://cloudflareinsights.com/*'] },
+    (_d, cb) => cb({ cancel: true }));
+  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === 'clipboard-sanitized-write'));
+
+  try {
+    web = await startServer({ root: WEB_ROOT, port: cfg.port, onLog: onLogLine });
+  } catch {
+    web = await startServer({ root: WEB_ROOT, port: 0, onLog: onLogLine });
+  }
+  if (cfg.port !== web.port) { cfg.port = web.port; save(); }
+  console.log(`[Krackpot] app served at ${web.origin} (GPU profile: ${profile}${profileLocked ? ', locked' : ''})`);
+
+  if (useNative) startNativeEngine();
+  if (engineCfg === 'native' && !nativeBin) notify('Krackpot', 'Native engine binary not found (build it with: make -C native). Using WebGPU.');
+  tray = new Tray(icon('idle'));
+  createWindow();
+  refresh();
+  setInterval(syncPayout, 60000).unref();
+});
+
+app.on('child-process-gone', (_e, d) => {
+  if (d.type === 'GPU') console.error('[Krackpot] GPU process gone:', d.reason);
+});

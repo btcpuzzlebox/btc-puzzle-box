@@ -1,0 +1,126 @@
+'use strict';
+// Supervisor for the native CUDA worker (native/src/worker.cu). Pure Node, no Electron imports.
+//   * spawns the worker, parses its JSON-lines stdout, re-emits every message as 'event';
+//   * remembers the active search ("desired") and RESUMES it after an unexpected worker exit
+//     (driver reset, OOM-kill, crash), with exponential backoff and a restart budget;
+//   * a self-test failure or missing binary is permanent: no restart loop;
+//   * never logs the private key.
+const { spawn } = require('node:child_process');
+const { EventEmitter } = require('node:events');
+
+const HEX = /^[0-9a-f]{1,30}$/i;
+const HEX40 = /^[0-9a-f]{40}$/i;
+
+class NativeEngine extends EventEmitter {
+  constructor({ bin, args = [], spawnFn = spawn, maxRestarts = 6, backoffMs = 1000, readyTimeoutMs = 180000, log = console.log } = {}) {
+    super();
+    Object.assign(this, { bin, args, spawnFn, maxRestarts, backoffBase: backoffMs, readyTimeoutMs, log });
+    this.proc = null; this.info = null; this.permanentError = null; this.closing = false;
+    this.desired = null; this.restarts = []; this.buf = ''; this.waiters = [];
+  }
+
+  start() { this._spawn(); return this.whenReady(); }
+
+  whenReady(timeoutMs = this.readyTimeoutMs) {
+    if (this.info) return Promise.resolve(this.info);
+    if (this.permanentError) return Promise.reject(new Error(this.permanentError));
+    return new Promise((resolve, reject) => {
+      const w = { resolve, reject, t: setTimeout(() => { this.waiters = this.waiters.filter((x) => x !== w); reject(new Error('native engine did not become ready in time')); }, timeoutMs) };
+      this.waiters.push(w);
+    });
+  }
+  _settle(err, info) {
+    for (const w of this.waiters.splice(0)) { clearTimeout(w.t); err ? w.reject(err) : w.resolve(info); }
+  }
+
+  _spawn() {
+    this.info = null; this.buf = '';
+    let p;
+    try { p = this.spawnFn(this.bin, this.args, { stdio: ['pipe', 'pipe', 'pipe'] }); }
+    catch (e) { return this._permanent(`cannot start native engine: ${e.message}`); }
+    this.proc = p;
+    p.stdout.on('data', (d) => this._onData(d));
+    p.stderr.on('data', (d) => this.log(`[native] ${String(d).trim()}`));
+    p.stdin.on('error', () => { /* worker already gone: handled by exit */ });
+    p.on('error', (e) => { if (this.proc === p) this._permanent(`cannot start native engine (${this.bin}): ${e.message}`); });
+    p.on('exit', (code, sig) => { if (this.proc === p) this._onExit(code, sig); });
+  }
+
+  _onData(chunk) {
+    this.buf += chunk;
+    let i;
+    while ((i = this.buf.indexOf('\n')) >= 0) {
+      const line = this.buf.slice(0, i).trim(); this.buf = this.buf.slice(i + 1);
+      if (!line) continue;
+      let msg; try { msg = JSON.parse(line); } catch { this.log(`[native] unparseable line: ${line.slice(0, 80)}`); continue; }
+      this._handle(msg);
+    }
+    if (this.buf.length > 1 << 20) this.buf = '';
+  }
+
+  _handle(msg) {
+    switch (msg.ev) {
+      case 'ready':
+        this.info = msg; this.log(`[native] ready: ${msg.gpu} | ${msg.selftest} | ${msg.threads} threads`);
+        this._settle(null, msg);
+        if (this.desired) this._write(this.desired);   // resume after a restart
+        break;
+      case 'fatal': this.log(`[native] fatal: ${msg.msg}`); this.fatalMsg = msg.msg; break;
+      case 'hit': this.desired = null; this.log('[native] hit reported (key not logged)'); break;
+      case 'stopped': if (msg.reason === 'hit' || msg.reason === 'stop') this.desired = null; break;
+      default: break;
+    }
+    this.emit('event', msg);
+  }
+
+  _permanent(reason) {
+    this.permanentError = reason; this.desired = null;
+    this.log(`[native] ${reason}`);
+    this._settle(new Error(reason));
+    this.emit('event', { ev: 'fatal', msg: reason, permanent: true });
+  }
+
+  _onExit(code, sig) {
+    this.proc = null;
+    if (this.closing) return;
+    const why = sig ? `signal ${sig}` : `exit code ${code}`;
+    if (code === 3) return this._permanent(this.fatalMsg || `native engine refused to start (${why})`);   // self-test / GPU init failure
+    const now = Date.now();
+    this.restarts = this.restarts.filter((t) => now - t < 10 * 60 * 1000);
+    if (this.restarts.length >= this.maxRestarts) return this._permanent(`native engine keeps failing (${why}); giving up after ${this.maxRestarts} restarts`);
+    const delay = Math.min(30000, this.backoffBase * 2 ** this.restarts.length);
+    this.restarts.push(now);
+    this.emit('event', { ev: 'status', msg: `Native engine stopped unexpectedly (${why}); restarting in ${Math.round(delay / 1000)}s${this.desired ? ' and resuming the search' : ''}.` });
+    setTimeout(() => { if (!this.closing && !this.permanentError) this._spawn(); }, delay).unref?.();
+  }
+
+  _write(line) { try { if (this.proc && this.proc.stdin.writable) this.proc.stdin.write(line + '\n'); } catch { /* exit handler deals with it */ } }
+
+  startSearch({ rangeStart, rangeEnd, pkh, throttle = 100 }) {
+    if (!HEX.test(rangeStart) || !HEX.test(rangeEnd) || !HEX40.test(pkh)) throw new Error('invalid search parameters');
+    const duty = Number.isInteger(throttle) && throttle >= 1 && throttle <= 100 ? throttle : 100;
+    this.desired = `start ${rangeStart} ${rangeEnd} ${pkh} ${duty}`;
+    this.desiredDuty = duty;
+    if (this.info) this._write(this.desired);   // else sent on 'ready'
+  }
+  stopSearch() { this.desired = null; this._write('stop'); }
+  setThrottle(n) {
+    if (!(Number.isInteger(n) && n >= 1 && n <= 100)) return;
+    if (this.desired) this.desired = this.desired.replace(/\d+$/, String(n));   // a resume after a restart keeps the new duty
+    this._write(`throttle ${n}`);
+  }
+
+  // Graceful, then forceful: never leave an orphan keeping the GPU busy.
+  async shutdown() {
+    this.closing = true; this.desired = null;
+    const p = this.proc; if (!p) return;
+    this._write('quit');
+    await new Promise((resolve) => {
+      const t1 = setTimeout(() => { try { p.kill('SIGTERM'); } catch {} }, 2000);
+      const t2 = setTimeout(() => { try { p.kill('SIGKILL'); } catch {} resolve(); }, 5000);
+      p.once('exit', () => { clearTimeout(t1); clearTimeout(t2); resolve(); });
+    });
+  }
+}
+
+module.exports = { NativeEngine };

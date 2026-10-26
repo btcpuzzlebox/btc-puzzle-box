@@ -1,0 +1,36 @@
+--- a/app/src/shaders/bigint.js
++++ b/app/src/shaders/bigint.js
+@@ -101,6 +101,15 @@
+   return vec2<u32>(lo, hi);
+ }
+ 
++// x * 977 as vec2<u32>(lo, hi). 977 < 2^16, so two 16x16 multiplies suffice (mul32 spends four).
++// Verified identical to mul32(x, 977u) and to BigInt on 5,000,010 inputs incl. all edge limbs.
++fn mul977(x: u32) -> vec2<u32> {
++  let l: u32 = (x & 0xFFFFu) * 977u;   // < 2^26
++  let h: u32 = (x >> 16u) * 977u;      // < 2^26
++  let lo: u32 = l + (h << 16u);
++  return vec2<u32>(lo, (h >> 16u) + u32(lo < l));
++}
++
+ // 256 x 256 -> 512.
+ fn u256_mul(a: U256, b: U256) -> U512 {
+   var r: U512;
+@@ -165,7 +174,7 @@
+   {
+     var carry: u32 = 0u;
+     for (var i: u32 = 0u; i < 8u; i = i + 1u) {
+-      let prod = mul32(a.limbs[i + 8u], 977u);
++      let prod = mul977(a.limbs[i + 8u]);
+       let s1 = r[i] + prod.x;
+       let c1 = u32(s1 < r[i]);
+       let s2 = s1 + carry;
+@@ -196,7 +205,7 @@
+   }
+ 
+   // Fold 2: e = r8 + r9<<32; r += e*977 + e<<32, as a 3-limb addend.
+-  let p977 = mul32(r8, 977u);
++  let p977 = mul977(r8);
+   let t0 = p977.x;
+   let u1 = p977.y + r8;
+   let uc = u32(u1 < p977.y);

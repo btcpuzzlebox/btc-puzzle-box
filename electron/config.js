@@ -1,0 +1,37 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+
+const DEFAULTS = {
+  autoStartSearch: false, // start the search automatically on launch (needs a saved payout address)
+  pay: '',                // payout address mirrored from the app, used for auto-start
+  startHidden: false,     // launch straight to the tray
+  throttle: 100,          // GPU duty cycle, percent
+  keepAwake: true,        // block system suspend while searching
+  port: 0,                // preferred local port (keeps the app's localStorage origin stable)
+  trayHintShown: false,
+  engine: 'auto',         // 'auto' | 'native' | 'webgpu'
+  nativeFallback: false,  // native engine failed last launch: use WebGPU for one launch
+  gpu: { profile: 'default', tried: [], locked: false },
+};
+
+function loadConfig(dir) {
+  const file = path.join(dir, 'config.json');
+  let cfg = {};
+  try { cfg = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* first run or corrupt: use defaults */ }
+  const merged = { ...DEFAULTS, ...cfg, gpu: { ...DEFAULTS.gpu, ...(cfg.gpu || {}) } };
+  const t = Number(merged.throttle);
+  merged.throttle = Number.isInteger(t) && t >= 1 && t <= 100 ? t : 100;
+  return { cfg: merged, save: () => saveConfig(file, merged) };
+}
+
+function saveConfig(file, cfg) {
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = `${file}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(cfg, null, 2), { mode: 0o600 });
+    fs.renameSync(tmp, file);
+  } catch (e) { console.error('[Krackpot] could not save config:', e.message); }
+}
+
+module.exports = { loadConfig, DEFAULTS };

@@ -1,0 +1,61 @@
+{
+  "name": "krackpot",
+  "productName": "Krackpot",
+  "version": "4.1.0",
+  "description": "Krackpot puzzle search as a standalone Ubuntu tray app: native CUDA engine (or WebGPU), same claim pipeline",
+  "author": "Krackpot <noreply@krackpot.invalid>",
+  "homepage": "localhost",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "electron/main.js",
+"desktopName": "krackpot",
+  "scripts": {
+    "start": "electron . --no-sandbox",
+    "build:native": "make -C native",
+    "build:native:cpu": "make -C native cpu",
+    "test": "npm run build:native:cpu && npm run test:js && npm run test:smoke && make -C native test",
+    "test:js": "node --test test/unit.test.js test/utxo-refresh.test.js test/native.test.js test/glue.test.js test/native-engine.test.mjs",
+    "test:smoke": "node test/main-smoke.js webgpu && node test/main-smoke.js native",
+    "test:mutation": "bash native/tests/mutation_test.sh",
+    "dist": "npm run build:native && electron-builder --linux deb AppImage",
+    "dist:deb": "npm run build:native && electron-builder --linux deb"
+  },
+  "devDependencies": {
+    "electron": "^44.8.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "io.krackpot.desktop",
+    "productName": "Krackpot",
+    "executableName": "krackpot",
+    "directories": {
+      "app": ".",
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**/*",
+      "app/**/*",
+      "build/*.png",
+      "package.json"
+    ],
+    "asar": true,
+    "linux": {
+      "target": [
+        "deb",
+        "AppImage"
+      ],
+      "category": "Utility",
+      "icon": "build/icon.png",
+      "maintainer": "Krackpot <noreply@krackpot.invalid>",
+      "synopsis": "Krackpot WebGPU puzzle search",
+       "syncDesktopName": true
+    },
+    "extraResources": [
+      {
+        "from": "native/build/krackpot-cuda",
+        "to": "native/krackpot-cuda"
+      }
+    ]
+  }
+}

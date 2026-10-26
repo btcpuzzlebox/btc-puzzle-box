@@ -1,0 +1,60 @@
+// Runs the shared fe.h on the CPU against vectors from the independent Python reference.
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+#include "../src/fe.h"
+
+static int hexv(char c) { return c <= '9' ? c - '0' : (c | 32) - 'a' + 10; }
+static fe fe_hex(const std::string& s) {      // 64 hex chars, big-endian
+  fe r; for (int i = 0; i < 4; i++) { u64 v = 0; for (int j = 0; j < 16; j++) v = (v << 4) | hexv(s[(3 - i) * 16 + j]); r.v[i] = v; }
+  return r;
+}
+static std::string to_hex(const fe& a) { char b[65]; for (int i = 0; i < 4; i++) snprintf(b + i * 16, 17, "%016llx", (unsigned long long)a.v[3 - i]); return b; }
+static std::vector<uint8_t> bytes_hex(const std::string& s) { std::vector<uint8_t> o; for (size_t i = 0; i + 1 < s.size(); i += 2) o.push_back(hexv(s[i]) * 16 + hexv(s[i + 1])); return o; }
+
+int main(int argc, char** argv) {
+  FILE* f = fopen(argc > 1 ? argv[1] : "vectors.txt", "r");
+  if (!f) { puts("no vectors file"); return 2; }
+  char line[1024]; long n = 0, bad = 0; long cnt[8] = {0};
+  auto fail = [&](const char* k, const char* l) { if (bad++ < 5) printf("FAIL %s: %s", k, l); };
+  while (fgets(line, sizeof line, f)) {
+    char kind[16]; char a[200], b[200], c[200];
+    int got = sscanf(line, "%15s %199s %199s %199s", kind, a, b, c);
+    std::string K = kind; n++;
+    if (K == "MUL" || K == "ADD" || K == "SUB") {
+      fe x = fe_hex(a), y = fe_hex(b);
+      fe r = K == "MUL" ? fe_mul(x, y) : K == "ADD" ? fe_add(x, y) : fe_sub(x, y);
+      if (to_hex(r) != c) fail(kind, line); cnt[0]++;
+    } else if (K == "NEG") { if (to_hex(fe_neg(fe_hex(a))) != b) fail(kind, line); cnt[1]++; }
+    else if (K == "RED") {
+      fe hi = fe_hex(a), lo = fe_hex(b); u64 t[8];
+      for (int i = 0; i < 4; i++) { t[i] = lo.v[i]; t[4 + i] = hi.v[i]; }
+      if (to_hex(fe_reduce512(t)) != c) fail(kind, line); cnt[7]++;
+    }
+    else if (K == "INV") { if (to_hex(fe_inv(fe_hex(a))) != b) fail(kind, line); cnt[2]++; }
+    else if (K == "PT") {
+      fe k = fe_hex(a); aff r;
+      if (!scalar_mul_g(k.v, &r) || to_hex(r.x) != b || to_hex(r.y) != c) fail(kind, line); cnt[3]++;
+    } else if (K == "SHA33") {
+      u32 out[8]; sha256_pub33((u32)atoi(a), fe_hex(b), out);
+      std::string h; char t[9]; for (int i = 0; i < 8; i++) { snprintf(t, 9, "%08x", out[i]); h += t; }
+      if (h != c) fail(kind, line); cnt[4]++;
+    } else if (K == "RMD32") {
+      auto in = bytes_hex(a); u32 m[8], out[5];
+      for (int i = 0; i < 8; i++) m[i] = in[4*i] | (in[4*i+1] << 8) | (in[4*i+2] << 16) | ((u32)in[4*i+3] << 24);
+      ripemd160_32(m, out);
+      std::string h; char t[3]; for (int i = 0; i < 5; i++) for (int j = 0; j < 4; j++) { snprintf(t, 3, "%02x", (out[i] >> (8*j)) & 0xff); h += t; }
+      if (h != b) fail(kind, line); cnt[5]++;
+    } else if (K == "H160") {
+      fe k = fe_hex(a); aff r; scalar_mul_g(k.v, &r);
+      u32 out[5]; hash160_pub(2 + (u32)(r.y.v[0] & 1), r.x, out);
+      std::string h; char t[3]; for (int i = 0; i < 5; i++) for (int j = 0; j < 4; j++) { snprintf(t, 3, "%02x", (out[i] >> (8*j)) & 0xff); h += t; }
+      if (h != b) fail(kind, line); cnt[6]++;
+    } else if (got < 1) { n--; }
+  }
+  printf("checked %ld vectors (fe ops %ld, neg %ld, inv %ld, scalar-mul %ld, sha %ld, rmd %ld, hash160 %ld, reduce512 %ld): %ld failures\n",
+         n, cnt[0], cnt[1], cnt[2], cnt[3], cnt[4], cnt[5], cnt[6], cnt[7], bad);
+  return bad ? 1 : 0;
+}
