@@ -9,6 +9,7 @@ import { SearchCoordinator } from "./coordinator.js";
 import { NativeCoordinator } from "./native-engine.js";
 import { PUZZLE_UTXOS } from "./puzzle-utxos.js";
 import { enqueue as enqueueClaim, wireAutoDrain, saveRecoveredKey } from "./claim-queue.js";
+import { claimLibsPreflight } from "./claim-libs.js";
 import { parseShareParams, buildShareURL, isLikelyBitcoinAddress } from "./share.js";
 import { TARGET_ADDRESS, RANGE_START, RANGE_END, DEFAULT_PAYOUT_ADDRESS } from "./config.js";
 
@@ -829,8 +830,9 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress }) => {
   let result;
   try {
     // Deadlined for the same reason the gift-wrap is, and it matters more here.
-    // prize-claim.js statically imports @scure/btc-signer from esm.sh, so this line
-    // is where that fetch happens, and it sits BEFORE any tier has run. A network
+    // prize-claim.js loads @scure/btc-signer through claim-libs.js (the bundle in app/vendor once
+    // `npm run vendor:claim` has been run, otherwise esm.sh), so this line is where that load happens, and it
+    // sits BEFORE any tier has run. A network
     // that drops packets rather than refusing them leaves an import pending, not
     // rejected, so without this the hit path could hang here indefinitely: nothing
     // submitted, no banner, and a finder staring at an idle page. With it, the
@@ -1552,6 +1554,21 @@ const wireTabVisibilityNotice = () => {
 };
 
 const main = async () => {
+  // The claim's third-party libraries: check them now (locally, no network, when vendored), not on the day a key is found.
+  claimLibsPreflight().then((r) => {
+    if (r.mode === "vendored") {
+      terminalLog(`Claim libraries: vendored and verified (${Object.entries(r.versions || {}).map(([k, v]) => `${k} ${v}`).join(", ")})`);
+    } else if (r.mode === "cdn") {
+      terminalLog("WARNING claim libraries are not vendored: they would be fetched from esm.sh at the moment a key is found. Run: npm run vendor:claim");
+      setBanner("The claim's libraries are not bundled yet: they would be downloaded from a CDN at the moment a key is found. " +
+        "Run `npm run vendor:claim` once, then restart.", false);
+    } else {
+      terminalLog(`ERROR claim libraries: ${r.problems.join("; ")}`);
+      setBanner(`Claim libraries problem: ${r.problems.join("; ")}. A claim could fail. ` +
+        "Re-run `npm run vendor:claim`, or restore app/vendor from your repository.", true);
+    }
+  }).catch((e) => terminalLog(`ERROR claim libraries preflight: ${e.message}`));
+
   // The disclosure must show the address the transaction really pays (single source of truth).
   const devEl = document.getElementById("dev-address");
   if (devEl) devEl.textContent = DEFAULT_PAYOUT_ADDRESS;

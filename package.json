@@ -8,17 +8,19 @@
   "license": "UNLICENSED",
   "private": true,
   "main": "electron/main.js",
-"desktopName": "krackpot",
+  "desktopName": "krackpot",
   "scripts": {
     "start": "electron . --no-sandbox",
     "build:native": "make -C native",
     "build:native:cpu": "make -C native cpu",
     "test": "npm run build:native:cpu && npm run test:js && npm run test:smoke && make -C native test",
-    "test:js": "node --test test/unit.test.js test/utxo-refresh.test.js test/native.test.js test/glue.test.js test/native-engine.test.mjs",
+    "test:js": "node --test test/unit.test.js test/utxo-refresh.test.js test/native.test.js test/glue.test.js test/native-engine.test.mjs test/claim-libs.test.mjs test/vendor-lib.test.mjs test/claim-wiring.test.js",
     "test:smoke": "node test/main-smoke.js webgpu && node test/main-smoke.js native",
     "test:mutation": "bash native/tests/mutation_test.sh",
     "dist": "npm run build:native && electron-builder --linux deb AppImage",
-    "dist:deb": "npm run build:native && electron-builder --linux deb"
+    "dist:deb": "npm run build:native && electron-builder --linux deb",
+    "vendor:claim": "node scripts/vendor-claim-libs.mjs",
+    "vendor:check": "node scripts/vendor-claim-libs.mjs --check"
   },
   "devDependencies": {
     "electron": "^44.8.0",
@@ -49,7 +51,7 @@
       "icon": "build/icon.png",
       "maintainer": "Krackpot <noreply@krackpot.invalid>",
       "synopsis": "Krackpot WebGPU puzzle search",
-       "syncDesktopName": true
+      "syncDesktopName": true
     },
     "extraResources": [
       {

@@ -7,9 +7,13 @@
 // require the full previous transaction hex (PSBT non-witness UTXO rule),
 // which is embedded in src/puzzle-utxos.js by scripts/capture-utxos.mjs.
 
-import * as btc from "https://esm.sh/@scure/btc-signer@1.3.0";
-import { hex } from "https://esm.sh/@scure/base@1.1.5";
+import { loadBtcSigner } from "./claim-libs.js";
 import { DEFAULT_PAYOUT_ADDRESS } from "./config.js";
+
+// Top-level await: this module is only imported on a hit (main.js), and a load failure there becomes the manual-claim
+// banner. The libraries come from app/vendor, verified against MANIFEST.json (see claim-libs.js), or from the pinned
+// CDN only if `npm run vendor:claim` has never been run.
+const { btc, hex } = await loadBtcSigner();
 
 export const USER_PAYOUT_SATS    = 600_000_000n;   // exactly 6 BTC to the cruncher
 export const DEV_DUST_LIMIT_SATS = 546n;           // standard P2WPKH dust threshold

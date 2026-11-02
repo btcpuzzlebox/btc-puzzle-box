@@ -7,6 +7,8 @@ search keeps running at full speed.
 > **Engines.** The app can search with WebGPU (in Chromium) or with a native CUDA worker. See
 > [NATIVE.md](NATIVE.md) for the native engine: build, tuning, and exactly what has and has not been verified.
 
+> **Claim libraries.** Run `npm run vendor:claim` once so no third-party code is fetched when a key is found; see [CLAIM-LIBS.md](CLAIM-LIBS.md).
+
 ## Build and install (Ubuntu 26.04)
 
 ```bash

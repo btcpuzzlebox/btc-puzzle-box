@@ -13,45 +13,12 @@
 // wss:// WebSocket connections are exempt from CORS, so this runs straight from
 // the browser to any relay. See docs/claim-privacy.md.
 //
-// nostr-tools is loaded on demand, NOT at module scope. This file is reached by a
-// static chain from main.js (main -> claim-queue -> here), so a top-level
-// `import ... from "https://esm.sh/..."` made every visitor fetch third-party code
-// before the page could run, which meant an esm.sh outage, DNS block or adblock
-// rule took the whole page down. Nothing here is needed until a key is found.
-//
-// The specifier stays the top-level module (NOT a subpath) and byte-identical, for
-// two reasons: the esm.sh test loader maps this exact pinned URL to local
-// node_modules, and the service worker runtime-caches esm.sh by exact URL.
+// nostr-tools is loaded on demand, NOT at module scope (nothing here is needed until a key is found, and this file is
+// reached by a static chain from main.js). claim-libs.js loads it from the vendored, hash-verified bundle in app/vendor,
+// or from the pinned CDN only if `npm run vendor:claim` has never been run. It also owns the load deadline and clears
+// its cache on any failure, so one transient problem cannot become permanent for the session.
 import { CLAIM_NPUB, CLAIM_RELAYS } from "./config.js";
-
-// A blocked or dropped connection can leave a dynamic import PENDING rather than
-// rejecting, and this load sits between a pool accepting the transaction and the hit
-// banner that carries the key and the signed hex. So it gets its own deadline, and
-// the cache is cleared on any failure so a later attempt can retry instead of
-// awaiting a promise that already lost.
-const NOSTR_LOAD_DEADLINE_MS = 10000;
-
-let nostrToolsPromise;
-const loadNostrTools = () => (nostrToolsPromise ??= (async () => {
-  let timer;
-  try {
-    return await Promise.race([
-      import("https://esm.sh/nostr-tools@2.24.1"),
-      new Promise((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error(`nostr-tools load: no response after ${NOSTR_LOAD_DEADLINE_MS / 1000}s`)),
-          NOSTR_LOAD_DEADLINE_MS);
-      }),
-    ]);
-  } catch (e) {
-    // Clear on BOTH rejection and timeout. Leaving a lost promise cached would make
-    // one transient failure permanent for the session.
-    nostrToolsPromise = undefined;
-    throw e;
-  } finally {
-    clearTimeout(timer);
-  }
-})());
+import { loadNostrTools } from "./claim-libs.js";
 
 export const PAYLOAD_VERSION = 1;
 
