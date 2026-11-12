@@ -112,9 +112,16 @@ export const createClaimLibs = ({ vendorUrl, fetchBytes, sha256Hex, importModule
 
 // ---- browser wiring (the defaults used by the app) ----
 const IS_HTTP = /^https?:/.test(import.meta.url);
+// Run from Node straight off the file system (the claim rehearsal, tests): read app/vendor from disk instead of over HTTP.
+// Never true in the app: there the page is served over http(s), so the browser path below is used.
+const IS_NODE_FILE = /^file:/.test(import.meta.url) && typeof process !== "undefined" && !!(process.versions && process.versions.node);
 
 const defaultFetchBytes = async (url) => {
-  if (!IS_HTTP) return null;                       // not served over http(s) (e.g. a Node test harness): nothing is vendored here
+  if (IS_NODE_FILE) {
+    const [{ readFile }, { fileURLToPath }] = await Promise.all([import("node:fs/promises"), import("node:url")]);
+    try { return new Uint8Array(await readFile(fileURLToPath(url))); } catch (e) { if (e.code === "ENOENT") return null; throw e; }
+  }
+  if (!IS_HTTP) return null;                       // neither served over http(s) nor a Node file: nothing is vendored here
   const r = await fetch(url, { cache: "no-store" });
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(`HTTP ${r.status} for ${url}`);
@@ -123,6 +130,8 @@ const defaultFetchBytes = async (url) => {
 export const defaultSha256Hex = async (bytes) =>
   Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
 const defaultImportModule = async (bytes) => {
+  // Node cannot import blob: URLs; a data: URL carries the same verified bytes.
+  if (IS_NODE_FILE) return import("data:text/javascript;base64," + Buffer.from(bytes).toString("base64"));
   // The bundles are self-contained, so they can be executed from the exact verified bytes via a blob URL.
   const url = URL.createObjectURL(new Blob([bytes], { type: "text/javascript" }));
   try { return await import(url); } finally { URL.revokeObjectURL(url); }

@@ -101,8 +101,12 @@ test("a failure to READ the manifest is an error (not 'absent'), and a later ret
   assert.equal(typeof (await r.libs.loadBtcSigner()).btc.Transaction, "function");
 });
 
-test("the real default instance, outside a browser origin, reports 'not vendored' without any network", async () => {
-  assert.deepEqual(await claimLibs.preflight(), { mode: "cdn", ok: true, problems: [] });
+test("the real default instance, run from Node, reads app/vendor from disk when it exists, else reports 'not vendored'; never the network", async () => {
+  const { existsSync } = await import("node:fs");
+  const vendored = existsSync(new URL("../app/vendor/MANIFEST.json", import.meta.url));
+  const r = await claimLibs.preflight();
+  if (vendored) { assert.equal(r.mode, "vendored", JSON.stringify(r)); assert.equal(r.ok, true); }
+  else assert.deepEqual(r, { mode: "cdn", ok: true, problems: [] });
 });
 
 test("the browser's default hasher (crypto.subtle) agrees with Node's SHA-256, incl. non-ASCII bytes", async () => {
