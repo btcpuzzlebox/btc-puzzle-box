@@ -4,7 +4,7 @@ const test = require('node:test');
 const http = require('node:http');
 const path = require('node:path');
 const { isValidBitcoinAddress: v } = require('../electron/address');
-const { initialStatus, reduceStatus, redact, formatRate } = require('../electron/status');
+const { initialStatus, reduceStatus, redact, formatRate, parseClaimLine, claimNotification } = require('../electron/status');
 const { startServer } = require('../electron/server');
 
 test('addresses', () => {
@@ -54,4 +54,21 @@ test('server', async () => {
   r = await req('POST', '/other', { body: '{}' }); assert.equal(r.code, 404);
   assert.deepEqual(lines, ['[Krackpot] hi']);
   await srv.close();
+});
+
+test('claim-watch log lines: parsed, mapped to notifications, and only warn/critical/success notify', () => {
+  const line = (lvl, kind, msg) => `[Krackpot] CLAIM ${lvl} ${kind} ${msg}`;
+  assert.deepEqual(parseClaimLine(line('critical', 'lost-race', 'ALERT: prize input x:0 was spent')), { level: 'critical', kind: 'lost-race', msg: 'ALERT: prize input x:0 was spent' });
+  assert.equal(parseClaimLine('[Krackpot] SEARCH START range=1'), null);
+  assert.equal(parseClaimLine('[Krackpot] CLAIM bogus kind msg'), null);
+  assert.equal(claimNotification(parseClaimLine(line('info', 'started', 'Watching'))), null, 'info stays in the log');
+  const lost = claimNotification(parseClaimLine(line('critical', 'lost-race', 'ALERT')));
+  assert.equal(lost.urgency, 'critical'); assert.equal(lost.raise, true); assert.match(lost.title, /may have been taken/);
+  const conf = claimNotification(parseClaimLine(line('success', 'confirmed', 'CONFIRMED: in block 5')));
+  assert.equal(conf.urgency, 'normal'); assert.equal(conf.raise, false); assert.match(conf.title, /confirmed/);
+  assert.equal(claimNotification(parseClaimLine(line('warn', 'stalled', 'No confirmation'))).urgency, 'normal');
+  assert.ok(claimNotification(parseClaimLine(line('warn', 'stalled', 'x'.repeat(500)))).body.length <= 230, 'long messages are truncated');
+  const st = reduceStatus(initialStatus(), line('warn', 'stalled', 'No confirmation yet'));
+  assert.deepEqual(st.claim, { level: 'warn', kind: 'stalled', msg: 'No confirmation yet' });
+  assert.equal(st.phase, 'starting', 'a claim event does not disturb the search state');
 });

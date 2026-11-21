@@ -8,6 +8,7 @@ const GPU_FAILURE_RE = /WebGPU unavailable|SOFTWARE renderer|could not get a Web
 const initialStatus = () => ({
   phase: 'starting', // starting | checking | ready | searching | stopped | error
   gpu: '', rate: null, total: null, error: '', hit: false,
+  claim: null,         // latest claim-watch event: { level, kind, msg }
 });
 
 const stripPrefix = (l) => (l.startsWith(PREFIX) ? l.slice(PREFIX.length) : l);
@@ -28,6 +29,7 @@ function reduceStatus(st, rawLine) {
   }
   else if (/^search loop ended/.test(line)) { s.phase = 'stopped'; s.rate = null; }
   else if (/^HIT verified/.test(line)) s.hit = true;
+  else if ((m = /^CLAIM (info|success|warn|critical) (\S+) (.*)$/.exec(line))) s.claim = { level: m[1], kind: m[2], msg: m[3] };
   else if ((m = /^ERROR\s+(.*)$/.exec(line))) { s.phase = 'error'; s.error = m[1].slice(0, 160); }
   else if (/^Autostart skipped/.test(line)) { s.phase = 'error'; s.error = 'Auto-start skipped: capability check failed'; }
   return s;
@@ -43,4 +45,28 @@ function formatRate(n) {
   return `${n} keys/s`;
 }
 
-module.exports = { initialStatus, reduceStatus, redact, formatRate, GPU_FAILURE_RE };
+// The claim watch logs `CLAIM <level> <kind> <message>` (public information only). The window is usually hidden, so
+// warn/critical/success events become desktop notifications; a lost-race alert also raises the window.
+function parseClaimLine(rawLine) {
+  const m = /^CLAIM (info|success|warn|critical) (\S+) (.*)$/.exec(stripPrefix(String(rawLine).trim()));
+  return m ? { level: m[1], kind: m[2], msg: m[3] } : null;
+}
+const CLAIM_TITLES = {
+  'lost-race': 'Krackpot ALERT: the prize may have been taken',
+  confirmed: 'Krackpot: claim confirmed',
+  final: 'Krackpot: claim final',
+  stalled: 'Krackpot: claim not confirming yet',
+  unverifiable: 'Krackpot: cannot verify the claim',
+  reorg: 'Krackpot: claim block was reorganized',
+};
+function claimNotification(c) {
+  if (!c || c.level === 'info') return null;                       // informational events stay in the log
+  return {
+    title: CLAIM_TITLES[c.kind] || `Krackpot: claim ${c.kind}`,
+    body: c.msg.length > 230 ? `${c.msg.slice(0, 227)}...` : c.msg,
+    urgency: c.level === 'critical' ? 'critical' : 'normal',
+    raise: c.kind === 'lost-race',
+  };
+}
+
+module.exports = { initialStatus, reduceStatus, redact, formatRate, GPU_FAILURE_RE, parseClaimLine, claimNotification };

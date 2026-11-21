@@ -7,6 +7,7 @@ search keeps running at full speed.
 > **Engines.** The app can search with WebGPU (in Chromium) or with a native CUDA worker. See
 > [NATIVE.md](NATIVE.md) for the native engine: build, tuning, and exactly what has and has not been verified.
 
+> **Claim watch.** After a claim is submitted the app watches the chain and notifies you of confirmation, a lost race, or a stall; see [CLAIM-WATCH.md](CLAIM-WATCH.md).
 > **Claim rehearsal.** `npm run rehearse` runs the real claim code on a throwaway key and verifies it independently, offline and free; see [CLAIM-REHEARSAL.md](CLAIM-REHEARSAL.md).
 > **Claim libraries.** Run `npm run vendor:claim` once so no third-party code is fetched when a key is found; see [CLAIM-LIBS.md](CLAIM-LIBS.md).
 

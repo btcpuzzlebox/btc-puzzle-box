@@ -87,6 +87,22 @@ const flatten = (items) => items.flatMap((i) => (i.submenu ? [i, ...flatten(i.su
   const info = await rec.handlers['native:info'](good);
   assert.match(info.selftest, /known-answer/);
 
+  // claim-watch lines arrive through the page's log bridge: only warn/critical/success may notify, and only a lost race raises the window
+  const http = require('node:http');
+  const postLog = (line) => new Promise((resolve, reject) => {
+    const body = JSON.stringify({ line });
+    const q = http.request(`${origin}/__krackpot_log`, { method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+    q.on('error', reject); q.end(body);
+  });
+  const notesBefore = rec.notes.length;
+  assert.equal(await postLog('[Krackpot] CLAIM info started Watching the claim on public explorers'), 204);
+  assert.equal(rec.notes.length, notesBefore, 'an informational claim event must not notify'); assert.equal(win.visible, false);
+  await postLog('[Krackpot] CLAIM success confirmed CONFIRMED: the standard transaction is in block 100 (1 confirmation).');
+  assert.equal(rec.notes.length, notesBefore + 1); assert.match(rec.notes.at(-1).title, /claim confirmed/); assert.equal(win.visible, false, 'confirmation does not pop the window');
+  await postLog('[Krackpot] CLAIM critical lost-race ALERT: prize input a:0 was spent by transaction b, which is NOT yours');
+  assert.equal(rec.notes.at(-1).urgency, 'critical'); assert.match(rec.notes.at(-1).title, /prize may have been taken/); assert.equal(win.visible, true, 'a lost race raises the window');
+  assert.ok(rec.trayIcons.length > 0); win.visible = false;
+
   // the page's part: start a search whose target key lies in the range; expect the hit to be forwarded
   const KEY = 0x6ff95d5675a4be277en, PKH = '1b7e007865dea74525d58d20b97deb4e27a26470';
   await rec.handlers['native:start'](good, { rangeStart: (KEY - 5000n).toString(16), rangeEnd: (KEY + 5000n).toString(16), pkh: PKH, throttle: 100 });

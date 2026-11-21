@@ -10,6 +10,7 @@ import { NativeCoordinator } from "./native-engine.js";
 import { PUZZLE_UTXOS } from "./puzzle-utxos.js";
 import { enqueue as enqueueClaim, wireAutoDrain, saveRecoveredKey } from "./claim-queue.js";
 import { claimLibsPreflight } from "./claim-libs.js";
+import { createClaimWatch } from "./claim-watch.js";
 import { parseShareParams, buildShareURL, isLikelyBitcoinAddress } from "./share.js";
 import { TARGET_ADDRESS, RANGE_START, RANGE_END, DEFAULT_PAYOUT_ADDRESS } from "./config.js";
 
@@ -779,6 +780,35 @@ const wireInstallPrompt = () => {
 // never to the public mempool (that exposes the pubkey and gets it front-run).
 // Always surface the privkey + signed hex first so the finder can recover by
 // hand. Orchestration lives in claim-orchestrator.js; see docs/claim-privacy.md.
+// ---- claim status panel and the read-only claim watch ----------------------------------------------------------------
+// Separate from #result-banner (reserved for found keys and hard errors). Everything shown here is public information:
+// txids, block heights, confirmation counts, prize outpoints. It never shows the private key or a signed transaction.
+const CLAIM_LEVEL_CLASS = { success: "success", warn: "warn", critical: "critical", info: "" };
+const setClaimStatus = (text, level = "info") => {
+  const el = $("claim-status");
+  el.hidden = false;
+  el.className = CLAIM_LEVEL_CLASS[level] ?? "";
+  $("claim-status-text").textContent = text;
+};
+let claimWatch = null;
+// One handler for live and resumed watches. A critical event is never overwritten by a later informational one.
+const onClaimEvent = (e) => {
+  if (claimStatusLevelRank(e.level) >= claimStatusLevelRank(lastClaimLevel) || e.kind === "started") {
+    lastClaimLevel = e.level || "info";
+    setClaimStatus(e.message, e.level || "info");
+  }
+  // Machine-readable for the tray app, which turns warn/critical/success into desktop notifications (the window is
+  // usually hidden): CLAIM <level> <kind> <message>. Public information only (txids, heights, outpoints).
+  terminalLog(`CLAIM ${e.level || "info"} ${e.kind} ${e.message}`);
+};
+const startClaimWatch = (info) => {
+  try { claimWatch?.stop(); } catch { /* ignore */ }
+  claimWatch = createClaimWatch({ storage: window.localStorage, onEvent: onClaimEvent });
+  claimWatch.start(info);
+};
+let lastClaimLevel = "info";
+const claimStatusLevelRank = (l) => ({ info: 0, success: 1, warn: 2, critical: 3 })[l ?? "info"] ?? 0;
+
 const runClaim = async ({ priv, hex, addr, userPayoutAddress }) => {
   // FIRST, before anything that can fail: log and persist the key. Every path
   // below (missing snapshot, build error, offline, submit failure) can lose the
@@ -878,6 +908,16 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress }) => {
   }
 
   const { variants, tier1, relay, queued, queueEntry, destination } = result;
+
+  // Follow the claim on public explorers (read-only). Started only for a claim that was actually submitted; a queued
+  // (offline) claim is watched once it is relayed. The watch never signs, submits or holds the key.
+  if (!queued && variants && variants.standard) {
+    startClaimWatch({
+      txids: { standard: variants.standard.txid, shield: variants.shield ? variants.shield.txid : null },
+      // the inputs the claim actually spent (after any live refresh), not the original snapshot
+      outpoints: claimUtxos.map((u) => ({ txid: u.txid, vout: u.vout })),
+    });
+  }
 
   // Surface the signed hexes too (the key was logged + persisted on entry).
   console.log("standard tx:", variants.standard.txid, variants.standard.hex);
@@ -1555,13 +1595,20 @@ const wireTabVisibilityNotice = () => {
 
 const main = async () => {
   // The claim's third-party libraries: check them now (locally, no network, when vendored), not on the day a key is found.
+  // A claim watch in progress when the app last closed continues here (read-only; nothing is re-submitted).
+  try {
+    const w = createClaimWatch({ storage: window.localStorage, onEvent: onClaimEvent });
+    if (w.resume()) claimWatch = w;
+  } catch (e) { terminalLog(`claim watch could not resume: ${e.message}`); }
+
   claimLibsPreflight().then((r) => {
     if (r.mode === "vendored") {
       terminalLog(`Claim libraries: vendored and verified (${Object.entries(r.versions || {}).map(([k, v]) => `${k} ${v}`).join(", ")})`);
     } else if (r.mode === "cdn") {
       terminalLog("WARNING claim libraries are not vendored: they would be fetched from esm.sh at the moment a key is found. Run: npm run vendor:claim");
-      setBanner("The claim's libraries are not bundled yet: they would be downloaded from a CDN at the moment a key is found. " +
-        "Run `npm run vendor:claim` once, then restart.", false);
+      // Informational, so NOT in #result-banner (reserved for found keys and hard errors).
+      setClaimStatus("The claim's libraries are not bundled yet: they would be downloaded from a CDN at the moment a key is found. " +
+        "Run `npm run vendor:claim` once, then restart.", "warn");
     } else {
       terminalLog(`ERROR claim libraries: ${r.problems.join("; ")}`);
       setBanner(`Claim libraries problem: ${r.problems.join("; ")}. A claim could fail. ` +

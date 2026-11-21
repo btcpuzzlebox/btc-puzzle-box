@@ -318,7 +318,8 @@ td.status-info { color: var(--second); font-weight: 700; }
    guaranteed AA against the page background --bg (4.85:1); on the recessed
    --panel2 surface it drops to 4.32:1 and fails. --soft holds 7.89:1, and the
    label's weight and letter-spacing carry the emphasis instead of colour. */
-#tab-pause-notice .tp-label {
+#tab-pause-notice .tp-label,
+#claim-status .tp-label {
   flex: 0 0 100%;
   font: 700 10px/1 var(--font-mono); letter-spacing: 0.12em;
   color: var(--soft);
@@ -327,6 +328,18 @@ td.status-info { color: var(--second); font-weight: 700; }
   margin: 0; flex: 1 1 260px; min-width: 0;
   font-size: 13px; line-height: 1.55; color: var(--soft);
 }
+#claim-status {
+  margin: 12px 0 0; background: var(--panel2); border-radius: 11px; padding: 13px 15px;
+  display: flex; gap: 8px 16px; align-items: baseline; flex-wrap: wrap;
+}
+#claim-status p {
+  margin: 0; flex: 1 1 320px; min-width: 0; white-space: pre-line; overflow-wrap: anywhere;
+  font-size: 13px; line-height: 1.55; color: var(--soft);
+}
+#claim-status.success { border-left: 4px solid var(--pass); }
+#claim-status.warn { border-left: 4px solid var(--second); }
+#claim-status.critical { background: rgba(168, 31, 56, 0.1); border: 1px solid var(--fail); }
+#claim-status.critical p { color: var(--text); font-weight: 600; }
 /* Overrides the global .linklike accent-ink for the same contrast reason. */
 #tab-pause-notice .linklike { flex: 0 0 auto; font-size: 12px; color: var(--soft); }
 

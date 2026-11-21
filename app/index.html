@@ -234,6 +234,12 @@
     </div>
 
     <div id="result-banner" role="alert" aria-live="assertive" aria-atomic="true" hidden></div>
+    <!-- Claim progress and claim-library notices. Deliberately NOT #result-banner: that stays reserved for found keys
+         and hard errors, because it is the one place the private key and the signed transaction are shown. -->
+    <div id="claim-status" role="status" aria-live="polite" hidden>
+      <span class="tp-label">CLAIM STATUS</span>
+      <p id="claim-status-text"></p>
+    </div>
 
     <!-- Install CTA. Revealed by main.js only after the user has actually used
          the app (valid payout entered + search started) and only when the

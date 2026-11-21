@@ -8,7 +8,7 @@ const path = require('node:path');
 
 const { loadConfig } = require('./config');
 const { startServer } = require('./server');
-const { initialStatus, reduceStatus, redact, formatRate, GPU_FAILURE_RE } = require('./status');
+const { initialStatus, reduceStatus, redact, formatRate, GPU_FAILURE_RE, parseClaimLine, claimNotification } = require('./status');
 const { isValidBitcoinAddress } = require('./address');
 const { NativeEngine } = require('./native');
 const { setupNative } = require('./native-glue');
@@ -110,6 +110,11 @@ function onLogLine(raw) {
   status = reduceStatus(status, raw);
   if (GPU_FAILURE_RE.test(raw)) handleGpuFailure(raw);
   else if (/GPU adapter:/.test(raw)) handleGpuOk();
+  const claimNote = claimNotification(parseClaimLine(raw));
+  if (claimNote) {
+    if (claimNote.raise) showWindow();
+    notify(claimNote.title, claimNote.body, claimNote.urgency);
+  }
   if (/HIT verified/.test(raw)) {
     showWindow();
     notify('Krackpot: puzzle key found!',
@@ -316,13 +321,14 @@ function setGpuMode(name) {
 function refresh() {
   if (!tray) return;
   const searching = status.phase === 'searching';
-  tray.setImage(icon(status.hit ? 'alert' : searching ? 'running' : status.phase === 'error' ? 'alert' : status.phase === 'ready' ? 'ready' : 'idle'));
+  tray.setImage(icon(status.hit || (status.claim && status.claim.level === 'critical') ? 'alert' : searching ? 'running' : status.phase === 'error' ? 'alert' : status.phase === 'ready' ? 'ready' : 'idle'));
   tray.setToolTip(`Krackpot: ${statusText()}`);
   const visible = !!win && win.isVisible();
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: visible ? 'Hide to tray' : 'Show Krackpot', click: () => (visible ? win.hide() : showWindow()) },
     { type: 'separator' },
     { label: statusText(), enabled: false },
+    ...(status.claim && status.claim.level !== 'info' ? [{ label: `Claim: ${status.claim.msg.slice(0, 70)}`, enabled: false }] : []),
     ...(status.gpu ? [{ label: `GPU: ${status.gpu.slice(0, 60)}`, enabled: false }] : []),
     { label: `Engine: ${useNative ? 'native CUDA' : 'WebGPU (browser)'}`, enabled: false },
     { type: 'separator' },
