@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#db3b26">
+<title>Krackpot: vanity addresses</title>
+<meta name="description" content="Search for a Bitcoin address with the prefix and suffix you choose, on your own GPU. Keys are saved to files on this computer.">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="vanity.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="topbar">
+  <span class="brand">
+    <svg class="brand-mark" width="28" height="28" viewBox="0 0 100 100" aria-hidden="true"><rect x="15" y="27" width="70" height="57" rx="12" fill="var(--accent)"/><circle cx="50" cy="27" r="13" fill="var(--accent)"/><circle cx="85" cy="55" r="12" fill="var(--bg)"/><g fill="var(--bg)"><path d="M33 41H41V71H33ZM41 41H48A9 9 0 0 1 48 59H41ZM41 53H50A9 9 0 0 1 50 71H41ZM41 53H48A3 3 0 0 0 48 47H41ZM41 65H50A3 3 0 0 0 50 59H41Z"/><rect x="40" y="36" width="3.6" height="6"/><rect x="47" y="36" width="3.6" height="6"/><rect x="40" y="70" width="3.6" height="6"/><rect x="47" y="70" width="3.6" height="6"/></g></svg>
+    <span class="brand-name">Krackpot</span>
+    <span class="brand-puzzle">VANITY ADDRESSES</span>
+  </span>
+  <span id="engine-line" class="engine-line" role="status" aria-live="polite">Starting the GPU engine…</span>
+</header>
+
+<main id="main" tabindex="-1">
+<h1 class="sr-only">Vanity Bitcoin address search on your GPU</h1>
+
+<div class="vbody">
+
+  <div id="no-api" class="v-card v-warn" hidden>
+    This page only works inside the Krackpot app with the native CUDA engine. Open it from the tray menu: <strong>Vanity address search…</strong>
+  </div>
+  <div id="busy-puzzle" class="v-card v-warn" hidden>
+    The puzzle search is running and the GPU does one search at a time. Stop the puzzle search in the main window, then press Start here.
+  </div>
+
+  <section class="v-card" aria-labelledby="want-title">
+    <h2 id="want-title" class="v-title">WHAT SHOULD THE ADDRESS LOOK LIKE?</h2>
+    <div class="v-grid">
+      <div>
+        <label class="field-label" for="prefix">PREFIX (the start)</label>
+        <div class="input-wrap v-input">
+          <span class="v-fixed" aria-hidden="true">1</span>
+          <input id="prefix" type="text" maxlength="12" placeholder="Bit" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="chars-help" />
+        </div>
+      </div>
+      <div>
+        <label class="field-label" for="suffix">SUFFIX (the end)</label>
+        <div class="input-wrap v-input">
+          <input id="suffix" type="text" maxlength="8" placeholder="xyz" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="chars-help" />
+        </div>
+      </div>
+      <div class="v-want">
+        <label class="field-label" for="want">HOW MANY</label>
+        <div class="input-wrap v-input">
+          <input id="want" type="number" min="1" max="1000" step="1" value="1" inputmode="numeric" />
+        </div>
+      </div>
+    </div>
+    <p id="chars-help" class="field-help">Mainnet addresses that start with <code>1</code>. Upper and lower case count as different letters. Base58 has no <code>0</code> (zero), <code>O</code>, <code>I</code> or <code>l</code>. You can use a prefix, a suffix, or both.</p>
+    <p id="pattern-error" class="v-error" role="alert" hidden></p>
+    <p class="v-preview">Looks like: <code id="preview">1…</code></p>
+  </section>
+
+  <section class="v-card" aria-labelledby="est-title">
+    <h2 id="est-title" class="v-title">ESTIMATED TIME</h2>
+    <div id="est-empty" class="field-help">Enter a prefix or suffix to see how long it takes.</div>
+    <div id="est" hidden>
+      <div class="v-metrics">
+        <div class="metric"><div class="stat-k">ODDS PER KEY</div><div class="stat-v" id="est-odds">–</div></div>
+        <div class="metric"><div class="stat-k">TYPICAL TIME (50%)</div><div class="stat-v" id="est-median">–</div></div>
+        <div class="metric"><div class="stat-k">ALMOST SURELY (90%)</div><div class="stat-v" id="est-p90">–</div></div>
+      </div>
+      <p id="est-note" class="field-help"></p>
+      <p id="est-warn" class="v-error" hidden></p>
+    </div>
+  </section>
+
+  <div class="actions v-actions">
+    <button id="start" class="btn-primary" type="button" disabled>Start search</button>
+    <button id="stop" class="btn-secondary" type="button" disabled>Stop</button>
+  </div>
+  <p id="message" class="field-help" role="status" aria-live="polite"></p>
+
+  <section id="progress" class="v-card" aria-labelledby="prog-title" hidden>
+    <h2 id="prog-title" class="v-title">SEARCHING</h2>
+    <div class="v-metrics">
+      <div class="metric"><div class="stat-k">FOUND</div><div class="stat-v" id="p-found">0</div></div>
+      <div class="metric"><div class="stat-k">SPEED</div><div class="stat-v" id="p-rate">–</div></div>
+      <div class="metric"><div class="stat-k">KEYS CHECKED</div><div class="stat-v" id="p-total">0</div></div>
+      <div class="metric"><div class="stat-k">RUNNING FOR</div><div class="stat-v" id="p-elapsed">0s</div></div>
+    </div>
+    <p id="p-luck" class="field-help"></p>
+  </section>
+
+  <section class="v-card" aria-labelledby="found-title">
+    <div class="v-head">
+      <h2 id="found-title" class="v-title">FOUND ADDRESSES</h2>
+      <button id="open-folder" class="btn-ghost v-small" type="button">Open keys folder</button>
+    </div>
+    <p class="field-help">Every key is written to its own file in the keys folder the moment it is found (readable only by you), so nothing is lost if the app closes. Anyone with a key can spend from its address.</p>
+    <ul id="found-list" class="v-list"></ul>
+    <p id="found-empty" class="field-help">Nothing yet.</p>
+  </section>
+
+</div>
+</main>
+
+<script type="module" src="src/vanity.js"></script>
+</body>
+</html>

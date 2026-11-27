@@ -328,3 +328,38 @@ KP_HD KP_INLINE void hash160_pub(u32 prefix, const fe& x, u32 out[5]) {
   KP_UNROLL for (int i = 0; i < 8; i++) m[i] = kp_bswap(s[i]);   // digest bytes -> LE words
   ripemd160_32(m, out);
 }
+
+// ------------------------------------------------------------------ vanity helpers (P2PKH address pieces)
+// Checksum of the mainnet P2PKH payload 0x00||hash160: the first 4 bytes of SHA256(SHA256(payload)), as one
+// big-endian word. `h` is hash160 as 5 little-endian words (the hash160_pub output).
+KP_HD u32 payload_checksum(const u32 h[5]) {
+  unsigned char m[24];
+  m[0] = 0;
+  for (int i = 0; i < 5; i++) for (int j = 0; j < 4; j++) m[1 + 4 * i + j] = (unsigned char)(h[i] >> (8 * j));
+  m[21] = 0x80; m[22] = 0; m[23] = 0;
+  u32 w[16];
+  for (int i = 0; i < 6; i++) w[i] = ((u32)m[4 * i] << 24) | ((u32)m[4 * i + 1] << 16) | ((u32)m[4 * i + 2] << 8) | (u32)m[4 * i + 3];
+  for (int i = 6; i < 15; i++) w[i] = 0;
+  w[15] = 21 * 8;
+  u32 s1[8]; sha256_compress(w, s1);
+  u32 v[16];
+  for (int i = 0; i < 8; i++) v[i] = s1[i];
+  v[8] = 0x80000000u;
+  for (int i = 9; i < 15; i++) v[i] = 0;
+  v[15] = 32 * 8;
+  u32 s2[8]; sha256_compress(v, s2);
+  return s2[0];
+}
+
+// The 25-byte payload as an integer (the version byte is zero, so it is hash160 || checksum, 192 bits), modulo `mod`.
+// `mod` must be below 2^47 so the 16-bit Horner step cannot overflow 64 bits.
+KP_HD u64 payload_mod(const u32 h[5], u32 cks, u64 mod) {
+  u64 r = 0;
+  for (int i = 0; i < 5; i++) {
+    r = ((r << 16) | ((h[i] >> 0) & 0xFFu) << 8 | ((h[i] >> 8) & 0xFFu)) % mod;
+    r = ((r << 16) | ((h[i] >> 16) & 0xFFu) << 8 | ((h[i] >> 24) & 0xFFu)) % mod;
+  }
+  r = ((r << 16) | (u64)(cks >> 16)) % mod;
+  r = ((r << 16) | (u64)(cks & 0xFFFFu)) % mod;
+  return r;
+}

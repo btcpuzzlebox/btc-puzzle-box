@@ -110,6 +110,20 @@ for (const [kind, dest] of DESTS) {
   }
 }
 
+// Dynamic fee: the same production builder at other rates, still verified independently.
+for (const rate of [20, 150, 1000]) {
+  const dyn = await attempt(`standard variant at ${rate} sat/vB`, () => claim.buildSignedTx({ privBigInt: priv, userAddress: DESTS[0][1], utxos, feeRateSatPerVb: rate }));
+  if (dyn) {
+    const v = verifyVariant(`dynamic fee ${rate} sat/vB (P2PKH)`, dyn, [{ script: addressToScript(DESTS[0][1]), value: USER }, { script: devScript }], rate * 0.99 - 1, rate * 1.02 + 3);   // the size estimate is ~1% conservative, so the paid rate lands slightly above the request
+    check(`dynamic fee ${rate} sat/vB: reported rate and amounts agree`, dyn.feeRateSatPerVb === rate && dyn.fee === Number(v.fee) && BigInt(dyn.userAmount) === USER, `fee ${dyn.fee}`);
+  }
+}
+{
+  let refused = false;
+  try { claim.buildSignedTx({ privBigInt: priv, userAddress: DESTS[0][1], utxos, feeRateSatPerVb: 6000 }); } catch { refused = true; }
+  check("dynamic fee: a rate above the 5000 sat/vB ceiling is refused by the builder", refused);
+}
+
 // ---------------------------------------------------------------- 4. orchestrator, pools replaced by recorders
 head("4. orchestrator end to end (pools and relays replaced by recorders)");
 const recipientSK = nostr.generateSecretKey();

@@ -18,7 +18,8 @@ function saveFoundKey(dir, privHex, now = new Date()) {
 }
 
 function setupNative({ ipcMain, engine, getWebContents, isTrustedUrl, userDataDir, onHit = () => {}, log = () => {} }) {
-  engine.on('event', (m) => {
+  engine.on('event', (m, kind) => {
+    if (m.ev === 'vhit' || m.kind === 'vanity' || kind === 'vanity') return;   // vanity traffic goes to the vanity window only
     if (m.ev === 'hit') {
       try { const f = saveFoundKey(userDataDir, String(m.priv)); log(`key safety copy written: ${f}`); }
       catch (e) { log(`could not write key safety copy: ${e.message}`); }
@@ -37,7 +38,7 @@ function setupNative({ ipcMain, engine, getWebContents, isTrustedUrl, userDataDi
     engine.startSearch({ rangeStart: o.rangeStart, rangeEnd: o.rangeEnd, pkh: o.pkh, throttle: o.throttle });
     return true;
   }));
-  ipcMain.handle('native:stop', guard(() => { engine.stopSearch(); return true; }));
+  ipcMain.handle('native:stop', guard(() => { if (engine.kind !== 'vanity') engine.stopSearch(); return true; }));   // the puzzle page must not end a vanity search
   ipcMain.handle('native:throttle', guard((n) => { engine.setThrottle(n); return true; }));
 }
 

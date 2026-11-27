@@ -17,3 +17,17 @@ contextBridge.exposeInMainWorld('krackpotNative', {
     return () => ipcRenderer.removeListener('native:event', h);
   },
 });
+
+// Vanity address page only (it is a separate window; the puzzle page never uses this).
+contextBridge.exposeInMainWorld('krackpotVanity', {
+  info: () => ipcRenderer.invoke('vanity:info'),
+  start: (o) => ipcRenderer.invoke('vanity:start', { prefix: String(o.prefix || ''), suffix: String(o.suffix || ''), want: Number(o.want) }),
+  stop: () => ipcRenderer.invoke('vanity:stop'),
+  list: () => ipcRenderer.invoke('vanity:list'),
+  openFolder: () => ipcRenderer.invoke('vanity:open-folder'),
+  on: (cb) => {
+    const h = (_e, m) => { try { cb(m); } catch { /* page handler errors must not break the channel */ } };
+    ipcRenderer.on('vanity:event', h);
+    return () => ipcRenderer.removeListener('vanity:event', h);
+  },
+});

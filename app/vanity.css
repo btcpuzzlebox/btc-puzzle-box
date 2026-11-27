@@ -1,0 +1,32 @@
+/* Vanity page: layout only. Colours, fonts, inputs and buttons come from style.css. */
+.vbody { display: flex; flex-direction: column; gap: 18px; max-width: 860px; margin: 0 auto; padding: 28px 28px 56px; }
+.engine-line { font: 500 12px/1.3 var(--font-mono); color: var(--muted); text-align: right; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v-card { border: 1.5px solid var(--line); border-radius: 11px; padding: 18px 20px; background: var(--panel); }
+.v-warn { border-color: var(--accent-ink); color: var(--accent-ink); font-size: 14px; line-height: 1.5; }
+.v-title { font: 700 11px/1 var(--font-mono); letter-spacing: 0.12em; color: var(--accent-ink); margin: 0 0 14px; }
+.v-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.v-head .v-title { margin: 0; }
+.v-grid { display: grid; grid-template-columns: 1fr 1fr 120px; gap: 16px; }
+.v-input { background: var(--bg); }
+.v-input input { width: 100%; min-width: 0; font: 600 18px/1.2 var(--font-mono); padding: 12px 14px; border: 0; background: transparent; color: var(--text); outline-offset: -2px; }
+.v-fixed { display: flex; align-items: center; padding: 0 0 0 14px; font: 600 18px/1 var(--font-mono); color: var(--muted); }
+.v-input .v-fixed + input { padding-left: 2px; }
+.v-preview { margin: 14px 0 0; font-size: 13px; color: var(--soft); }
+.v-preview code, .field-help code { font-family: var(--font-mono); }
+.v-error { margin: 10px 0 0; font-size: 13px; line-height: 1.5; color: var(--fail); font-weight: 600; }
+.v-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.v-metrics .metric { padding: 12px 14px; background: var(--bg); }
+.v-metrics .stat-v { font-size: 17px; overflow-wrap: anywhere; }
+.v-actions { margin-top: 0; }
+.v-small { padding: 8px 14px; font-size: 12px; }
+.v-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.v-item { border: 1px solid var(--border); border-radius: 9px; padding: 12px 14px; background: var(--bg); }
+.v-item.is-new { border-color: var(--pass); }
+.v-addr { font: 700 15px/1.3 var(--font-mono); overflow-wrap: anywhere; }
+.v-addr mark { background: rgba(219, 59, 38, 0.18); color: inherit; border-radius: 3px; padding: 0 1px; }
+.v-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.v-key { flex: 1 1 260px; min-width: 0; font: 500 12px/1.4 var(--font-mono); color: var(--soft); overflow-wrap: anywhere; }
+.v-file { font: 500 11px/1.4 var(--font-mono); color: var(--muted); overflow-wrap: anywhere; margin-top: 6px; }
+.v-file.bad { color: var(--fail); font-weight: 700; }
+.v-item button { padding: 6px 12px; font-size: 12px; }
+@media (max-width: 640px) { .v-grid { grid-template-columns: 1fr; } .engine-line { display: none; } }

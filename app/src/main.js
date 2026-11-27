@@ -11,6 +11,7 @@ import { PUZZLE_UTXOS } from "./puzzle-utxos.js";
 import { enqueue as enqueueClaim, wireAutoDrain, saveRecoveredKey } from "./claim-queue.js";
 import { claimLibsPreflight } from "./claim-libs.js";
 import { createClaimWatch } from "./claim-watch.js";
+import { createFeeTracker, decideClaimFee } from "./claim-fee.js";
 import { parseShareParams, buildShareURL, isLikelyBitcoinAddress } from "./share.js";
 import { TARGET_ADDRESS, RANGE_START, RANGE_END, DEFAULT_PAYOUT_ADDRESS } from "./config.js";
 
@@ -45,6 +46,11 @@ const THROTTLE_PCT = (() => {
   return Number.isFinite(n) && n >= 1 && n < 100 ? n : 100;
 })();
 let lastConsoleProgressAt = 0;
+// Keeps live network fee quotes warm while a search runs, so a hit does not wait on the network.
+const feeTracker = createFeeTracker({
+  onUpdate: ({ quotes }) => terminalLog("fee quotes: " + quotes.map((q) => `${q.source}=${Number.isFinite(q.rate) ? q.rate : "n/a"}`).join(" ")),
+});
+
 const terminalLog = (line) => {
   if (!CONSOLE_MODE) return;
   console.log(`[Krackpot] ${line}`);
@@ -708,6 +714,7 @@ let adapterRef = null;
 // worker process (see native/), so the WebGPU adapter, WGSL capability check and shader setup are skipped.
 // The claim pipeline below is shared by both engines.
 const NATIVE_ENGINE = typeof window !== "undefined" && !!window.krackpotNative;
+if (NATIVE_ENGINE) { const l = document.getElementById("vanity-link"); if (l) l.hidden = false; }
 let coordinator = null;
 
 // Install-to-home-screen: we suppress the browser's own (aggressive) default
@@ -869,7 +876,7 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress }) => {
     // failure becomes the manual-claim banner below, which carries the key and the
     // do-not-broadcast warning. Generous, because this is the prize path.
     const CLAIM_IMPORT_DEADLINE_MS = 20000;
-    const [{ orchestrateClaim }, { DEV_ADDRESS }] = await Promise.race([
+    const [{ orchestrateClaim }, { DEV_ADDRESS, USER_PAYOUT_SATS, DEV_DUST_LIMIT_SATS, estimateClaimVbytes }] = await Promise.race([
       Promise.all([
         import("./claim-orchestrator.js"),
         import("./prize-claim.js"),
@@ -880,8 +887,17 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress }) => {
         CLAIM_IMPORT_DEADLINE_MS)),
     ]);
     const destination = fellBackToDev ? DEV_ADDRESS : userPayoutAddress;
+    // Dynamic fee for the standard variant; never throws, falls back to the 69 sat/vB floor.
+    const feeDecision = await decideClaimFee({
+      tracker: feeTracker,
+      totalInput: claimUtxos.reduce((a, u) => a + BigInt(u.value), 0n),
+      numInputs: claimUtxos.length, userPayout: USER_PAYOUT_SATS, dust: DEV_DUST_LIMIT_SATS,
+      vbytes: estimateClaimVbytes,
+    });
+    terminalLog(`claim ${feeDecision.reason}`);
     result = await orchestrateClaim({
       priv, privHex: hex, addr, destination, fellBackToDev, utxos: claimUtxos,
+      feeRateSatPerVb: feeDecision.rate,
       online: navigator.onLine,
     });
   } catch (e) {
@@ -1282,6 +1298,7 @@ const wireSearch = () => {
     const startTs = performance.now();
     terminalLog(`SEARCH START range=0x${rangeStart.toString(16)}..0x${rangeEnd.toString(16)} target=${targetAddress}`);
     liveRung.resume();
+    feeTracker.start();
     try {
       await coordinator.start({
         rangeStart, rangeEnd, targetAddress,
@@ -1368,6 +1385,7 @@ const wireSearch = () => {
         },
       });
     } finally {
+      feeTracker.stop();
       liveRung.pause();
       startBtn.disabled = false;
       stopBtn.disabled  = true;

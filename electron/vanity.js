@@ -1,0 +1,137 @@
+'use strict';
+// Vanity address search: main-process side. Pure Node (electron objects are injected) so it is testable.
+//
+//   * the page sends only the wanted prefix/suffix; the search parameters are recomputed HERE from app/src/vanity-pattern.js;
+//   * every key the worker reports is re-derived into an address by an independent implementation
+//     (app/src/reference/address.js, pure JS) and checked against the pattern before it is shown or counted;
+//   * each verified key is written to its own file (0600, never overwritten) BEFORE the page hears about it;
+//   * keys are never logged.
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { pathToFileURL } = require('node:url');
+
+const N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141n;
+const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+const sha256 = (b) => crypto.createHash('sha256').update(b).digest();
+
+function base58(bytes) {
+  let n = 0n; for (const b of bytes) n = (n << 8n) | BigInt(b);
+  let s = ''; while (n > 0n) { s = B58[Number(n % 58n)] + s; n /= 58n; }
+  for (const b of bytes) { if (b === 0) s = '1' + s; else break; }
+  return s;
+}
+// Wallet Import Format for a compressed-key address (what every wallet's "import private key" accepts).
+function toWif(privHex) {
+  const payload = Buffer.concat([Buffer.from([0x80]), Buffer.from(privHex.padStart(64, '0'), 'hex'), Buffer.from([0x01])]);
+  return base58(Buffer.concat([payload, sha256(sha256(payload)).subarray(0, 4)]));
+}
+
+const DIR_NAME = 'vanity-keys';
+const keysDir = (userDataDir) => path.join(userDataDir, DIR_NAME);
+
+function saveVanityKey(userDataDir, { addr, privHex, wif, prefix, suffix }, now = new Date()) {
+  const dir = keysDir(userDataDir);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = path.join(dir, `VANITY-${addr}-${now.toISOString().replace(/[:.]/g, '-')}.txt`);
+  fs.writeFileSync(file,
+    `Krackpot vanity address\n` +
+    `address: ${addr}\n` +
+    `private key (WIF, compressed): ${wif}\n` +
+    `private key (hex): ${privHex}\n` +
+    `pattern: prefix=${prefix || '-'} suffix=${suffix || '-'}\n` +
+    `found: ${now.toISOString()}\n` +
+    `Anyone who has this file can spend the coins sent to this address. Keep it private and back it up:\n` +
+    `if it is lost, so is the address. Import the WIF into a wallet to spend from it.\n`,
+    { mode: 0o600, flag: 'wx' });
+  return file;
+}
+
+function listVanityKeys(userDataDir, limit = 500) {
+  const dir = keysDir(userDataDir);
+  let names; try { names = fs.readdirSync(dir).filter((n) => /^VANITY-[1-9A-HJ-NP-Za-km-z]+-.+\.txt$/.test(n)); } catch { return []; }
+  const out = [];
+  for (const name of names) {
+    try {
+      const file = path.join(dir, name), t = fs.readFileSync(file, 'utf8');
+      const g = (re) => (t.match(re) || [])[1] || '';
+      const addr = g(/^address: (\S+)$/m), wif = g(/^private key \(WIF, compressed\): (\S+)$/m), priv = g(/^private key \(hex\): ([0-9a-f]{64})$/m);
+      if (addr && wif && priv) out.push({ addr, wif, priv, file, at: g(/^found: (\S+)$/m), pattern: g(/^pattern: (.*)$/m) });
+    } catch { /* unreadable file: skip */ }
+  }
+  return out.sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, limit);
+}
+
+// Verify a worker-reported key independently. Returns { ok, addr, wif, privHex } or { ok:false, why }.
+async function verifyVanityHit(msg, plan, { privToAddress, addressMatches }) {
+  const privHex = String(msg.priv || '').toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(privHex)) return { ok: false, why: 'malformed key' };
+  const k = BigInt('0x' + privHex);
+  if (k <= 0n || k >= N) return { ok: false, why: 'key outside the valid range' };
+  const addr = await privToAddress(k);
+  if (addr !== msg.addr) return { ok: false, why: 'address derived independently differs from the worker\'s' };
+  if (!addressMatches(addr, plan.prefix, plan.suffix)) return { ok: false, why: 'address does not match the requested pattern' };
+  return { ok: true, addr, privHex, wif: toWif(privHex) };
+}
+
+function setupVanity({ ipcMain, engine, appDir, getVanityWebContents, isTrustedUrl, userDataDir, openFolder = () => {}, getThrottle = () => 100, log = () => {},
+                       loadPattern, loadAddress }) {
+  const patternUrl = pathToFileURL(path.join(appDir, 'app', 'src', 'vanity-pattern.js')).href;
+  const addressUrl = pathToFileURL(path.join(appDir, 'app', 'src', 'reference', 'address.js')).href;
+  const pattern = loadPattern || (() => import(patternUrl));
+  const address = loadAddress || (() => import(addressUrl));
+  let plan = null, found = 0, chain = Promise.resolve();
+
+  const send = (m) => { const wc = getVanityWebContents(); if (wc && !wc.isDestroyed()) wc.send('vanity:event', m); };
+
+  engine.on('event', (m, kind) => {
+    const mine = kind === 'vanity' || m.kind === 'vanity' || m.ev === 'vhit';
+    if (!mine) {
+      // engine-level news the vanity page also needs
+      if (m.ev === 'status' || (m.ev === 'fatal')) send(m);
+      return;
+    }
+    if (m.ev === 'vhit') {
+      const p = plan;
+      chain = chain.then(async () => {
+        if (!p) return;
+        try {
+          const [{ addressMatches }, { privToAddress }] = [await pattern(), await address()];
+          const v = await verifyVanityHit(m, p, { privToAddress, addressMatches });
+          if (!v.ok) { log(`vanity candidate rejected: ${v.why}`); send({ ev: 'reject', msg: `A candidate failed independent verification and was discarded (${v.why}).` }); return; }
+          let file = null, fileError = null;
+          try { file = saveVanityKey(userDataDir, { addr: v.addr, privHex: v.privHex, wif: v.wif, prefix: p.prefix, suffix: p.suffix }); log(`vanity key file written: ${file}`); }
+          catch (e) { fileError = e.message; log(`could not write vanity key file: ${e.message}`); }
+          found++;
+          send({ ev: 'vfound', n: found, want: p.want, addr: v.addr, wif: v.wif, priv: v.privHex, file, fileError, at: new Date().toISOString() });
+        } catch (e) { log(`vanity verification error: ${e.message}`); send({ ev: 'reject', msg: `Verification failed: ${e.message}` }); }
+      });
+      return;
+    }
+    if (m.ev === 'stopped') { chain = chain.then(() => send(m)); return; }   // after every pending key has been delivered
+    send(m);
+  });
+
+  const trusted = (e) => !!(e && e.senderFrame && isTrustedUrl(String(e.senderFrame.url || '')));
+  const guard = (fn) => (e, ...a) => { if (!trusted(e)) throw new Error('untrusted sender'); return fn(...a); };
+
+  ipcMain.handle('vanity:info', guard(async () => {
+    const info = await engine.whenReady();
+    return { gpu: info.gpu, selftest: info.selftest, running: engine.kind === 'vanity', puzzleRunning: engine.kind === 'puzzle' };
+  }));
+  ipcMain.handle('vanity:start', guard(async (o) => {
+    if (!o || typeof o !== 'object') throw new Error('invalid parameters');
+    const { buildPlan } = await pattern();
+    const p = buildPlan({ prefix: String(o.prefix || ''), suffix: String(o.suffix || ''), want: Number(o.want) });
+    if (p.error) throw new Error(p.error);
+    await engine.whenReady();
+    engine.startVanity({ mode: p.mode, plo: p.plo, phi: p.phi, sufMod: p.sufMod, sufRes: p.sufRes, want: p.want }, getThrottle());
+    plan = { prefix: p.prefix, suffix: p.suffix, want: p.want }; found = 0;
+    return { prefix: p.prefix, suffix: p.suffix, want: p.want, expectedKeys: p.expectedKeys };
+  }));
+  ipcMain.handle('vanity:stop', guard(() => { if (engine.kind === 'vanity') engine.stopSearch(); return true; }));
+  ipcMain.handle('vanity:list', guard(() => listVanityKeys(userDataDir)));
+  ipcMain.handle('vanity:open-folder', guard(() => { fs.mkdirSync(keysDir(userDataDir), { recursive: true, mode: 0o700 }); openFolder(keysDir(userDataDir)); return true; }));
+}
+
+module.exports = { setupVanity, saveVanityKey, listVanityKeys, verifyVanityHit, toWif, keysDir };

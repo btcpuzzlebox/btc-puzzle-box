@@ -2,8 +2,9 @@
 // drive it and keep all claiming logic where it already lives (the page).
 //
 //   stdin  (one command per line):  start <rangeStartHex> <rangeEndHex> <hash160Hex> <dutyPercent>
+//                                   vanity <mode> <plo40|-> <phi40|-> <sufMod> <sufRes> <want> <dutyPercent>
 //                                   stop | throttle <percent> | quit
-//   stdout (one JSON object per line): ready | progress | hit | stopped | error | fatal | reject | log
+//   stdout (one JSON object per line): ready | progress | hit | vhit | stopped | error | fatal | reject | log
 //
 // Built two ways from this single file:  nvcc -> GPU engine;  g++ -DKRACKPOT_CPU -> CPU reference engine
 // (used by the tests; identical kernels, run sequentially).
@@ -25,6 +26,7 @@
 
 #include "kernels.h"
 #include "kat.h"
+#include "vkat.h"
 
 #ifndef KRACKPOT_CPU
 #include <cuda_runtime.h>
@@ -76,7 +78,7 @@ struct Backend {
     cudaDeviceProp p; e = cudaGetDeviceProperties(&p, dev); if (e != cudaSuccess) return fail("cudaGetDeviceProperties", e);
     name = p.name; sm = p.multiProcessorCount;
     int bps = 0;
-    e = cudaOccupancyMaxActiveBlocksPerMultiprocessor(&bps, k_search, KP_BLOCK, 0);
+    e = cudaOccupancyMaxActiveBlocksPerMultiprocessor(&bps, k_search<0>, KP_BLOCK, 0);
     if (e != cudaSuccess || bps < 1) bps = 4;
     if (bps_override > 0) bps = bps_override;
     default_threads = (u32)sm * (u32)bps * KP_BLOCK;
@@ -103,10 +105,13 @@ struct Backend {
     cudaError_t e = cudaGetLastError(); if (e != cudaSuccess) return fail("k_init launch", e);
     e = cudaDeviceSynchronize(); return e == cudaSuccess ? true : fail("k_init", e);
   }
-  bool launch(u64 batch0, u32 nb, u32 n, u32 tid_base, float* ms) {
+  bool launch(u64 batch0, u32 nb, u32 n, u32 tid_base, float* ms, int mode = 0) {
     cudaError_t e = cudaMemset(dcnt, 0, sizeof(u32)); if (e != cudaSuccess) return fail("memset", e);
     cudaEventRecord(e0);
-    k_search<<<(n + KP_BLOCK - 1) / KP_BLOCK, KP_BLOCK>>>(n, tid_base, batch0, nb, dx, dy, dhits, dcnt);
+    const unsigned grid = (n + KP_BLOCK - 1) / KP_BLOCK;
+    if (mode == 0)      k_search<0><<<grid, KP_BLOCK>>>(n, tid_base, batch0, nb, dx, dy, dhits, dcnt);
+    else if (mode == 1) k_search<1><<<grid, KP_BLOCK>>>(n, tid_base, batch0, nb, dx, dy, dhits, dcnt);
+    else                k_search<2><<<grid, KP_BLOCK>>>(n, tid_base, batch0, nb, dx, dy, dhits, dcnt);
     cudaEventRecord(e1);
     e = cudaGetLastError(); if (e != cudaSuccess) return fail("k_search launch", e);
     e = cudaEventSynchronize(e1); if (e != cudaSuccess) return fail("k_search", e);
@@ -134,9 +139,13 @@ struct Backend {
   bool alloc(u32 n) { if (n > cap) { sx.assign(n, fe_zero()); sy.assign(n, fe_zero()); cap = n; } hits.assign(MAX_HITS, HitRec{0, 0, 0}); return true; }
   bool set_consts(const SearchConsts& c) { c_consts = c; return true; }
   bool init_chunk(const aff& base, u32 n, u32 tid_base) { for (u32 t = 0; t < n; t++) init_thread(t, tid_base, base, sx.data(), sy.data()); return true; }
-  bool launch(u64 batch0, u32 nb, u32 n, u32 tid_base, float* ms) {
+  bool launch(u64 batch0, u32 nb, u32 n, u32 tid_base, float* ms, int mode = 0) {
     cnt = 0; double t0 = now_s();
-    for (u32 t = 0; t < n; t++) search_thread(t, tid_base, batch0, nb, sx.data(), sy.data(), hits.data(), &cnt);
+    for (u32 t = 0; t < n; t++) {
+      if (mode == 0)      search_thread<0>(t, tid_base, batch0, nb, sx.data(), sy.data(), hits.data(), &cnt);
+      else if (mode == 1) search_thread<1>(t, tid_base, batch0, nb, sx.data(), sy.data(), hits.data(), &cnt);
+      else                search_thread<2>(t, tid_base, batch0, nb, sx.data(), sy.data(), hits.data(), &cnt);
+    }
     *ms = (float)((now_s() - t0) * 1000.0); return true;
   }
   bool read_hits(std::vector<HitRec>& out) { out.assign(hits.begin(), hits.begin() + std::min<u32>(cnt, MAX_HITS)); return true; }
@@ -153,6 +162,7 @@ struct Engine {
   double target_ms = 80.0;
   u128 S = 0;                 // keys per thread span = BATCH_KEYS * chunk_batches
   SearchConsts consts{};
+  u64 B[4] = {0, 0, 0, 0};    // 256-bit base added to every key position (zero for the puzzle search; random for vanity)
   bool consts_ready = false;
   std::string err;
 
@@ -173,18 +183,26 @@ struct Engine {
     }
     consts_ready = true; return true;
   }
+  // scalar = B + v  (256-bit). B < 2^255 and v < 2^127 in vanity mode, so this never wraps.
+  void scalar256(u128 v, u64 out[4]) const {
+    u64 lo = (u64)v, hi = (u64)(v >> 64);
+    unsigned __int128 t = (unsigned __int128)B[0] + lo; out[0] = (u64)t;
+    t = (unsigned __int128)B[1] + hi + (u64)(t >> 64); out[1] = (u64)t;
+    t = (unsigned __int128)B[2] + (u64)(t >> 64); out[2] = (u64)t;
+    t = (unsigned __int128)B[3] + (u64)(t >> 64); out[3] = (u64)t;
+  }
   bool upload_target(const u32 t[5]) { memcpy(consts.target, t, sizeof(consts.target)); return be.set_consts(consts); }
 
   // Init all thread start points for a chunk beginning at key `chunk_start`, then spot-check three
   // threads against the CPU so a silent init error can never turn into a silent miss.
   bool init_chunk(u128 chunk_start, u32 n, u32 tid_base = 0) {
-    aff base; u64 k[4]; limbs128(chunk_start + BATCH_HALF, k);
+    aff base; u64 k[4]; scalar256(chunk_start + BATCH_HALF, k);
     if (!scalar_mul_g(k, &base)) { err = "base point failed"; return false; }
     if (!be.init_chunk(base, n, tid_base)) { err = be.err; return false; }
     const u32 probe[3] = {0, n / 2, n - 1};
     for (u32 t : probe) {
       fe x, y; if (!be.read_state(t, &x, &y)) { err = be.err; return false; }
-      aff want; u64 kk[4]; limbs128(chunk_start + BATCH_HALF + (u128)(t + tid_base) * S, kk);
+      aff want; u64 kk[4]; scalar256(chunk_start + BATCH_HALF + (u128)(t + tid_base) * S, kk);
       if (!scalar_mul_g(kk, &want) || !fe_eq(want.x, x) || !fe_eq(want.y, y)) {
         err = "thread init mismatch at tid " + std::to_string(t + tid_base) + " (engine disabled to avoid missing keys)"; return false;
       }
@@ -202,6 +220,17 @@ struct Engine {
     return true;
   }
 };
+
+struct Cmd {
+  std::string kind; u128 rs = 0, re = 0; u32 pkh[5] = {0}; int duty = 100;
+  // vanity
+  int vmode = 0; u32 plo[5] = {0}, phi[5] = {0}; u64 suf_mod = 0, suf_res = 0; int want = 1;
+};
+static bool upload_vanity(Engine& en, const Cmd& cmd) {
+  for (int i = 0; i < 5; i++) { en.consts.plo[i] = cmd.plo[i]; en.consts.phi[i] = cmd.phi[i]; }
+  en.consts.has_suffix = cmd.suf_mod ? 1 : 0; en.consts.suf_mod = cmd.suf_mod ? cmd.suf_mod : 1; en.consts.suf_res = cmd.suf_res;
+  return en.be.set_consts(en.consts);
+}
 
 // ------------------------------------------------------------------------------------ self-test
 // Plants externally-generated keys (kat.h, from the independent Python reference) at chosen (thread, offset)
@@ -265,12 +294,48 @@ static bool selftest(Engine& en, std::string* detail) {
     for (u32 b = 0; b < nb; b++) { float ms; if (!en.be.launch(b, 1, small, 0, &ms) || !en.be.read_hits(hits)) { *detail = en.be.err; return false; } n += hits.size(); }
     if (n != 0) { *detail = "negative control produced a false hit"; return false; }
   }
-  *detail = std::to_string(cases.size()) + " known-answer cases + negative control";
-  return true;
+  // Vanity kernels: prefix window, prefix window + suffix, suffix only. Answers come from the independent Python
+  // reference (vkat.h). Extra random hits are legitimate for short patterns, so the planted key must be among the hits
+  // and EVERY hit must satisfy the same predicate on the CPU; the negative control must not find the other key.
+  {
+    en.B[0] = en.B[1] = en.B[2] = en.B[3] = 0;
+    auto be5 = [](const char* h40, u32 out[5]) { for (int i = 0; i < 5; i++) out[i] = (u32)strtoul(std::string(h40 + 8 * i, 8).c_str(), nullptr, 16); };
+    auto run = [&](const VKat& planted, const VKat& pat, int mode, bool use_suffix, u64 mod, u64 res, bool* found, std::string* why) -> bool {
+      Cmd c; c.vmode = mode; be5(pat.lo40, c.plo); be5(pat.hi40, c.phi); c.suf_mod = use_suffix ? mod : 0; c.suf_res = res;
+      if (!upload_vanity(en, c)) { *why = en.be.err; return false; }
+      const u32 tid = small / 3, n = small; const u64 off = (u64)BATCH_KEYS + H + 3;
+      u128 key = parse_hex128(planted.key_hex), chunk_start = key - ((u128)tid * S + off);
+      if (!en.init_chunk(chunk_start, n)) { *why = en.err; return false; }
+      *found = false;
+      for (u32 b = 0; b < nb; b++) {
+        float ms; if (!en.be.launch(b, 1, n, 0, &ms, mode) || !en.be.read_hits(hits)) { *why = en.be.err; return false; }
+        for (const HitRec& h : hits) {
+          u128 k = en.hit_key(chunk_start, h); u64 kk[4]; limbs128(k, kk); aff a; u32 hh[5];
+          if (!scalar_mul_g(kk, &a)) { *why = "vanity hit key is invalid"; return false; }
+          hash160_pub(2u + (u32)(a.y.v[0] & 1), a.x, hh);
+          if (!vanity_match(en.consts, mode, hh)) { *why = "GPU vanity hit fails the CPU predicate"; return false; }
+          if (k == key) *found = true;
+        }
+      }
+      return true;
+    };
+    int ncase = 0;
+    for (int i = 0; i < VKAT_COUNT; i++) {
+      const VKat& v = VKATS[i]; const VKat& other = VKATS[(i + 1) % VKAT_COUNT]; bool f; std::string why;
+      if (!run(v, v, 1, false, 0, 0, &f, &why) || !f) { *detail = "vanity known-answer failed (prefix window) #" + std::to_string(i) + " " + why; return false; }
+      if (!run(v, v, 1, true, v.mod3, v.res3, &f, &why) || !f) { *detail = "vanity known-answer failed (prefix + suffix) #" + std::to_string(i) + " " + why; return false; }
+      if (!run(v, v, 2, true, v.mod4, v.res4, &f, &why) || !f) { *detail = "vanity known-answer failed (suffix only) #" + std::to_string(i) + " " + why; return false; }
+      if (!run(v, other, 1, false, 0, 0, &f, &why) || f) { *detail = "vanity negative control (prefix) found a key it must not " + std::to_string(i) + " " + why; return false; }
+      if (!run(v, other, 2, true, other.mod4, other.res4, &f, &why) || f) { *detail = "vanity negative control (suffix) found a key it must not " + std::to_string(i) + " " + why; return false; }
+      if (!run(v, v, 1, true, v.mod3, (v.res3 + 1) % v.mod3, &f, &why) || f) { *detail = "vanity negative control (wrong suffix) found a key it must not " + std::to_string(i) + " " + why; return false; }
+      ncase += 6;
+    }
+    *detail = std::to_string(cases.size()) + " known-answer cases + negative control + " + std::to_string(ncase) + " vanity cases";
+    return true;
+  }
 }
 
 // ------------------------------------------------------------------------------------ control plane
-struct Cmd { std::string kind; u128 rs = 0, re = 0; u32 pkh[5] = {0}; int duty = 100; };
 static std::mutex g_mu; static std::condition_variable g_cv;
 static std::deque<Cmd> g_cmds; static std::atomic<bool> g_stop{false}, g_quit{false}; static std::atomic<int> g_duty{100};
 
@@ -281,7 +346,21 @@ static void reader_thread() {
     int n = sscanf(line.c_str(), "%15s %63s %63s %63s %d", kind, a, b, h, &duty);
     if (n < 1) continue;
     c.kind = kind;
-    if (c.kind == "start") {
+    if (c.kind == "vanity") {
+      // vanity <mode 1|2> <plo40|-> <phi40|-> <sufMod> <sufRes> <want> <duty>
+      int vm = 0, want = 1, vd = 100; char lo[64] = {0}, hi[64] = {0}; unsigned long long sm = 0, sr = 0;
+      int vn = sscanf(line.c_str(), "%*s %d %63s %63s %llu %llu %d %d", &vm, lo, hi, &sm, &sr, &want, &vd);
+      bool ok = vn == 7 && (vm == 1 || vm == 2) && want >= 1 && want <= 1000 && vd >= 1 && vd <= 100 && sm < (1ULL << 46) && (sm == 0 || sr < sm);
+      if (ok && vm == 1) {
+        ok = strlen(lo) == 40 && strlen(hi) == 40 && is_hex(lo) && is_hex(hi);
+        if (ok) { for (int i = 0; i < 5; i++) { c.plo[i] = (u32)strtoul(std::string(lo + 8 * i, 8).c_str(), nullptr, 16); c.phi[i] = (u32)strtoul(std::string(hi + 8 * i, 8).c_str(), nullptr, 16); }
+          for (int i = 0; i < 5; i++) { if (c.plo[i] < c.phi[i]) break; if (c.plo[i] > c.phi[i]) { ok = false; break; } } }
+      }
+      if (ok && vm == 2) ok = sm >= 2;   // suffix-only needs a real suffix
+      if (!ok) { emit("{\"ev\":\"error\",\"msg\":\"bad vanity command\"}"); continue; }
+      c.vmode = vm; c.suf_mod = sm; c.suf_res = sr; c.want = want; c.duty = vd;
+      g_stop = true;
+    } else if (c.kind == "start") {
       if (n < 4 || !is_hex(a) || !is_hex(b) || strlen(h) != 40 || !is_hex(h) || strlen(a) > 30 || strlen(b) > 30) { emit("{\"ev\":\"error\",\"msg\":\"bad start command\"}"); continue; }
       c.rs = parse_hex128(a); c.re = parse_hex128(b); pkh_words(h, c.pkh); c.duty = (n >= 5 && duty >= 1 && duty <= 100) ? duty : 100;
       g_stop = true;   // a new start ends any running session; main() clears the flag when it begins the new one
@@ -348,6 +427,92 @@ static bool run_session(Engine& en, const Cmd& cmd) {
   return true;
 }
 
+// ------------------------------------------------------------------------------------ vanity session
+static std::string base58_encode(const unsigned char* in, int n) {
+  static const char* A = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  std::vector<unsigned char> d(in, in + n); std::string out;
+  int start = 0; while (start < n && d[start] == 0) start++;
+  int zeros = start;
+  while (start < n) {                                   // repeated division by 58
+    int rem = 0;
+    for (int i = start; i < n; i++) { int cur = rem * 256 + d[i]; d[i] = (unsigned char)(cur / 58); rem = cur % 58; }
+    out += A[rem];
+    while (start < n && d[start] == 0) start++;
+  }
+  out.append((size_t)zeros, '1');
+  std::reverse(out.begin(), out.end());
+  return out;
+}
+static std::string p2pkh_address(const u32 h[5]) {
+  unsigned char p[25]; p[0] = 0;
+  for (int i = 0; i < 5; i++) for (int j = 0; j < 4; j++) p[1 + 4 * i + j] = (unsigned char)(h[i] >> (8 * j));
+  u32 ck = payload_checksum(h);
+  for (int j = 0; j < 4; j++) p[21 + j] = (unsigned char)(ck >> (24 - 8 * j));
+  return base58_encode(p, 25);
+}
+static std::string key256_hex(const u64 k[4]) {
+  char b[80]; snprintf(b, sizeof b, "%016llx%016llx%016llx%016llx", (unsigned long long)k[3], (unsigned long long)k[2], (unsigned long long)k[1], (unsigned long long)k[0]);
+  return b;
+}
+static void random256(u64 out[4]) {
+  static std::random_device rd;
+  for (int i = 0; i < 4; i++) out[i] = ((u64)rd() << 32) | (u64)rd();
+  out[3] &= 0x7FFFFFFFFFFFFFFFULL;                      // < 2^255: base + window can never wrap past the curve order
+  if ((out[0] | out[1] | out[2] | out[3]) == 0) out[0] = 1;
+}
+// Searches full 256-bit private keys: key = B + w, where B is a fresh random 255-bit base for every chunk and w is
+// a random window position. Every GPU hit is recomputed and re-checked on the CPU before it is reported.
+static bool run_vanity(Engine& en, const Cmd& cmd) {
+  const u128 chunk_keys = (u128)en.threads * en.S;
+  if (!upload_vanity(en, cmd)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
+  g_duty = cmd.duty;
+  const int mode = cmd.vmode;
+  u128 total = 0; u32 iters = 1; int found = 0;
+  std::deque<std::pair<double, u128>> win; double last_prog = 0; const double t_begin = now_s();
+  while (!g_stop) {
+    random256(en.B);
+    const u128 chunk_start = random128() >> 28;          // < 2^100
+    if (!en.init_chunk(chunk_start, en.threads)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.err).c_str()); return false; }
+    u64 done = 0;
+    while (!g_stop && done < en.chunk_batches) {
+      const u32 nb = (u32)std::min<u64>(iters, en.chunk_batches - done);
+      float ms = 0;
+      if (!en.be.launch(done, nb, en.threads, 0, &ms, mode)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
+      std::vector<HitRec> hits;
+      if (!en.be.read_hits(hits)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
+      done += nb; total += (u128)en.threads * nb * BATCH_KEYS;
+      for (const HitRec& h : hits) {
+        if (found >= cmd.want) break;
+        u64 k[4]; en.scalar256(en.hit_key(chunk_start, h), k);
+        aff a; u32 hh[5] = {0, 0, 0, 0, 0}; bool pt = scalar_mul_g(k, &a);
+        if (pt) hash160_pub(2u + (u32)(a.y.v[0] & 1), a.x, hh);
+        if (pt && vanity_match(en.consts, mode, hh)) {
+          found++;
+          emit("{\"ev\":\"vhit\",\"priv\":\"%s\",\"addr\":\"%s\",\"n\":%d}", key256_hex(k).c_str(), p2pkh_address(hh).c_str(), found);
+        } else {
+          emit("{\"ev\":\"reject\",\"msg\":\"GPU reported a vanity candidate that failed CPU verification\"}");
+        }
+      }
+      if (found >= cmd.want) { g_stop = true; emit("{\"ev\":\"stopped\",\"kind\":\"vanity\",\"reason\":\"done\",\"found\":%d,\"total\":\"%s\",\"seconds\":%.1f}", found, dec128(total).c_str(), now_s() - t_begin); en.B[0] = en.B[1] = en.B[2] = en.B[3] = 0; return true; }
+      double want = ms > 0.01f ? (double)iters * en.target_ms / ms : (double)iters * 2;
+      want = std::max(0.5 * iters, std::min(2.0 * iters, want));
+      iters = (u32)std::max(1.0, std::min(want, 65536.0));
+      int duty = g_duty;
+      if (duty < 100 && ms > 0) std::this_thread::sleep_for(std::chrono::microseconds((long)(ms * 1000.0 * (100 - duty) / duty)));
+      double t = now_s(); win.emplace_back(t, total); while (win.size() > 2 && t - win.front().first > 15.0) win.pop_front();
+      if (t - last_prog >= 1.0) {
+        last_prog = t; double rate = 0;
+        if (win.size() >= 2 && win.back().first - win.front().first >= 1.0)
+          rate = (double)(win.back().second - win.front().second) / (win.back().first - win.front().first);
+        emit("{\"ev\":\"progress\",\"kind\":\"vanity\",\"total\":\"%s\",\"rate\":%.0f,\"found\":%d}", dec128(total).c_str(), rate, found);
+      }
+    }
+  }
+  en.B[0] = en.B[1] = en.B[2] = en.B[3] = 0;
+  emit("{\"ev\":\"stopped\",\"kind\":\"vanity\",\"reason\":\"stop\",\"found\":%d,\"total\":\"%s\",\"seconds\":%.1f}", found, dec128(total).c_str(), now_s() - t_begin);
+  return true;
+}
+
 int main(int argc, char** argv) {
   int device = 0, bps = 0; long threads_override = 0; bool selftest_only = false; int bench_s = 0;
   Engine en;
@@ -392,8 +557,9 @@ int main(int argc, char** argv) {
     { std::unique_lock<std::mutex> lk(g_mu); g_cv.wait(lk, [] { return !g_cmds.empty() || g_quit; });
       if (g_quit) break; c = g_cmds.front(); g_cmds.pop_front();
       superseded = !g_cmds.empty(); }       // any later queued start/stop/quit overrides this start
-    if (c.kind == "start" && superseded) continue;
+    if ((c.kind == "start" || c.kind == "vanity") && superseded) continue;
     if (c.kind == "start") { g_stop = false; if (!run_session(en, c)) return 4; }
+    else if (c.kind == "vanity") { g_stop = false; if (!run_vanity(en, c)) return 4; }
     else if (c.kind == "stop") { emit("{\"ev\":\"stopped\",\"reason\":\"idle\"}"); }
   }
   return 0;

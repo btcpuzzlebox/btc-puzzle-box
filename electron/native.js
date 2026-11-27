@@ -17,6 +17,8 @@ class NativeEngine extends EventEmitter {
     Object.assign(this, { bin, args, spawnFn, maxRestarts, backoffBase: backoffMs, readyTimeoutMs, log });
     this.proc = null; this.info = null; this.permanentError = null; this.closing = false;
     this.desired = null; this.restarts = []; this.buf = ''; this.waiters = [];
+    this.kind = null;           // 'puzzle' | 'vanity' | null: the worker runs one session at a time
+    this.vanity = null;         // the running vanity request, kept so a resume after a crash asks only for what is left
   }
 
   start() { this._spawn(); return this.whenReady(); }
@@ -59,6 +61,7 @@ class NativeEngine extends EventEmitter {
   }
 
   _handle(msg) {
+    const kind = this.kind;     // which kind of session this message belongs to (captured before any state change)
     switch (msg.ev) {
       case 'ready':
         this.info = msg; this.log(`[native] ready: ${msg.gpu} | ${msg.selftest} | ${msg.threads} threads`);
@@ -66,15 +69,25 @@ class NativeEngine extends EventEmitter {
         if (this.desired) this._write(this.desired);   // resume after a restart
         break;
       case 'fatal': this.log(`[native] fatal: ${msg.msg}`); this.fatalMsg = msg.msg; break;
-      case 'hit': this.desired = null; this.log('[native] hit reported (key not logged)'); break;
-      case 'stopped': if (msg.reason === 'hit' || msg.reason === 'stop') this.desired = null; break;
+      case 'hit': this.desired = null; this.kind = null; this.log('[native] hit reported (key not logged)'); break;
+      case 'vhit':
+        this.log('[native] vanity candidate reported (key not logged)');
+        if (this.vanity) { this.vanity.found++; this.desired = this._vanityLine(); }
+        break;
+      case 'stopped':
+        // A vanity 'stopped' only ever ends a vanity session and a puzzle/idle one only a puzzle session, so a late
+        // event from the previous session can never switch off the one that has just started.
+        if (msg.kind === 'vanity') {
+          if (kind === 'vanity' && (msg.reason === 'stop' || msg.reason === 'done')) { this.desired = null; this.kind = null; this.vanity = null; }
+        } else if (kind !== 'vanity' && (msg.reason === 'hit' || msg.reason === 'stop')) { this.desired = null; this.kind = null; }
+        break;
       default: break;
     }
-    this.emit('event', msg);
+    this.emit('event', msg, kind);
   }
 
   _permanent(reason) {
-    this.permanentError = reason; this.desired = null;
+    this.permanentError = reason; this.desired = null; this.kind = null; this.vanity = null;
     this.log(`[native] ${reason}`);
     this._settle(new Error(reason));
     this.emit('event', { ev: 'fatal', msg: reason, permanent: true });
@@ -98,12 +111,34 @@ class NativeEngine extends EventEmitter {
 
   startSearch({ rangeStart, rangeEnd, pkh, throttle = 100 }) {
     if (!HEX.test(rangeStart) || !HEX.test(rangeEnd) || !HEX40.test(pkh)) throw new Error('invalid search parameters');
+    if (this.kind === 'vanity') throw new Error('A vanity address search is running. Stop it first: the GPU runs one search at a time.');
+    this.kind = 'puzzle';
     const duty = Number.isInteger(throttle) && throttle >= 1 && throttle <= 100 ? throttle : 100;
     this.desired = `start ${rangeStart} ${rangeEnd} ${pkh} ${duty}`;
     this.desiredDuty = duty;
     if (this.info) this._write(this.desired);   // else sent on 'ready'
   }
   stopSearch() { this.desired = null; this._write('stop'); }
+
+  // Vanity address search. plan = { mode 1|2, plo, phi (40 hex or '-'), sufMod, sufRes (decimal strings), want }.
+  startVanity(plan, throttle = 100) {
+    if (this.kind === 'puzzle') throw new Error('The puzzle search is running. Stop it first: the GPU runs one search at a time.');
+    if (this.kind === 'vanity') throw new Error('A vanity search is already running.');
+    const okMode = plan && (plan.mode === 1 || plan.mode === 2);
+    const okWin = plan && (plan.mode === 2 ? plan.plo === '-' && plan.phi === '-' : HEX40.test(plan.plo) && HEX40.test(plan.phi));
+    const dec = (v) => typeof v === 'string' && /^\d{1,15}$/.test(v);
+    if (!okMode || !okWin || !dec(plan.sufMod) || !dec(plan.sufRes) || !Number.isInteger(plan.want) || plan.want < 1 || plan.want > 1000) throw new Error('invalid vanity parameters');
+    const duty = Number.isInteger(throttle) && throttle >= 1 && throttle <= 100 ? throttle : 100;
+    this.kind = 'vanity';
+    this.vanity = { mode: plan.mode, plo: plan.plo, phi: plan.phi, sufMod: plan.sufMod, sufRes: plan.sufRes, want: plan.want, found: 0 };
+    this.desiredDuty = duty;
+    this.desired = this._vanityLine();
+    if (this.info) this._write(this.desired);
+  }
+  _vanityLine() {
+    const v = this.vanity, left = Math.max(1, v.want - v.found);
+    return `vanity ${v.mode} ${v.plo} ${v.phi} ${v.sufMod} ${v.sufRes} ${left} ${this.desiredDuty || 100}`;
+  }
   setThrottle(n) {
     if (!(Number.isInteger(n) && n >= 1 && n <= 100)) return;
     if (this.desired) this.desired = this.desired.replace(/\d+$/, String(n));   // a resume after a restart keeps the new duty

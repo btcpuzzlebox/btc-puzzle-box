@@ -1,0 +1,448 @@
+{
+ "prefix": [
+  {
+   "p": "1A",
+   "r": [
+    "62b921ce4a752a84a1e81a09bf1e0a37d779e689",
+    "6db14201a81068219773ab27462160afd2f93909"
+   ]
+  },
+  {
+   "p": "1B",
+   "r": [
+    "6db14201a81068219773ab27462160afd2f9390a",
+    "78a9623505aba5be8cff3c44cd24b727ce788b8a"
+   ]
+  },
+  {
+   "p": "1Bit",
+   "r": [
+    "759ce28a96a6522f287bad94a4585f6d316f424f",
+    "759db83d4948b02f95d5e5dc90acebb44e59e9ad"
+   ]
+  },
+  {
+   "p": "1Q",
+   "r": [
+    "fc4ae49d68f2891a0f8a09a7214cc4c798706997",
+    "ffffffffffffffffffffffffffffffffffffffff"
+   ]
+  },
+  {
+   "p": "1QQQ",
+   "r": null
+  },
+  {
+   "p": "1R",
+   "r": null
+  },
+  {
+   "p": "1Z",
+   "r": null
+  },
+  {
+   "p": "1abc",
+   "r": null
+  },
+  {
+   "p": "11",
+   "r": [
+    "00306a7c78c94c18c670c04b8b27c81c8d29eb5a",
+    "00ffffffffffffffffffffffffffffffffffffff"
+   ]
+  },
+  {
+   "p": "112",
+   "r": [
+    "00306a7c78c94c18c670c04b8b27c81c8d29eb5a",
+    "0060d4f8f19298318ce18097164f90391a53d6b4"
+   ]
+  },
+  {
+   "p": "1111",
+   "r": [
+    "00000010432c56a12dff3091863bfde930f0d98b",
+    "000000ffffffffffffffffffffffffffffffffff"
+   ]
+  },
+  {
+   "p": "11111111",
+   "r": [
+    "000000000000006a6a5673c39f9081c6007b9e21",
+    "00000000000000ffffffffffffffffffffffffff"
+   ]
+  },
+  {
+   "p": "1Kr",
+   "r": [
+    "ceb6a56fb371e5c73f65028920d961e6b3f9d964",
+    "cee70fec2c3b31e005d5c2d4ac012a034123c4be"
+   ]
+  },
+  {
+   "p": "1Satoshi",
+   "r": null
+  },
+  {
+   "p": "1LoveYou",
+   "r": [
+    "d94a4e8504899904da1ee50195c32320426ca3ba",
+    "d94a4e8505c66a2acc354486a69ec7804a6dedc3"
+   ]
+  },
+  {
+   "p": "1zzzzzzzzzzzzz",
+   "r": null
+  },
+  {
+   "p": "1222222222222222222222222222222222",
+   "r": [
+    "0b2964224d48a180463430daad4fbf48af11467a",
+    "0b2964224d48a180463430daad4fbf48af11467a"
+   ]
+  },
+  {
+   "p": "12222222222222222222222222222222222",
+   "r": null
+  }
+ ],
+ "suffix": [
+  {
+   "s": "a",
+   "mod": "58",
+   "res": "33"
+  },
+  {
+   "s": "Ab",
+   "mod": "3364",
+   "res": "556"
+  },
+  {
+   "s": "xyz",
+   "mod": "195112",
+   "res": "188325"
+  },
+  {
+   "s": "Kr4ck",
+   "mod": "656356768",
+   "res": "213269581"
+  },
+  {
+   "s": "ZZZZZZZ",
+   "mod": "2207984167552",
+   "res": "1239570058976"
+  },
+  {
+   "s": "1111",
+   "mod": "11316496",
+   "res": "0"
+  },
+  {
+   "s": "9",
+   "mod": "58",
+   "res": "8"
+  }
+ ],
+ "addr": [
+  {
+   "h": "06d5b7eb50db8f8879719c750e4c26c632a789d9",
+   "a": "1d95ZxCFB1MgToF5N1WekUqQH55CrsBei",
+   "p": "1d95Zx"
+  },
+  {
+   "h": "3f7fc33a579af4b9d0e42fc028e36aa6c77ede50",
+   "a": "16nkdBr7n1Xhgvwid9xGBBamviSR6qxsys",
+   "p": "16n"
+  },
+  {
+   "h": "defa6be76e73024780de5088d1b6111e5fb2d4fd",
+   "a": "1ML11BHA3KJYEgaqqhdKed7h5mV8e6gCE7",
+   "p": "1ML11"
+  },
+  {
+   "h": "669b9f193fa30cec75866d9127069802b81ff8a6",
+   "a": "1AMYMLXQck6Z9Xv3ejR5v5Q9YCh3wVx3tX",
+   "p": "1AMYMLX"
+  },
+  {
+   "h": "e5f8b229935ed3608a551d2ab3b8527435349a5f",
+   "a": "1MxyfdLWfpuFc8Q2vK23vEFbjGc8sDe843",
+   "p": "1Mxyfd"
+  },
+  {
+   "h": "f4d7bdd8b81524ea2d80f8cecb6367aaaa311b7c",
+   "a": "1PKcKo7EgX4CjR1EPLiaH8368D66N3jHGx",
+   "p": "1P"
+  },
+  {
+   "h": "868723f6de36b8a04e39bf6ca3ff0b13d37c0bcc",
+   "a": "1DGKSRzKckp4gpPPnsruqv4pwwABjw7JeP",
+   "p": "1DGKS"
+  },
+  {
+   "h": "e3b12927764d4e841bce8fbc3689c93ed76b32ae",
+   "a": "1Mkvctfdx73XnhTckiVNa8m6UK96aYLCik",
+   "p": "1Mkvc"
+  },
+  {
+   "h": "5bb34fcf5a7968f956972c2f7a122accf590fede",
+   "a": "19MsJFqtPpLMPfFWf4LnuRmKJTF6mnKpgq",
+   "p": "19Ms"
+  },
+  {
+   "h": "1a7511c4ad49f12cf8100595b203e798fdb47f2d",
+   "a": "13Qtp7Xpm24eiuzTvrVWwyaK5HNiGo1YHN",
+   "p": "13Qt"
+  },
+  {
+   "h": "dd750cefa765104684d67d613e94cb201acd2e58",
+   "a": "1MBxZD4tS77Ydr5vvrmxnqPUvzQEZRS1X5",
+   "p": "1MBxZD"
+  },
+  {
+   "h": "2c260d62942a96c602bae6423451d65d527fe235",
+   "a": "152SKMryHP29EDQ9WiKF8cmyExeh6HmVnn",
+   "p": "15"
+  },
+  {
+   "h": "68d4d8b453a8d43c94af055acc2f24923c3faf3a",
+   "a": "1AZJFnWFjtn2mK7wXcmTQCbJEVhhUwiEXH",
+   "p": "1AZJF"
+  },
+  {
+   "h": "da1610ebc5d5ccfd862041d180a6050307848c19",
+   "a": "1Lt8jzuXJ64hnarYVz517Zj5yxZQv3v8rd",
+   "p": "1Lt8jzu"
+  },
+  {
+   "h": "17594c61bf69ebf17578b17d208be5c4b970caac",
+   "a": "138TWyLiXYnebmSEt4qckiLdmEhw15R6Kj",
+   "p": "138TWyL"
+  },
+  {
+   "h": "edc49054f69872c65bcc8cdcc0bc9c2b1fab51cc",
+   "a": "1NgCcxSNX6pkE2w74gBR1Ye3YeRk121ybg",
+   "p": "1N"
+  },
+  {
+   "h": "7a15dc346214461a3a7b98784d591c8b7e6c0ec6",
+   "a": "1C8XdGwbQrbw1Wtnna5SiQNuBP9HBgfFuw",
+   "p": "1C8Xd"
+  },
+  {
+   "h": "303a60f98d65c537b50ec1e2aa12e0602af6149b",
+   "a": "15Q1NSSFemGv1aMXhe3Gmnaq1Zm8uUeZ9e",
+   "p": "15Q1NS"
+  },
+  {
+   "h": "1a85d5acd7aa5eccd7c2d1f6c4320bd8f8845c30",
+   "a": "13REtz37wZeiJs8Dxhriv1bjo8ny4TTNAB",
+   "p": "13REtz"
+  },
+  {
+   "h": "f2663aae4c7c8eec996ae906a1046dc0c5bb9997",
+   "a": "1P6gzSARgm53jQ1RCirekZCBheAhAqac39",
+   "p": "1P6gz"
+  },
+  {
+   "h": "ebadc0c1530cc0cc697775b9ba1a81b517d8f4fd",
+   "a": "1NV9weWgQzFzwggNoLXyx9RZNUEWuu36MV",
+   "p": "1NV9we"
+  },
+  {
+   "h": "0f74dd8d4ffa4dae72757c6cd6352c1f759f9ed6",
+   "a": "12Qj8qAVHdSZ4pgcVzaRPmgtWMWhwk4N3E",
+   "p": "12"
+  },
+  {
+   "h": "0e9806bcf1db8f9139440db95cc8a78ba4311a20",
+   "a": "12LAafFm8n2mRwPehPqAku4WFDLJznSzQb",
+   "p": "12LAafF"
+  },
+  {
+   "h": "aa459d505b8b5a08d9344a93cf342dc67b2dd24f",
+   "a": "1GXKGWhBAnDkpJ3teSaVRdLUZmGJsMSWeL",
+   "p": "1GXKG"
+  },
+  {
+   "h": "7eabaeae5034c6a58340d4929837a18daf55ece5",
+   "a": "1CYmosR9jhJeRvwQdTESiM52LinbzkF15f",
+   "p": "1C"
+  },
+  {
+   "h": "dd018bbc254f6fd60332088f18b38f158b808da1",
+   "a": "1M9aBoUid8yaJaxS6vPCSAVs1cLnkXTJST",
+   "p": "1M9aB"
+  },
+  {
+   "h": "a3b1f39ca89b8d8d54b776ba4393c78061ca92c1",
+   "a": "1FvYKZegGtr49nfdFVewjjUQ1VhZjSLYSB",
+   "p": "1FvYKZ"
+  },
+  {
+   "h": "7a7143f236ddf95b3197876b4497e7f15b1b44f6",
+   "a": "1CAR8Dtn5D2WmVuN3dHDcSg4Bk2VcC2RAn",
+   "p": "1CAR"
+  },
+  {
+   "h": "3943381f733c50a64f2ada4f3f30f8cb9685f919",
+   "a": "16Dn3QgYLLfLvmocEzBfx3fmFfh5kXJhJK",
+   "p": "16Dn3Qg"
+  },
+  {
+   "h": "05ac3bcafc577a46bc26ebe94e11c2d98387e349",
+   "a": "1WzhxWkCLdjkcDRcjhwjvbiYD5cDz8NUV",
+   "p": "1Wzhx"
+  },
+  {
+   "h": "c36334ba2cd3bab4655c63e5e58f96f967916189",
+   "a": "1Jp7cMnFGNieCEkZFywX6PRJi76METKTLV",
+   "p": "1J"
+  },
+  {
+   "h": "f1f864d49bc9bf7f7019a94729ee2b2e42dbcc1c",
+   "a": "1P4RQwWEeDHCTCVqKotBbXuRcbx5HukhWr",
+   "p": "1P4RQw"
+  },
+  {
+   "h": "d6d6570311378069c628e9b776494a66dfa8b4d0",
+   "a": "1LaxNecBhZpjrRmcVEAUZ5E3LccXKJ1XDu",
+   "p": "1LaxN"
+  },
+  {
+   "h": "4af02699e66c3a7cfc25e53709c9de705ae73cc8",
+   "a": "17qEhAYdavAqtoj3qhU6HeauunPHxLWwZQ",
+   "p": "17qEhAY"
+  },
+  {
+   "h": "18c764b437633c1e6484298e159b23010210ec6e",
+   "a": "13G25hWjsEd4DM7efXG1gkeqfZ8TH7sMs5",
+   "p": "13G25"
+  },
+  {
+   "h": "0b81b5acde9580bad6684f46c1f87cac196dbfce",
+   "a": "123qpVmLA5xZPBEZ1cbJxE9Wm9SruG2G1S",
+   "p": "12"
+  },
+  {
+   "h": "c316e622ecf576027acf3745f6d396dae72b93cd",
+   "a": "1JnYCTQbVcPNJzxCeDodSToR8jThdhhgGs",
+   "p": "1J"
+  },
+  {
+   "h": "368fc9bd8643c09cfb35a55f9032f24990797374",
+   "a": "15yVjvoN7itKu9vZb2tjrSZ1zXpm3uvLL7",
+   "p": "15yVjv"
+  },
+  {
+   "h": "92ef11c639f985b808444e7aa0ee3d9f20b56834",
+   "a": "1EPv3qsCz49rGr8BPiKFzpYznjeqWnjtRy",
+   "p": "1EP"
+  },
+  {
+   "h": "1132fc48bd9bbf9870a35a88ff13a035190894b6",
+   "a": "12ZwZo6RTutr4ZEBgRhyNC1JbN8FuzSU5h",
+   "p": "12ZwZ"
+  },
+  {
+   "h": "763ae39143e56d5a6aacee1c2df6f7ae860dad4f",
+   "a": "1Bn9HK32bRAK8iYjD4qukSxCuMdKphj7xB",
+   "p": "1Bn9H"
+  },
+  {
+   "h": "25853024b8707d3742bd4c580bf85493bc722ccc",
+   "a": "14RPZAejoJ7qgZtibS6jxPwuiFMuL2zQrU",
+   "p": "14RPZ"
+  },
+  {
+   "h": "29d112b83985c507a221a52a3e85510d0b076721",
+   "a": "14p7AXBRgf6DmCLoGzg46KyfJ4m9oVGcmc",
+   "p": "14"
+  },
+  {
+   "h": "c07e50692cee74c590ce549755ab464f62762c93",
+   "a": "1JYp4HnEKRef3MJ5ajFZkhASp1CQbT7sdu",
+   "p": "1J"
+  },
+  {
+   "h": "6f76b4fc846ad7e4b21eeb6a3c945554eeff3f01",
+   "a": "1BANDCX8PS3RjEg6Vphw9z16mFaMarNrZB",
+   "p": "1B"
+  },
+  {
+   "h": "ba5fdcbaf43d2d0111a6c973c295e147e5f4d15d",
+   "a": "1HzTXJgNT1mb7pmMWJL7cKW3rMAKv7pMPK",
+   "p": "1HzT"
+  },
+  {
+   "h": "8355982d9c6e9441af4a6f91fad2a7fcc0b36dfb",
+   "a": "1CyS4LVpP5gS6eHGJ7F3rtkZBwme4no4QR",
+   "p": "1Cy"
+  },
+  {
+   "h": "2f84e902e3978bdec4c3ca79e80b5389f7f32609",
+   "a": "15LFynAN1X4ZBno7UghFTct6UmJGTA2PcY",
+   "p": "15LFyn"
+  },
+  {
+   "h": "8b1ed505f44008b07567f07f73f4c00a02cc47fe",
+   "a": "1DgbrvEaJUQzBeXocQT9AFQb5swggiwgA8",
+   "p": "1Dgbr"
+  },
+  {
+   "h": "5aba995b67d3da01d89443ee899ae91233d6af42",
+   "a": "19GjMPrjZ1qgFhRNGvtKdCYbHTbnMbFaSM",
+   "p": "19GjMP"
+  },
+  {
+   "h": "e7fe0bac10a53f85a406f58a6d0daa88fbf1d27c",
+   "a": "1N9fRiBzon9JQ5tEotTkZ8djjGH6K2DLNs",
+   "p": "1N9fRi"
+  },
+  {
+   "h": "99eb036283b368cf01a8cc2f0127fee6960cee0e",
+   "a": "1F2qvMbAQ1NhZJZpmPiKnXWekTeDG3iN7k",
+   "p": "1F"
+  },
+  {
+   "h": "68328ba2c3537b0bb9f7b829f8bc2264ec5def5d",
+   "a": "1AVwpun6zRh4CdqNGA58kimKmpoPBAE3o7",
+   "p": "1AV"
+  },
+  {
+   "h": "abee5d718deb386fc1d86520630898984619b0cb",
+   "a": "1Gg66hHNJnzTVqEj63MtbeJhQbQ5cZkB7t",
+   "p": "1Gg6"
+  },
+  {
+   "h": "447eacb164d5d19623b040dca72ee2e57608b0cd",
+   "a": "17FAhYpsey3wBvkdTAYSU4Ad8LzYtUrTc5",
+   "p": "17F"
+  },
+  {
+   "h": "77c11320c5ec5b0e8e08e8bd4ea6d314d19a3fb1",
+   "a": "1BvChtsz4UeaEqTfhhGJsL8thyFWb73CwA",
+   "p": "1B"
+  },
+  {
+   "h": "96982f5f8a111192fea37fc007fe6c35264497d6",
+   "a": "1EjGfn5uXjTBK6zEc3ShSUNzuLEA75ZpPa",
+   "p": "1E"
+  },
+  {
+   "h": "1ad3087803fb5c4e58a586a7f93989cc6a484537",
+   "a": "13SqNpk2gcU3j13mn43h6gVgVDxkKeGhq3",
+   "p": "13Sq"
+  },
+  {
+   "h": "11ae32d3b6075a6a3e7afddaf077dfd8c58a47a9",
+   "a": "12cVAni53ewAwhkNpi4yS1WDDyFucFXFxg",
+   "p": "12"
+  },
+  {
+   "h": "2a22ffe6dcdda465e907cb3030fdf5c8d89fca73",
+   "a": "14qoJsdJW1Cy5XVUsgSR9MbbXeg1VXnuTd",
+   "p": "14qo"
+  }
+ ]
+}

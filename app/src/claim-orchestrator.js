@@ -38,7 +38,7 @@ const capError = (e) => String(e && e.message ? e.message : e).slice(0, 200);
 
 export const orchestrateClaim = async (input, deps = {}) => {
   const {
-    priv, privHex, addr, destination, fellBackToDev, utxos,
+    priv, privHex, addr, destination, fellBackToDev, utxos, feeRateSatPerVb,
     online = (typeof navigator !== "undefined" ? navigator.onLine : true),
   } = input;
   const {
@@ -60,7 +60,8 @@ export const orchestrateClaim = async (input, deps = {}) => {
   const withWrapDeadline = makeDeadline(wrapDeadlineMs);
   const ts = now();
 
-  const standard = buildStandard({ privBigInt: priv, userAddress: destination, utxos });
+  const standard = buildStandard({ privBigInt: priv, userAddress: destination, utxos,
+    ...(feeRateSatPerVb === undefined ? {} : { feeRateSatPerVb }) });
 
   let shield = null;
   let tier1;

@@ -131,6 +131,8 @@ body {
 .brand-name { font-weight: 800; font-size: 18px; letter-spacing: -0.02em; }
 .brand-puzzle { font: 500 11px/1 var(--font-mono); color: var(--muted); letter-spacing: 0.1em; padding-left: 6px; }
 
+.vanity-link { font: 600 12px/1 var(--font-mono); letter-spacing: 0.06em; color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
+
 /* ---- Body layout ---- */
 .body {
   display: flex; flex-wrap: wrap; gap: 34px;

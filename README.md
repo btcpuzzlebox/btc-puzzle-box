@@ -8,6 +8,10 @@ search keeps running at full speed.
 > [NATIVE.md](NATIVE.md) for the native engine: build, tuning, and exactly what has and has not been verified.
 
 > **Claim watch.** After a claim is submitted the app watches the chain and notifies you of confirmation, a lost race, or a stall; see [CLAIM-WATCH.md](CLAIM-WATCH.md).
+>
+> **Dynamic claim fee.** The standard claim picks its fee rate from live network quotes (never below 69 sat/vB); see [CLAIM-FEE.md](CLAIM-FEE.md).
+>
+> **Vanity addresses.** Tray menu → "Vanity address search…" searches for a Bitcoin address with your prefix/suffix on the GPU and saves each key to its own file; see [VANITY.md](VANITY.md).
 > **Claim rehearsal.** `npm run rehearse` runs the real claim code on a throwaway key and verifies it independently, offline and free; see [CLAIM-REHEARSAL.md](CLAIM-REHEARSAL.md).
 > **Claim libraries.** Run `npm run vendor:claim` once so no third-party code is fetched when a key is found; see [CLAIM-LIBS.md](CLAIM-LIBS.md).
 

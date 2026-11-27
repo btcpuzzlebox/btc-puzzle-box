@@ -12,6 +12,7 @@ const { initialStatus, reduceStatus, redact, formatRate, GPU_FAILURE_RE, parseCl
 const { isValidBitcoinAddress } = require('./address');
 const { NativeEngine } = require('./native');
 const { setupNative } = require('./native-glue');
+const { setupVanity } = require('./vanity');
 
 if (!app.requestSingleInstanceLock()) { app.exit(0); return; }
 
@@ -208,7 +209,8 @@ function createWindow() {
   win.on('page-title-updated', (e) => e.preventDefault());
 
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https:\/\//.test(url)) shell.openExternal(url);
+    if (url === `${web.origin}/vanity.html`) openVanityWindow();
+    else if (/^https:\/\//.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(web.origin)) { e.preventDefault(); if (/^https:\/\//.test(url)) shell.openExternal(url); } });
@@ -223,6 +225,30 @@ function createWindow() {
     if (!quitting) { status = { ...initialStatus(), phase: 'error', error: `renderer ${d.reason}` }; win.loadURL(pageUrl()); }
   });
   win.loadURL(pageUrl());
+}
+
+// ---------------------------------------------------------------- vanity window
+// A window of its own: the puzzle page must stay alive (it holds the claim pipeline), so this never navigates it.
+// Closing the window ends a running vanity search (no invisible GPU load); minimising keeps it running.
+let vanityWin = null;
+function openVanityWindow() {
+  if (!useNative || !native.engine) {
+    notify('Krackpot', 'Vanity address search needs the native CUDA engine. Choose "Native CUDA" under Engine in the tray menu.');
+    return;
+  }
+  if (vanityWin && !vanityWin.isDestroyed()) { if (vanityWin.isMinimized()) vanityWin.restore(); vanityWin.show(); vanityWin.focus(); return; }
+  vanityWin = new BrowserWindow({
+    width: 980, height: 860, show: true, title: 'Krackpot: vanity addresses', icon: asset('icon.png'),
+    backgroundColor: '#e7e1d2', autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: false },
+  });
+  const w = vanityWin;
+  w.removeMenu();
+  w.on('page-title-updated', (e) => e.preventDefault());
+  w.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  w.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(`${web.origin}/vanity.html`)) { e.preventDefault(); if (/^https:\/\//.test(url)) shell.openExternal(url); } });
+  w.on('closed', () => { if (native.engine && native.engine.kind === 'vanity') native.engine.stopSearch(); if (vanityWin === w) vanityWin = null; });
+  w.loadURL(`${web.origin}/vanity.html`);
 }
 
 function onHidden() {
@@ -291,6 +317,15 @@ function startNativeEngine() {
     },
     log: (l) => console.log(redact(l)),
   });
+  setupVanity({
+    ipcMain, engine: native.engine, appDir: ROOT,
+    getVanityWebContents: () => (vanityWin && !vanityWin.isDestroyed() ? vanityWin.webContents : null),
+    isTrustedUrl: (u) => u.startsWith(`${web.origin}/vanity.html`),
+    userDataDir: app.getPath('userData'),
+    openFolder: (dir) => shell.openPath(dir),
+    getThrottle: () => cfg.throttle,
+    log: (l) => console.log(redact(l)),
+  });
   native.engine.on('event', (m) => { if (m.ev === 'fatal' && m.permanent) onNativeFatal(m.msg); });
   native.engine.start().catch(() => { /* reported through the permanent fatal event */ });
 }
@@ -331,6 +366,7 @@ function refresh() {
     ...(status.claim && status.claim.level !== 'info' ? [{ label: `Claim: ${status.claim.msg.slice(0, 70)}`, enabled: false }] : []),
     ...(status.gpu ? [{ label: `GPU: ${status.gpu.slice(0, 60)}`, enabled: false }] : []),
     { label: `Engine: ${useNative ? 'native CUDA' : 'WebGPU (browser)'}`, enabled: false },
+    { label: 'Vanity address search…', click: () => openVanityWindow() },
     { type: 'separator' },
     { label: 'Start search automatically on launch', type: 'checkbox', checked: cfg.autoStartSearch, click: (i) => setAutoStartSearch(i.checked) },
     { label: 'Start hidden in tray', type: 'checkbox', checked: cfg.startHidden, click: (i) => { cfg.startHidden = i.checked; save(); } },

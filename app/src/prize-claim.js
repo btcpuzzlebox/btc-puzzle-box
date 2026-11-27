@@ -9,6 +9,7 @@
 
 import { loadBtcSigner } from "./claim-libs.js";
 import { DEFAULT_PAYOUT_ADDRESS } from "./config.js";
+import { normalizeFeeRate } from "./claim-fee.js";
 
 // Top-level await: this module is only imported on a hit (main.js), and a load failure there becomes the manual-claim
 // banner. The libraries come from app/vendor, verified against MANIFEST.json (see claim-libs.js), or from the pinned
@@ -27,6 +28,8 @@ const TX_OVERHEAD_VBYTES = 10n;
 const estimateVbytes = (numInputs, numOutputs) =>
   TX_OVERHEAD_VBYTES + BigInt(numInputs) * P2PKH_INPUT_VBYTES + BigInt(numOutputs) * OUTPUT_VBYTES;
 
+export const estimateClaimVbytes = (numInputs, numOutputs) => estimateVbytes(numInputs, numOutputs);
+
 const bigIntToBytes32 = (n) => {
   const out = new Uint8Array(32);
   let x = n;
@@ -37,7 +40,8 @@ const bigIntToBytes32 = (n) => {
   return out;
 };
 
-export const buildSignedTx = ({ privBigInt, userAddress, utxos }) => {
+export const buildSignedTx = ({ privBigInt, userAddress, utxos, feeRateSatPerVb }) => {
+  const rate = feeRateSatPerVb === undefined ? FEE_RATE_SAT_PER_VB : normalizeFeeRate(feeRateSatPerVb);
   if (!Array.isArray(utxos) || utxos.length === 0) {
     throw new Error("no UTXOs supplied to spend");
   }
@@ -50,8 +54,8 @@ export const buildSignedTx = ({ privBigInt, userAddress, utxos }) => {
   }
 
   const totalInput = utxos.reduce((acc, u) => acc + BigInt(u.value), 0n);
-  const feeTwoOut  = estimateVbytes(utxos.length, 2) * FEE_RATE_SAT_PER_VB;
-  const feeOneOut  = estimateVbytes(utxos.length, 1) * FEE_RATE_SAT_PER_VB;
+  const feeTwoOut  = estimateVbytes(utxos.length, 2) * rate;
+  const feeOneOut  = estimateVbytes(utxos.length, 1) * rate;
 
   if (totalInput < USER_PAYOUT_SATS + feeOneOut) {
     throw new Error(
@@ -94,6 +98,7 @@ export const buildSignedTx = ({ privBigInt, userAddress, utxos }) => {
     fee:        Number(fee),
     userAmount: Number(userAmount),
     devAmount:  Number(devAmount),
+    feeRateSatPerVb: Number(rate),
   };
 };
 
