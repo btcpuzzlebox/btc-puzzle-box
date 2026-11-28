@@ -35,11 +35,16 @@
 
   <section class="v-card" aria-labelledby="want-title">
     <h2 id="want-title" class="v-title">WHAT SHOULD THE ADDRESS LOOK LIKE?</h2>
+    <fieldset class="v-type">
+      <legend class="field-label">ADDRESS TYPE</legend>
+      <label class="inline-check"><input type="radio" name="atype" id="type-p2pkh" value="p2pkh" checked> <code>1…</code> Legacy (P2PKH)</label>
+      <label class="inline-check"><input type="radio" name="atype" id="type-p2wpkh" value="p2wpkh"> <code>bc1q…</code> Native SegWit (P2WPKH, lower fees)</label>
+    </fieldset>
     <div class="v-grid">
       <div>
         <label class="field-label" for="prefix">PREFIX (the start)</label>
         <div class="input-wrap v-input">
-          <span class="v-fixed" aria-hidden="true">1</span>
+          <span id="fixed" class="v-fixed" aria-hidden="true">1</span>
           <input id="prefix" type="text" maxlength="12" placeholder="Bit" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="chars-help" />
         </div>
       </div>
@@ -56,6 +61,8 @@
         </div>
       </div>
     </div>
+    <label class="inline-check v-ci"><input id="ignore-case" type="checkbox"> Ignore upper/lower case <span class="v-ci-note">(matches any spelling: much easier, but you cannot choose which one you get)</span></label>
+    <p id="chars-help-b32" class="field-help" hidden>Mainnet <code>bc1q</code> addresses. Only lower-case letters and digits, without <code>1</code>, <code>b</code>, <code>i</code> and <code>o</code> (capitals are accepted and mean the same). Every character is 32 times harder. Prefix and suffix together: up to 12 characters.</p>
     <p id="chars-help" class="field-help">Mainnet addresses that start with <code>1</code>. Upper and lower case count as different letters. Base58 has no <code>0</code> (zero), <code>O</code>, <code>I</code> or <code>l</code>. You can use a prefix, a suffix, or both.</p>
     <p id="pattern-error" class="v-error" role="alert" hidden></p>
     <p class="v-preview">Looks like: <code id="preview">1…</code></p>

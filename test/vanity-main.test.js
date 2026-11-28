@@ -128,14 +128,23 @@ test('a vanity search stops on request, and its late "stopped" cannot end a puzz
 });
 
 test('after a crash a vanity search resumes asking only for what is left', () => {
+  let eng2;
   const eng = new NativeEngine({ bin: 'x', log: () => {} });
-  eng.startVanity({ mode: 2, plo: '-', phi: '-', sufMod: '3364', sufRes: '5', want: 3 }, 80);
-  assert.equal(eng.desired, 'vanity 2 - - 3364 5 3 80');
+  eng.startVanity({ mode: 2, windows: [], residues: ['5'], sufMod: '3364', want: 3 }, 80);
+  assert.equal(eng.desired, 'vanityset 2 3 80 3364 0 1 5');
   eng._handle({ ev: 'vhit', priv: 'x', addr: 'y' });
-  assert.equal(eng.desired, 'vanity 2 - - 3364 5 2 80');
+  assert.equal(eng.desired, 'vanityset 2 2 80 3364 0 1 5');
   eng._handle({ ev: 'vhit', priv: 'x', addr: 'y' }); eng._handle({ ev: 'vhit', priv: 'x', addr: 'y' });
-  assert.equal(eng.desired, 'vanity 2 - - 3364 5 1 80');       // never asks for zero
-  for (const bad of [null, { mode: 3 }, { mode: 1, plo: 'zz', phi: 'zz', sufMod: '0', sufRes: '0', want: 1 }, { mode: 2, plo: '-', phi: '-', sufMod: '58;x', sufRes: '0', want: 1 }, { mode: 2, plo: '-', phi: '-', sufMod: '58', sufRes: '1', want: 0 }]) {
+  assert.equal(eng.desired, 'vanityset 2 1 80 3364 0 1 5');       // never asks for zero
+  const W = { lo: '0'.repeat(39) + '1', hi: '0'.repeat(39) + '2' };
+  eng2 = new NativeEngine({ bin: 'x', log: () => {} });
+  eng2.startVanity({ mode: 1, windows: [W, W], residues: ['3', '4'], sufMod: '58', want: 1 }, 100);
+  assert.equal(eng2.desired, `vanityset 1 1 100 58 2 2 ${W.lo} ${W.hi} ${W.lo} ${W.hi} 3 4`);
+  for (const bad of [null, { mode: 3 }, { mode: 1, windows: [{ lo: 'zz', hi: 'zz' }], residues: [], sufMod: '0', want: 1 }, { mode: 2, windows: [], residues: ['1'], sufMod: '58;x', want: 1 },
+    { mode: 2, windows: [], residues: ['1'], sufMod: '58', want: 0 }, { mode: 2, windows: [W], residues: ['1'], sufMod: '58', want: 1 }, { mode: 1, windows: [], residues: [], sufMod: '0', want: 1 },
+    { mode: 2, windows: [], residues: ['58'], sufMod: '58', want: 1 }, { mode: 2, windows: [], residues: [], sufMod: '0', want: 1 }, { mode: 1, windows: Array(33).fill(W), residues: [], sufMod: '0', want: 1 },
+    { mode: 1, windows: [{ lo: W.hi, hi: W.lo }], residues: [], sufMod: '0', want: 1 }, { mode: 1, windows: [W], residues: Array(65).fill('1'), sufMod: '58', want: 1 },
+    { mode: 2, windows: [], residues: ['0x10'], sufMod: '58', want: 1 }, { mode: 2, windows: [], residues: [' 5'], sufMod: '58', want: 1 }, { mode: 2, windows: [], residues: [5], sufMod: '58', want: 1 }]) {
     const e2 = new NativeEngine({ bin: 'x', log: () => {} });
     assert.throws(() => e2.startVanity(bad), /invalid vanity parameters/);
   }
@@ -155,4 +164,110 @@ test('the puzzle page never sees vanity traffic and cannot stop a vanity search'
   ipc.call('native:stop'); assert.equal(stops, 0, 'puzzle stop is ignored while a vanity search runs');
   eng.kind = 'puzzle'; ipc.call('native:stop'); assert.equal(stops, 1);
   eng.emit('event', { ev: 'progress', total: '5', rate: 1 }, 'puzzle'); assert.equal(toPuzzle.length, 1, 'puzzle events still flow');
+});
+
+test('packaged app: page modules are imported from app.asar.unpacked', () => {
+  const { unpackedDir } = require('../electron/vanity');
+  assert.equal(unpackedDir('/opt/Krackpot/resources/app.asar'), '/opt/Krackpot/resources/app.asar.unpacked');
+  assert.equal(unpackedDir('/opt/Krackpot/resources/app.asar/'), '/opt/Krackpot/resources/app.asar.unpacked/');
+  assert.equal(unpackedDir('/home/u/kfix'), '/home/u/kfix');
+  assert.equal(unpackedDir('/home/u/my.asar-files/kfix'), '/home/u/my.asar-files/kfix');
+  const pj = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  assert.ok(pj.build.asarUnpack.includes('app/src/vanity-pattern.js') && pj.build.asarUnpack.includes('app/src/reference/**/*'));
+  assert.ok(fs.existsSync(path.join(ROOT, 'app/src/reference/address.js')));
+});
+
+test('end to end, ignoring case: any spelling counts, every key is verified and the file says so', { skip: !have && 'build first' }, async () => {
+  const dir = tmp(), ipc = mkIpc(), sent = [];
+  const eng = new NativeEngine({ bin: BIN, args: ARGS, log: () => {} });
+  await eng.start();
+  setupVanity({ ipcMain: ipc, engine: eng, appDir: ROOT, getVanityWebContents: () => ({ isDestroyed: () => false, send: (c, m) => sent.push(m) }), isTrustedUrl: () => true, userDataDir: dir });
+  const done = once(eng, (m) => m.ev === 'stopped' && m.kind === 'vanity');
+  const r = await ipc.call('vanity:start', { prefix: '', suffix: 'aB', want: 4, ignoreCase: true });
+  assert.equal(r.ignoreCase, true);
+  await done; await sleep(200);
+  const found = sent.filter((m) => m.ev === 'vfound');
+  assert.equal(found.length, 4);
+  const { privToAddress } = await loadAddr();
+  const spellings = new Set();
+  for (const m of found) {
+    assert.match(m.addr, /[aA][bB]$/); spellings.add(m.addr.slice(-2));
+    assert.equal(await privToAddress(BigInt('0x' + m.priv)), m.addr);
+    assert.match(fs.readFileSync(m.file, 'utf8'), /pattern: prefix=- suffix=aB ignore-case=yes/);
+  }
+  assert.ok(spellings.size >= 2, `expected more than one spelling among 4 hits, got ${[...spellings]}`);
+  const l = await ipc.call('vanity:list'); assert.match(l[0].pattern, /ignore-case=yes/);
+  await eng.shutdown();
+});
+
+// ---------------------------------------------------------------- bech32 (bc1q)
+const B1 = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';   // P2WPKH of key 1 (BIP173)
+test('bc1q: independent verification uses the bech32 reference encoder and rejects mismatches', async () => {
+  const { privToAddress, privToP2wpkhAddress } = await loadAddr(), { addressMatches } = await loadPat();
+  const deps = { privToAddress, privToP2wpkhAddress, addressMatches }, P = { type: 'p2wpkh', prefix: 'bc1qw50', suffix: 'f3t4' };
+  const ok = await verifyVanityHit({ priv: hex64(1n), addr: B1 }, P, deps);
+  assert.equal(ok.ok, true); assert.equal(ok.wif, toWif(hex64(1n)));
+  assert.match((await verifyVanityHit({ priv: hex64(1n), addr: '1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH' }, P, deps)).why, /differs/, 'a legacy address for a bc1q search is refused');
+  assert.match((await verifyVanityHit({ priv: hex64(2n), addr: B1 }, P, deps)).why, /differs/);
+  assert.match((await verifyVanityHit({ priv: hex64(1n), addr: B1 }, { ...P, suffix: 'f3t5' }, deps)).why, /does not match/);
+  assert.match((await verifyVanityHit({ priv: hex64(1n), addr: B1 }, P, { privToAddress, addressMatches })).why, /no reference encoder/);
+});
+
+test('bc1q key files say how to import a SegWit key, and are listed', () => {
+  const dir = tmp(), wif = toWif(hex64(1n));
+  const f = saveVanityKey(dir, { addr: B1, privHex: hex64(1n), wif, prefix: 'bc1qw5', suffix: '', type: 'p2wpkh' }, new Date('2026-03-01T00:00:00Z'));
+  const t = fs.readFileSync(f, 'utf8');
+  assert.match(t, /type=p2wpkh/); assert.ok(t.includes(`p2wpkh:${wif}`) && t.includes(`wpkh(${wif})`));
+  assert.equal(fs.statSync(f).mode & 0o777, 0o600);
+  const l = listVanityKeys(dir); assert.equal(l.length, 1); assert.equal(l[0].addr, B1);
+});
+
+test('bc1q engine lines: validated, resumed with what is left, throttle never corrupts a vanity line', () => {
+  const R = { row: '0'.repeat(39) + '3', bit: 1 }, W = { lo: '1' + '0'.repeat(39), hi: '1' + 'f'.repeat(39) };
+  const e = new NativeEngine({ bin: 'x', log: () => {} });
+  e.startVanity({ type: 'p2wpkh', mode: 1, windows: [W], rows: [R, R], want: 2 }, 90);
+  assert.equal(e.desired, `vanitybech 1 2 90 1 2 ${W.lo} ${W.hi} ${R.row} 1 ${R.row} 1`);
+  e._handle({ ev: 'vhit', priv: 'x', addr: 'y' });
+  assert.equal(e.desired, `vanitybech 1 1 90 1 2 ${W.lo} ${W.hi} ${R.row} 1 ${R.row} 1`);
+  e.setThrottle(40);
+  assert.equal(e.desired, `vanitybech 1 1 40 1 2 ${W.lo} ${W.hi} ${R.row} 1 ${R.row} 1`);
+  const e2 = new NativeEngine({ bin: 'x', log: () => {} });
+  e2.startVanity({ mode: 2, windows: [], residues: ['94814'], sufMod: '195112', want: 1 }, 100); e2.setThrottle(40);
+  assert.equal(e2.desired, 'vanityset 2 1 40 195112 0 1 94814', 'the last remainder survives a throttle change');
+  const e3 = new NativeEngine({ bin: 'x', log: () => {} });
+  e3.startSearch({ rangeStart: '1', rangeEnd: 'ff', pkh: '0'.repeat(40) }); e3.setThrottle(40);
+  assert.match(e3.desired, / 40$/);
+  for (const bad of [{ type: 'p2wpkh', mode: 2, windows: [], rows: [R], want: 1 }, { type: 'p2wpkh', mode: 3, windows: [], rows: [], want: 1 },
+    { type: 'p2wpkh', mode: 3, windows: [W], rows: [R], want: 1 }, { type: 'p2wpkh', mode: 1, windows: [], rows: [], want: 1 },
+    { type: 'p2wpkh', mode: 1, windows: [W, W], rows: [], want: 1 }, { type: 'p2wpkh', mode: 3, windows: [], rows: [{ row: '0'.repeat(40), bit: 1 }], want: 1 },
+    { type: 'p2wpkh', mode: 3, windows: [], rows: [{ ...R, bit: 2 }], want: 1 }, { type: 'p2wpkh', mode: 3, windows: [], rows: [{ ...R, row: 'zz' }], want: 1 },
+    { type: 'p2wpkh', mode: 3, windows: [], rows: Array(61).fill(R), want: 1 }, { type: 'p2wpkh', mode: 3, windows: [], rows: [R], want: 0 },
+    { type: 'p2wpkh', mode: 1, windows: [{ lo: W.hi, hi: W.lo }], rows: [], want: 1 }]) {
+    assert.throws(() => new NativeEngine({ bin: 'x', log: () => {} }).startVanity(bad), /invalid vanity parameters/, JSON.stringify(bad).slice(0, 80));
+  }
+});
+
+test('end to end, bc1q, with the real worker: prefix + suffix, verified by the reference bech32 encoder, saved first', { skip: !have && 'build first' }, async () => {
+  const dir = tmp(), ipc = mkIpc(), sent = [];
+  const eng = new NativeEngine({ bin: BIN, args: ARGS, log: () => {} });
+  await eng.start();
+  setupVanity({ ipcMain: ipc, engine: eng, appDir: ROOT, getVanityWebContents: () => ({ isDestroyed: () => false, send: (c, m) => sent.push({ m, files: m.ev === 'vfound' ? fs.readdirSync(path.join(dir, 'vanity-keys')).length : null }) }), isTrustedUrl: () => true, userDataDir: dir });
+  await assert.rejects(ipc.call('vanity:start', { type: 'p2wpkh', prefix: 'b', want: 1 }), /cannot appear in a bc1q address/);
+  for (const [o, check] of [[{ prefix: 'Q', suffix: 'z', want: 2 }, (a) => a.startsWith('bc1qq') && a.endsWith('z')], [{ suffix: 'k2', want: 1 }, (a) => a.endsWith('k2')]]) {
+    sent.length = 0;
+    const done = once(eng, (m) => m.ev === 'stopped' && m.kind === 'vanity');
+    const r = await ipc.call('vanity:start', { type: 'p2wpkh', ...o });
+    assert.equal(r.type, 'p2wpkh');
+    await done; await sleep(200);
+    const found = sent.filter((s) => s.m.ev === 'vfound');
+    assert.equal(found.length, o.want);
+    const { privToP2wpkhAddress } = await loadAddr();
+    for (const { m, files } of found) {
+      assert.ok(check(m.addr), m.addr); assert.match(m.addr, /^bc1q[02-9ac-hj-np-z]{38}$/);
+      assert.equal(await privToP2wpkhAddress(BigInt('0x' + m.priv)), m.addr);
+      assert.ok(files >= 1); assert.match(fs.readFileSync(m.file, 'utf8'), /type=p2wpkh/);
+    }
+  }
+  assert.equal((await ipc.call('vanity:list')).length, 3);
+  await eng.shutdown();
 });

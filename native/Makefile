@@ -14,7 +14,7 @@ endif
 NVFLAGS = -O3 -std=c++17 -DBATCH_HALF=$(HALF) \
           -gencode arch=compute_$(ARCH),code=sm_$(ARCH) -gencode arch=compute_$(ARCH),code=compute_$(ARCH) \
           $(if $(CCBIN),-ccbin $(CCBIN)) $(if $(REGS),-maxrregcount=$(REGS)) -Xcompiler -pthread
-SRC = src/worker.cu src/kernels.h src/fe.h src/kat.h src/vkat.h
+SRC = src/worker.cu src/kernels.h src/fe.h src/kat.h src/vkat.h src/lowkat.h src/bkat.h
 
 all: build/krackpot-cuda
 build/krackpot-cuda: $(SRC)

@@ -21,7 +21,7 @@ contextBridge.exposeInMainWorld('krackpotNative', {
 // Vanity address page only (it is a separate window; the puzzle page never uses this).
 contextBridge.exposeInMainWorld('krackpotVanity', {
   info: () => ipcRenderer.invoke('vanity:info'),
-  start: (o) => ipcRenderer.invoke('vanity:start', { prefix: String(o.prefix || ''), suffix: String(o.suffix || ''), want: Number(o.want) }),
+  start: (o) => ipcRenderer.invoke('vanity:start', { prefix: String(o.prefix || ''), suffix: String(o.suffix || ''), want: Number(o.want), ignoreCase: o.ignoreCase === true, type: o.type === 'p2wpkh' ? 'p2wpkh' : 'p2pkh' }),
   stop: () => ipcRenderer.invoke('vanity:stop'),
   list: () => ipcRenderer.invoke('vanity:list'),
   openFolder: () => ipcRenderer.invoke('vanity:open-folder'),

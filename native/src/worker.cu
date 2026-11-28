@@ -2,7 +2,9 @@
 // drive it and keep all claiming logic where it already lives (the page).
 //
 //   stdin  (one command per line):  start <rangeStartHex> <rangeEndHex> <hash160Hex> <dutyPercent>
-//                                   vanity <mode> <plo40|-> <phi40|-> <sufMod> <sufRes> <want> <dutyPercent>
+//                                   vanity <mode> <plo40|-> <phi40|-> <sufMod> <sufRes> <want> <dutyPercent>      one window, one remainder
+//                                   vanityset <mode> <want> <duty> <sufMod> <nwin> <nres> [<lo40> <hi40>]... [<res>]...   several (case-insensitive)
+//                                   vanitybech <mode 1|3> <want> <duty> <nwin> <nlin> [<lo40> <hi40>]... [<row40> <bit>]...   bc1q (P2WPKH)
 //                                   stop | throttle <percent> | quit
 //   stdout (one JSON object per line): ready | progress | hit | vhit | stopped | error | fatal | reject | log
 //
@@ -20,6 +22,7 @@
 #include <iostream>
 #include <mutex>
 #include <random>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -27,6 +30,8 @@
 #include "kernels.h"
 #include "kat.h"
 #include "vkat.h"
+#include "lowkat.h"
+#include "bkat.h"
 
 #ifndef KRACKPOT_CPU
 #include <cuda_runtime.h>
@@ -111,7 +116,8 @@ struct Backend {
     const unsigned grid = (n + KP_BLOCK - 1) / KP_BLOCK;
     if (mode == 0)      k_search<0><<<grid, KP_BLOCK>>>(n, tid_base, batch0, nb, dx, dy, dhits, dcnt);
     else if (mode == 1) k_search<1><<<grid, KP_BLOCK>>>(n, tid_base, batch0, nb, dx, dy, dhits, dcnt);
-    else                k_search<2><<<grid, KP_BLOCK>>>(n, tid_base, batch0, nb, dx, dy, dhits, dcnt);
+    else if (mode == 2) k_search<2><<<grid, KP_BLOCK>>>(n, tid_base, batch0, nb, dx, dy, dhits, dcnt);
+    else                k_search<3><<<grid, KP_BLOCK>>>(n, tid_base, batch0, nb, dx, dy, dhits, dcnt);
     cudaEventRecord(e1);
     e = cudaGetLastError(); if (e != cudaSuccess) return fail("k_search launch", e);
     e = cudaEventSynchronize(e1); if (e != cudaSuccess) return fail("k_search", e);
@@ -144,7 +150,8 @@ struct Backend {
     for (u32 t = 0; t < n; t++) {
       if (mode == 0)      search_thread<0>(t, tid_base, batch0, nb, sx.data(), sy.data(), hits.data(), &cnt);
       else if (mode == 1) search_thread<1>(t, tid_base, batch0, nb, sx.data(), sy.data(), hits.data(), &cnt);
-      else                search_thread<2>(t, tid_base, batch0, nb, sx.data(), sy.data(), hits.data(), &cnt);
+      else if (mode == 2) search_thread<2>(t, tid_base, batch0, nb, sx.data(), sy.data(), hits.data(), &cnt);
+      else                search_thread<3>(t, tid_base, batch0, nb, sx.data(), sy.data(), hits.data(), &cnt);
     }
     *ms = (float)((now_s() - t0) * 1000.0); return true;
   }
@@ -224,14 +231,21 @@ struct Engine {
 struct Cmd {
   std::string kind; u128 rs = 0, re = 0; u32 pkh[5] = {0}; int duty = 100;
   // vanity
-  int vmode = 0; u32 plo[5] = {0}, phi[5] = {0}; u64 suf_mod = 0, suf_res = 0; int want = 1;
+  int vmode = 0; u32 plo[MAX_WIN][5] = {{0}}, phi[MAX_WIN][5] = {{0}}; u32 nwin = 0, nres = 0; u64 suf_mod = 0, suf_res[MAX_RES] = {0}; int want = 1;
+  int atype = 0;                                     // 0: P2PKH "1...", 1: P2WPKH "bc1q..."
+  u32 nlin = 0; u64 lwant = 0; u32 lrow[MAX_LIN][5] = {{0}};
 };
 static bool upload_vanity(Engine& en, const Cmd& cmd) {
-  for (int i = 0; i < 5; i++) { en.consts.plo[i] = cmd.plo[i]; en.consts.phi[i] = cmd.phi[i]; }
-  en.consts.has_suffix = cmd.suf_mod ? 1 : 0; en.consts.suf_mod = cmd.suf_mod ? cmd.suf_mod : 1; en.consts.suf_res = cmd.suf_res;
+  memcpy(en.consts.plo, cmd.plo, sizeof(cmd.plo)); memcpy(en.consts.phi, cmd.phi, sizeof(cmd.phi));
+  en.consts.nwin = cmd.nwin; en.consts.nres = cmd.nres;
+  en.consts.has_suffix = cmd.suf_mod ? 1 : 0; en.consts.suf_mod = cmd.suf_mod ? cmd.suf_mod : 1;
+  memcpy(en.consts.suf_res, cmd.suf_res, sizeof(cmd.suf_res));
+  en.consts.nlin = cmd.nlin; en.consts.lwant = cmd.lwant; memcpy(en.consts.lrow, cmd.lrow, sizeof(cmd.lrow));
+  if (cmd.nlin) en.consts.has_suffix = 1;
   return en.be.set_consts(en.consts);
 }
 
+static std::string p2wpkh_address(const u32 h[5]);
 // ------------------------------------------------------------------------------------ self-test
 // Plants externally-generated keys (kat.h, from the independent Python reference) at chosen (thread, offset)
 // positions of a search window and requires the engine to report exactly that key and nothing else. Runs on
@@ -294,17 +308,31 @@ static bool selftest(Engine& en, std::string* detail) {
     for (u32 b = 0; b < nb; b++) { float ms; if (!en.be.launch(b, 1, small, 0, &ms) || !en.be.read_hits(hits)) { *detail = en.be.err; return false; } n += hits.size(); }
     if (n != 0) { *detail = "negative control produced a false hit"; return false; }
   }
+  // Low keys, just above the 2^16 floor: centres this small are the closest the batch table's multiples ever come.
+  {
+    en.B[0] = en.B[1] = en.B[2] = en.B[3] = 0;
+    const u32 place[3][2] = {{0, (u32)H}, {2, 7}, {3, (u32)(B + H + 1)}};      // {thread, offset in its span}
+    for (int i = 0; i < KAT_LOW_COUNT; i++) {
+      const KatKey& kat = KAT_LOW[i]; const u32 tid = place[i % 3][0]; const u64 off = place[i % 3][1];
+      u128 key = parse_hex128(kat.key_hex), chunk_start = key - ((u128)tid * S + off);
+      u32 tgt[5]; pkh_words(kat.pkh_hex, tgt);
+      if (!en.upload_target(tgt) || !en.init_chunk(chunk_start, small)) { *detail = "low-key case: " + (en.err.empty() ? en.be.err : en.err); return false; }
+      std::vector<HitRec> all;
+      for (u32 b = 0; b < nb; b++) { float ms; if (!en.be.launch(b, 1, small, 0, &ms) || !en.be.read_hits(hits)) { *detail = "low-key case: " + en.be.err; return false; } all.insert(all.end(), hits.begin(), hits.end()); }
+      if (all.size() != 1 || en.hit_key(chunk_start, all[0]) != key) { *detail = std::string("known-answer test FAILED (low key 0x") + kat.key_hex + ")"; return false; }
+    }
+  }
   // Vanity kernels: prefix window, prefix window + suffix, suffix only. Answers come from the independent Python
   // reference (vkat.h). Extra random hits are legitimate for short patterns, so the planted key must be among the hits
   // and EVERY hit must satisfy the same predicate on the CPU; the negative control must not find the other key.
   {
     en.B[0] = en.B[1] = en.B[2] = en.B[3] = 0;
     auto be5 = [](const char* h40, u32 out[5]) { for (int i = 0; i < 5; i++) out[i] = (u32)strtoul(std::string(h40 + 8 * i, 8).c_str(), nullptr, 16); };
-    auto run = [&](const VKat& planted, const VKat& pat, int mode, bool use_suffix, u64 mod, u64 res, bool* found, std::string* why) -> bool {
-      Cmd c; c.vmode = mode; be5(pat.lo40, c.plo); be5(pat.hi40, c.phi); c.suf_mod = use_suffix ? mod : 0; c.suf_res = res;
+    auto runcmd = [&](const char* planted_hex, const Cmd& c, bool* found, std::string* why) -> bool {
+      const int mode = c.vmode;
       if (!upload_vanity(en, c)) { *why = en.be.err; return false; }
       const u32 tid = small / 3, n = small; const u64 off = (u64)BATCH_KEYS + H + 3;
-      u128 key = parse_hex128(planted.key_hex), chunk_start = key - ((u128)tid * S + off);
+      u128 key = parse_hex128(planted_hex), chunk_start = key - ((u128)tid * S + off);
       if (!en.init_chunk(chunk_start, n)) { *why = en.err; return false; }
       *found = false;
       for (u32 b = 0; b < nb; b++) {
@@ -319,6 +347,17 @@ static bool selftest(Engine& en, std::string* detail) {
       }
       return true;
     };
+    auto run = [&](const VKat& planted, const VKat& pat, int mode, bool use_suffix, u64 mod, u64 res, bool* found, std::string* why) -> bool {
+      Cmd c; c.vmode = mode; be5(pat.lo40, c.plo[0]); be5(pat.hi40, c.phi[0]); c.nwin = mode == 1 ? 1 : 0; c.suf_mod = use_suffix ? mod : 0; c.nres = use_suffix ? 1 : 0; c.suf_res[0] = res;
+      return runcmd(planted.key_hex, c, found, why);
+    };
+    // Case-insensitive sets (several windows / remainders), from the Python reference: asked with the opposite case of every letter.
+    auto runci = [&](const VKat& planted, const VKat& pat, int mode, bool with_suffix, bool* found, std::string* why) -> bool {
+      Cmd c; c.vmode = mode; c.nwin = mode == 1 ? (u32)pat.nciwin : 0; c.suf_mod = with_suffix ? pat.cimod : 0; c.nres = with_suffix ? (u32)pat.ncires : 0;
+      for (u32 w = 0; w < c.nwin; w++) { be5(pat.ciwin + 80 * w, c.plo[w]); be5(pat.ciwin + 80 * w + 40, c.phi[w]); }
+      for (u32 r = 0; r < c.nres; r++) c.suf_res[r] = pat.cires[r];
+      return runcmd(planted.key_hex, c, found, why);
+    };
     int ncase = 0;
     for (int i = 0; i < VKAT_COUNT; i++) {
       const VKat& v = VKATS[i]; const VKat& other = VKATS[(i + 1) % VKAT_COUNT]; bool f; std::string why;
@@ -329,8 +368,42 @@ static bool selftest(Engine& en, std::string* detail) {
       if (!run(v, other, 2, true, other.mod4, other.res4, &f, &why) || f) { *detail = "vanity negative control (suffix) found a key it must not " + std::to_string(i) + " " + why; return false; }
       if (!run(v, v, 1, true, v.mod3, (v.res3 + 1) % v.mod3, &f, &why) || f) { *detail = "vanity negative control (wrong suffix) found a key it must not " + std::to_string(i) + " " + why; return false; }
       ncase += 6;
+      if (!runci(v, v, 1, false, &f, &why) || !f) { *detail = "vanity known-answer failed (case-insensitive prefix) #" + std::to_string(i) + " " + why; return false; }
+      if (!runci(v, v, 1, true, &f, &why) || !f) { *detail = "vanity known-answer failed (case-insensitive prefix + suffix) #" + std::to_string(i) + " " + why; return false; }
+      if (!runci(v, v, 2, true, &f, &why) || !f) { *detail = "vanity known-answer failed (case-insensitive suffix) #" + std::to_string(i) + " " + why; return false; }
+      if (!runci(v, other, 1, false, &f, &why) || f) { *detail = "vanity negative control (case-insensitive prefix) found a key it must not " + std::to_string(i) + " " + why; return false; }
+      if (!runci(v, other, 2, true, &f, &why) || f) { *detail = "vanity negative control (case-insensitive suffix) found a key it must not " + std::to_string(i) + " " + why; return false; }
+      if (v.swapwin[0]) {   // the exact-case window of the swapped prefix is a different set of addresses: it must NOT contain this key
+        VKat sw = v; sw.lo40 = v.swapwin; sw.hi40 = v.swapwin + 40;
+        if (!run(v, sw, 1, false, 0, 0, &f, &why) || f) { *detail = "vanity negative control (wrong-case prefix) found a key it must not " + std::to_string(i) + " " + why; return false; }
+        ncase += 1;
+      }
+      ncase += 5;
     }
-    *detail = std::to_string(cases.size()) + " known-answer cases + negative control + " + std::to_string(ncase) + " vanity cases";
+    // bech32 (bc1q): prefix window, prefix + parity-row suffix, suffix only (inside the checksum and reaching into the data).
+    auto runb = [&](const BKat& planted, const BKat& pat, int mode, const char* rows, const char* bits, int flip, bool* found, std::string* why) -> bool {
+      Cmd c; c.vmode = mode; c.atype = 1;
+      if (mode == 1) { be5(pat.lo40, c.plo[0]); be5(pat.hi40, c.phi[0]); c.nwin = 1; }
+      if (rows) { c.nlin = (u32)strlen(bits); for (u32 r = 0; r < c.nlin; r++) { be5(rows + 40 * r, c.lrow[r]); if ((bits[r] == '1') != (flip == (int)r)) c.lwant |= 1ULL << r; } }
+      return runcmd(planted.key_hex, c, found, why);
+    };
+    int nb32 = 0;
+    for (int i = 0; i < BKAT_COUNT; i++) {
+      const BKat& v = BKATS[i]; const BKat& other = BKATS[(i + 1) % BKAT_COUNT]; bool f; std::string why;
+      { u64 kk[4]; limbs128(parse_hex128(v.key_hex), kk); aff a; u32 hh[5];
+        if (!scalar_mul_g(kk, &a)) { *detail = "bech32 known-answer key invalid"; return false; }
+        hash160_pub(2u + (u32)(a.y.v[0] & 1), a.x, hh);
+        if (p2wpkh_address(hh) != v.addr) { *detail = std::string("bech32 address encoding wrong for #") + std::to_string(i) + " (" + p2wpkh_address(hh) + ")"; return false; } }
+      if (!runb(v, v, 1, nullptr, nullptr, -1, &f, &why) || !f) { *detail = "bech32 known-answer failed (prefix window) #" + std::to_string(i) + " " + why; return false; }
+      if (!runb(v, v, 1, v.rows3, v.bits3, -1, &f, &why) || !f) { *detail = "bech32 known-answer failed (prefix + suffix) #" + std::to_string(i) + " " + why; return false; }
+      if (!runb(v, v, 3, v.rows4, v.bits4, -1, &f, &why) || !f) { *detail = "bech32 known-answer failed (suffix only) #" + std::to_string(i) + " " + why; return false; }
+      if (!runb(v, v, 3, v.rows8, v.bits8, -1, &f, &why) || !f) { *detail = "bech32 known-answer failed (8-char suffix) #" + std::to_string(i) + " " + why; return false; }
+      if (!runb(v, other, 1, nullptr, nullptr, -1, &f, &why) || f) { *detail = "bech32 negative control (prefix) found a key it must not " + std::to_string(i) + " " + why; return false; }
+      if (!runb(v, other, 3, other.rows8, other.bits8, -1, &f, &why) || f) { *detail = "bech32 negative control (suffix) found a key it must not " + std::to_string(i) + " " + why; return false; }
+      if (!runb(v, v, 3, v.rows8, v.bits8, i * 7 % 40, &f, &why) || f) { *detail = "bech32 negative control (one row flipped) found a key it must not " + std::to_string(i) + " " + why; return false; }
+      nb32 += 7;
+    }
+    *detail = std::to_string(cases.size()) + " known-answer cases + negative control + " + std::to_string(KAT_LOW_COUNT) + " low keys + " + std::to_string(ncase) + " vanity cases + " + std::to_string(nb32) + " bech32 cases";
     return true;
   }
 }
@@ -338,6 +411,11 @@ static bool selftest(Engine& en, std::string* detail) {
 // ------------------------------------------------------------------------------------ control plane
 static std::mutex g_mu; static std::condition_variable g_cv;
 static std::deque<Cmd> g_cmds; static std::atomic<bool> g_stop{false}, g_quit{false}; static std::atomic<int> g_duty{100};
+// g_superseded: the running session is being replaced by a newer start/vanity. g_stop_acked: the last session already
+// reported its end because of a `stop` command, so the queued `stop` must not produce a second `stopped` event.
+static std::atomic<bool> g_superseded{false}, g_stop_acked{false};
+static const char* end_reason() { if (g_superseded) return "superseded"; g_stop_acked = true; return "stop"; }
+static const u128 MIN_KEY = (u128)1 << 16;   // every centre key then sits far above the batch table's multiples (<= BATCH_KEYS)
 
 static void reader_thread() {
   std::string line;
@@ -346,24 +424,65 @@ static void reader_thread() {
     int n = sscanf(line.c_str(), "%15s %63s %63s %63s %d", kind, a, b, h, &duty);
     if (n < 1) continue;
     c.kind = kind;
-    if (c.kind == "vanity") {
+    if (c.kind == "vanityset") {
+      // vanityset <mode 1|2> <want> <duty> <sufMod> <nwin> <nres> then nwin x (<lo40> <hi40>) then nres x <residue>
+      std::istringstream is(line); std::string k; int vm = 0, want = 1, vd = 100; unsigned long long sm = 0; unsigned nw = 0, nr = 0;
+      bool ok = (bool)(is >> k >> vm >> want >> vd >> sm >> nw >> nr);
+      ok = ok && (vm == 1 || vm == 2) && want >= 1 && want <= 1000 && vd >= 1 && vd <= 100 && sm < (1ULL << 46) && nw <= (unsigned)MAX_WIN && nr <= (unsigned)MAX_RES;
+      ok = ok && (vm == 1 ? nw >= 1 : nw == 0) && (nr == 0 ? sm == 0 && vm == 1 : sm >= 2);
+      for (unsigned w = 0; ok && w < nw; w++) {
+        std::string lo, hi; ok = (bool)(is >> lo >> hi) && lo.size() == 40 && hi.size() == 40 && is_hex(lo) && is_hex(hi);
+        if (!ok) break;
+        for (int i = 0; i < 5; i++) { c.plo[w][i] = (u32)strtoul(lo.substr(8 * i, 8).c_str(), nullptr, 16); c.phi[w][i] = (u32)strtoul(hi.substr(8 * i, 8).c_str(), nullptr, 16); }
+        for (int i = 0; i < 5; i++) { if (c.plo[w][i] < c.phi[w][i]) break; if (c.plo[w][i] > c.phi[w][i]) { ok = false; break; } }
+      }
+      for (unsigned i = 0; ok && i < nr; i++) { unsigned long long r = 0; ok = (bool)(is >> r) && r < sm; c.suf_res[i] = r; }
+      std::string extra; if (ok && (is >> extra)) ok = false;
+      if (!ok) { emit("{\"ev\":\"error\",\"msg\":\"bad vanity command\"}"); continue; }
+      c.kind = "vanity"; c.vmode = vm; c.want = want; c.duty = vd; c.suf_mod = sm; c.nwin = nw; c.nres = nr;
+      g_superseded = true; g_stop = true;
+    } else if (c.kind == "vanitybech") {
+      // vanitybech <mode 1|3> <want> <duty> <nwin> <nlin> then nwin x (<lo40> <hi40>) then nlin x (<row40> <bit 0|1>)
+      std::istringstream is(line); std::string k; int vm = 0, want = 1, vd = 100; unsigned nw = 0, nl = 0;
+      bool ok = (bool)(is >> k >> vm >> want >> vd >> nw >> nl);
+      ok = ok && (vm == 1 || vm == 3) && want >= 1 && want <= 1000 && vd >= 1 && vd <= 100 && nw <= (unsigned)MAX_WIN && nl <= (unsigned)MAX_LIN;
+      ok = ok && (vm == 1 ? nw >= 1 : nw == 0 && nl >= 1);
+      for (unsigned w = 0; ok && w < nw; w++) {
+        std::string lo, hi; ok = (bool)(is >> lo >> hi) && lo.size() == 40 && hi.size() == 40 && is_hex(lo) && is_hex(hi);
+        if (!ok) break;
+        for (int i = 0; i < 5; i++) { c.plo[w][i] = (u32)strtoul(lo.substr(8 * i, 8).c_str(), nullptr, 16); c.phi[w][i] = (u32)strtoul(hi.substr(8 * i, 8).c_str(), nullptr, 16); }
+        for (int i = 0; i < 5; i++) { if (c.plo[w][i] < c.phi[w][i]) break; if (c.plo[w][i] > c.phi[w][i]) { ok = false; break; } }
+      }
+      for (unsigned r = 0; ok && r < nl; r++) {
+        std::string row; int bit = -1; ok = (bool)(is >> row >> bit) && row.size() == 40 && is_hex(row) && (bit == 0 || bit == 1);
+        if (!ok) break;
+        for (int i = 0; i < 5; i++) c.lrow[r][i] = (u32)strtoul(row.substr(8 * i, 8).c_str(), nullptr, 16);
+        ok = (c.lrow[r][0] | c.lrow[r][1] | c.lrow[r][2] | c.lrow[r][3] | c.lrow[r][4]) != 0;   // an empty row tests nothing
+        if (bit) c.lwant |= 1ULL << r;
+      }
+      std::string extra; if (ok && (is >> extra)) ok = false;
+      if (!ok) { emit("{\"ev\":\"error\",\"msg\":\"bad vanity command\"}"); continue; }
+      c.kind = "vanity"; c.vmode = vm; c.want = want; c.duty = vd; c.nwin = nw; c.nlin = nl; c.atype = 1; c.suf_mod = 0; c.nres = 0;
+      g_superseded = true; g_stop = true;
+    } else if (c.kind == "vanity") {
       // vanity <mode 1|2> <plo40|-> <phi40|-> <sufMod> <sufRes> <want> <duty>
       int vm = 0, want = 1, vd = 100; char lo[64] = {0}, hi[64] = {0}; unsigned long long sm = 0, sr = 0;
       int vn = sscanf(line.c_str(), "%*s %d %63s %63s %llu %llu %d %d", &vm, lo, hi, &sm, &sr, &want, &vd);
       bool ok = vn == 7 && (vm == 1 || vm == 2) && want >= 1 && want <= 1000 && vd >= 1 && vd <= 100 && sm < (1ULL << 46) && (sm == 0 || sr < sm);
       if (ok && vm == 1) {
         ok = strlen(lo) == 40 && strlen(hi) == 40 && is_hex(lo) && is_hex(hi);
-        if (ok) { for (int i = 0; i < 5; i++) { c.plo[i] = (u32)strtoul(std::string(lo + 8 * i, 8).c_str(), nullptr, 16); c.phi[i] = (u32)strtoul(std::string(hi + 8 * i, 8).c_str(), nullptr, 16); }
-          for (int i = 0; i < 5; i++) { if (c.plo[i] < c.phi[i]) break; if (c.plo[i] > c.phi[i]) { ok = false; break; } } }
+        if (ok) { for (int i = 0; i < 5; i++) { c.plo[0][i] = (u32)strtoul(std::string(lo + 8 * i, 8).c_str(), nullptr, 16); c.phi[0][i] = (u32)strtoul(std::string(hi + 8 * i, 8).c_str(), nullptr, 16); }
+          c.nwin = 1;
+          for (int i = 0; i < 5; i++) { if (c.plo[0][i] < c.phi[0][i]) break; if (c.plo[0][i] > c.phi[0][i]) { ok = false; break; } } }
       }
       if (ok && vm == 2) ok = sm >= 2;   // suffix-only needs a real suffix
       if (!ok) { emit("{\"ev\":\"error\",\"msg\":\"bad vanity command\"}"); continue; }
-      c.vmode = vm; c.suf_mod = sm; c.suf_res = sr; c.want = want; c.duty = vd;
-      g_stop = true;
+      c.vmode = vm; c.suf_mod = sm; c.nres = sm ? 1 : 0; c.suf_res[0] = sr; c.want = want; c.duty = vd;
+      g_superseded = true; g_stop = true;
     } else if (c.kind == "start") {
       if (n < 4 || !is_hex(a) || !is_hex(b) || strlen(h) != 40 || !is_hex(h) || strlen(a) > 30 || strlen(b) > 30) { emit("{\"ev\":\"error\",\"msg\":\"bad start command\"}"); continue; }
       c.rs = parse_hex128(a); c.re = parse_hex128(b); pkh_words(h, c.pkh); c.duty = (n >= 5 && duty >= 1 && duty <= 100) ? duty : 100;
-      g_stop = true;   // a new start ends any running session; main() clears the flag when it begins the new one
+      g_superseded = true; g_stop = true;   // a new start ends any running session; main() clears the flags when it begins the new one
     } else if (c.kind == "stop") { g_stop = true; }
     else if (c.kind == "throttle") { int d = atoi(a); if (d >= 1 && d <= 100) g_duty = d; continue; }
     else if (c.kind == "quit") { g_quit = true; g_stop = true; }
@@ -379,7 +498,7 @@ static void reader_thread() {
 static bool run_session(Engine& en, const Cmd& cmd) {
   const u128 range = cmd.re - cmd.rs + 1;
   const u128 chunk_keys = (u128)en.threads * en.S;
-  if (cmd.rs < ((u128)1 << 50)) { emit("{\"ev\":\"error\",\"msg\":\"range start must be >= 2^50 for the native engine\"}"); return true; }
+  if (cmd.rs < MIN_KEY) { emit("{\"ev\":\"error\",\"msg\":\"range start must be >= 2^16 for the native engine\"}"); return true; }
   if (cmd.re < cmd.rs || range < chunk_keys) { emit("{\"ev\":\"error\",\"msg\":\"range smaller than one chunk (%s keys)\"}", dec128(chunk_keys).c_str()); return true; }
   if (!en.upload_target(cmd.pkh)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
   g_duty = cmd.duty;
@@ -423,7 +542,7 @@ static bool run_session(Engine& en, const Cmd& cmd) {
       }
     }
   }
-  emit("{\"ev\":\"stopped\",\"reason\":\"stop\",\"total\":\"%s\",\"seconds\":%.1f}", dec128(total).c_str(), now_s() - t_begin);
+  emit("{\"ev\":\"stopped\",\"reason\":\"%s\",\"total\":\"%s\",\"seconds\":%.1f}", end_reason(), dec128(total).c_str(), now_s() - t_begin);
   return true;
 }
 
@@ -449,6 +568,24 @@ static std::string p2pkh_address(const u32 h[5]) {
   u32 ck = payload_checksum(h);
   for (int j = 0; j < 4; j++) p[21 + j] = (unsigned char)(ck >> (24 - 8 * j));
   return base58_encode(p, 25);
+}
+// BIP173 bech32 for witness v0 with a 20-byte program (hash160 words are little-endian, as hash160_pub writes them).
+static std::string p2wpkh_address(const u32 h[5]) {
+  static const char* CS = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+  static const u32 GEN[5] = {0x3b6a57b2u, 0x26508e6du, 0x1ea119fau, 0x3d4233ddu, 0x2a1462b3u};
+  unsigned char p[20]; for (int i = 0; i < 5; i++) for (int j = 0; j < 4; j++) p[4 * i + j] = (unsigned char)(h[i] >> (8 * j));
+  std::vector<int> d; d.push_back(0);
+  u32 acc = 0; int bits = 0;
+  for (int i = 0; i < 20; i++) { acc = (acc << 8) | p[i]; bits += 8; while (bits >= 5) { bits -= 5; d.push_back((acc >> bits) & 31); } }
+  std::vector<int> v = {3, 3, 0, 2, 3};                 // hrp_expand("bc")
+  v.insert(v.end(), d.begin(), d.end()); for (int i = 0; i < 6; i++) v.push_back(0);
+  u32 chk = 1;
+  for (int x : v) { u32 b = chk >> 25; chk = ((chk & 0x1ffffffu) << 5) ^ (u32)x; for (int i = 0; i < 5; i++) if ((b >> i) & 1u) chk ^= GEN[i]; }
+  chk ^= 1u;
+  std::string out = "bc1";
+  for (int x : d) out += CS[x];
+  for (int i = 0; i < 6; i++) out += CS[(chk >> (5 * (5 - i))) & 31];
+  return out;
 }
 static std::string key256_hex(const u64 k[4]) {
   char b[80]; snprintf(b, sizeof b, "%016llx%016llx%016llx%016llx", (unsigned long long)k[3], (unsigned long long)k[2], (unsigned long long)k[1], (unsigned long long)k[0]);
@@ -488,7 +625,7 @@ static bool run_vanity(Engine& en, const Cmd& cmd) {
         if (pt) hash160_pub(2u + (u32)(a.y.v[0] & 1), a.x, hh);
         if (pt && vanity_match(en.consts, mode, hh)) {
           found++;
-          emit("{\"ev\":\"vhit\",\"priv\":\"%s\",\"addr\":\"%s\",\"n\":%d}", key256_hex(k).c_str(), p2pkh_address(hh).c_str(), found);
+          emit("{\"ev\":\"vhit\",\"priv\":\"%s\",\"addr\":\"%s\",\"n\":%d}", key256_hex(k).c_str(), (cmd.atype == 1 ? p2wpkh_address(hh) : p2pkh_address(hh)).c_str(), found);
         } else {
           emit("{\"ev\":\"reject\",\"msg\":\"GPU reported a vanity candidate that failed CPU verification\"}");
         }
@@ -509,7 +646,7 @@ static bool run_vanity(Engine& en, const Cmd& cmd) {
     }
   }
   en.B[0] = en.B[1] = en.B[2] = en.B[3] = 0;
-  emit("{\"ev\":\"stopped\",\"kind\":\"vanity\",\"reason\":\"stop\",\"found\":%d,\"total\":\"%s\",\"seconds\":%.1f}", found, dec128(total).c_str(), now_s() - t_begin);
+  emit("{\"ev\":\"stopped\",\"kind\":\"vanity\",\"reason\":\"%s\",\"found\":%d,\"total\":\"%s\",\"seconds\":%.1f}", end_reason(), found, dec128(total).c_str(), now_s() - t_begin);
   return true;
 }
 
@@ -558,9 +695,9 @@ int main(int argc, char** argv) {
       if (g_quit) break; c = g_cmds.front(); g_cmds.pop_front();
       superseded = !g_cmds.empty(); }       // any later queued start/stop/quit overrides this start
     if ((c.kind == "start" || c.kind == "vanity") && superseded) continue;
-    if (c.kind == "start") { g_stop = false; if (!run_session(en, c)) return 4; }
-    else if (c.kind == "vanity") { g_stop = false; if (!run_vanity(en, c)) return 4; }
-    else if (c.kind == "stop") { emit("{\"ev\":\"stopped\",\"reason\":\"idle\"}"); }
+    if (c.kind == "start") { g_stop = false; g_superseded = false; g_stop_acked = false; if (!run_session(en, c)) return 4; }
+    else if (c.kind == "vanity") { g_stop = false; g_superseded = false; g_stop_acked = false; if (!run_vanity(en, c)) return 4; }
+    else if (c.kind == "stop") { if (g_stop_acked) g_stop_acked = false; else emit("{\"ev\":\"stopped\",\"reason\":\"idle\"}"); }
   }
   return 0;
 }

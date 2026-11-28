@@ -27,7 +27,11 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const state = { phase: "idle", plan: null, startedAt: 0, total: 0, rate: 0, found: 0, timer: null, puzzleBusy: false, ready: false };
 
 // ---------------------------------------------------------------- the wish and its estimate
-const readWish = () => ({ prefix: $("prefix").value.trim(), suffix: $("suffix").value.trim(), want: Number($("want").value) });
+const readType = () => ($("type-p2wpkh").checked ? "p2wpkh" : "p2pkh");
+const readWish = () => {
+  const type = readType();
+  return { type, prefix: $("prefix").value.trim(), suffix: $("suffix").value.trim(), want: Number($("want").value), ignoreCase: type === "p2pkh" && $("ignore-case").checked };
+};
 
 function renderWish() {
   const w = readWish();
@@ -36,7 +40,11 @@ function renderWish() {
   const err = plan && plan.error ? plan.error : "";
   $("pattern-error").hidden = !err; $("pattern-error").textContent = err;
   for (const id of ["prefix", "suffix"]) $(id).setAttribute("aria-invalid", err ? "true" : "false");
-  $("preview").textContent = `1${w.prefix.replace(/^1/, "")}…${w.suffix}`;
+  const b32 = w.type === "p2wpkh";
+  $("fixed").textContent = b32 ? "bc1q" : "1";
+  $("chars-help").hidden = b32; $("chars-help-b32").hidden = !b32;
+  $("ignore-case").closest("label").classList.toggle("is-off", b32);
+  $("preview").textContent = b32 ? `bc1q${w.prefix.toLowerCase().replace(/^bc1q/, "")}…${w.suffix.toLowerCase()}` : `1${w.prefix.replace(/^1/, "")}…${w.suffix}`;
   const good = plan && !plan.error ? plan : null;
   $("est-empty").hidden = !!good || !!err; $("est").hidden = !good;
   if (good) {
@@ -45,7 +53,7 @@ function renderWish() {
     $("est-median").textContent = fmtDuration(e.median);
     $("est-p90").textContent = fmtDuration(e.p90);
     $("est-note").textContent = `For one address, at ${fmtRate(rate)} (${measuredRate ? "measured on this computer" : "a typical laptop GPU: your real speed appears after the first run"}). ` +
-      `A longer pattern is 58 times harder per extra character. The time is a chance, not a promise: it can come sooner or later.` +
+      `A longer pattern is ${b32 ? 32 : 58} times harder per extra character${w.ignoreCase ? " (about half as hard per letter when case is ignored)" : ""}. The time is a chance, not a promise: it can come sooner or later.` +
       (good.mode === 2 ? " Suffix-only searches are a little slower per key." : "");
     const hours = e.median / 3600;
     $("est-warn").hidden = hours < 24;
@@ -60,7 +68,8 @@ function syncButtons() {
   const running = state.phase === "running" || state.phase === "stopping";
   $("start").disabled = !(state.ready && state.phase === "idle" && state.plan && !state.puzzleBusy);
   $("stop").disabled = !(state.phase === "running");
-  for (const id of ["prefix", "suffix", "want"]) $(id).disabled = running;
+  for (const id of ["prefix", "suffix", "want", "type-p2pkh", "type-p2wpkh"]) $(id).disabled = running;
+  $("ignore-case").disabled = running || readType() === "p2wpkh";   // bech32 has one case
   $("busy-puzzle").hidden = !state.puzzleBusy;
 }
 const say = (t, bad = false) => { const m = $("message"); m.textContent = t; m.style.color = bad ? "var(--fail)" : ""; };
@@ -94,7 +103,8 @@ function renderEntry(e, isNew) {
   a.textContent = e.addr;   // plain text; the highlighted pattern is added below as text nodes
   if (pre || suf) {
     a.textContent = "";
-    const p = pre && e.addr.startsWith(pre) ? pre.length : 0, s = suf && e.addr.endsWith(suf) ? suf.length : 0;
+    const same = (a, b) => (e.ignoreCase ? a.toLowerCase() === b.toLowerCase() : a === b);
+    const p = pre && same(e.addr.slice(0, pre.length), pre) ? pre.length : 0, s = suf && same(e.addr.slice(e.addr.length - suf.length), suf) ? suf.length : 0;
     if (p) a.append(el("mark", "", e.addr.slice(0, p)));
     a.append(document.createTextNode(e.addr.slice(p, e.addr.length - s)));
     if (s) a.append(el("mark", "", e.addr.slice(e.addr.length - s)));
@@ -127,8 +137,8 @@ async function loadSaved() {
     const items = await api.list();
     listEl.textContent = "";
     for (const it of [...items].reverse()) {
-      const m = /prefix=(\S*) suffix=(\S*)/.exec(it.pattern || "");
-      addEntry({ addr: it.addr, wif: it.wif, file: it.file, prefix: m && m[1] !== "-" ? m[1] : "", suffix: m && m[2] !== "-" ? m[2] : "" }, false);
+      const m = /prefix=(\S*) suffix=(\S*)( ignore-case=yes)?/.exec(it.pattern || "");   // a " type=p2wpkh" may follow
+      addEntry({ addr: it.addr, wif: it.wif, file: it.file, prefix: m && m[1] !== "-" ? m[1] : "", suffix: m && m[2] !== "-" ? m[2] : "", ignoreCase: !!(m && m[3]) }, false);
     }
     $("found-empty").hidden = items.length > 0;
   } catch { /* no saved list available */ }
@@ -145,7 +155,7 @@ function onEvent(m) {
       break;
     case "vfound":
       state.found = m.n;
-      addEntry({ addr: m.addr, wif: m.wif, file: m.file, fileError: m.fileError, prefix: state.runPlan && state.runPlan.prefix, suffix: state.runPlan && state.runPlan.suffix }, true);
+      addEntry({ addr: m.addr, wif: m.wif, file: m.file, fileError: m.fileError, prefix: state.runPlan && state.runPlan.prefix, suffix: state.runPlan && state.runPlan.suffix, ignoreCase: state.runPlan && state.runPlan.ignoreCase }, true);
       say(`Found ${m.addr}${m.file ? " (key saved to a file)" : ""}.`);
       tick();
       break;
@@ -192,7 +202,7 @@ async function stop() {
 
 // ---------------------------------------------------------------- boot
 async function boot() {
-  for (const id of ["prefix", "suffix", "want"]) $(id).addEventListener("input", renderWish);
+  for (const id of ["prefix", "suffix", "want", "ignore-case", "type-p2pkh", "type-p2wpkh"]) $(id).addEventListener("input", renderWish);
   $("start").addEventListener("click", start);
   $("stop").addEventListener("click", stop);
   $("open-folder").addEventListener("click", () => { api.openFolder().catch(() => {}); });

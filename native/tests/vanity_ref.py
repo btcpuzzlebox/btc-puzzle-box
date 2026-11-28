@@ -46,3 +46,30 @@ def prefix_range(prefix):
 def suffix_params(suffix):
     k = len(suffix)
     return 58 ** k, b58num(suffix)
+
+
+import itertools
+
+def case_variants(text):
+    """Every spelling of `text` whose letters are valid base58 in either case (the first character '1' is a digit)."""
+    opts = []
+    for ch in text:
+        v = {c for c in {ch.lower(), ch.upper()} if c in ALPHA}
+        if not v: return []
+        opts.append(sorted(v))
+    return [''.join(t) for t in itertools.product(*opts)]
+
+def prefix_windows_ci(prefix):
+    """Merged hash160 windows covering every case spelling of the prefix (prefix[0] must be '1')."""
+    ws = []
+    for v in case_variants(prefix[1:]):
+        r = prefix_range('1' + v)
+        if r: ws.append(r)
+    ws.sort(); out = []
+    for lo, hi in ws:
+        if out and lo <= out[-1][1] + 1: out[-1] = (out[-1][0], max(out[-1][1], hi))
+        else: out.append((lo, hi))
+    return out
+
+def suffix_residues_ci(suffix):
+    return sorted({b58num(v) for v in case_variants(suffix)}), 58 ** len(suffix)

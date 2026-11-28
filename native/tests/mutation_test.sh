@@ -56,6 +56,16 @@ run_unit "reduction skips final p-subtract" fe.h "  if (fe_ge_p(res)) fe_add_c(r
 // 256x256"
 run_unit "fe_add skips final p-subtract"    fe.h "  if (c || fe_ge_p(r)) fe_add_c(r);" "  if (c) fe_add_c(r);"
 run "hash ignores last word (BENIGN)" kernels.h "h[4] == c_consts.target[4]" "true"
+# bech32 (bc1q) vanity: the self-test's planted keys and negative controls must catch each of these
+run "bech32 parity rows never fail"     kernels.h "if (kp_parity(x) != (u32)((c.lwant >> i) & 1u)) return false;" ""
+run "bech32 parity always even"         kernels.h "return (u32)__builtin_popcount(v) & 1u;" "return 0u;"
+run "bech32 row ignores last word"      kernels.h " ^ (b[4] & c.lrow[i][4]);" ";"
+run "bech32 suffix skipped after prefix" kernels.h "    if (c.nlin) return lin_match(c, b);" ""
+run "bech32 suffix-only matches all"    kernels.h "if (mode == 3) return c.nlin > 0 && lin_match(c, b);" "if (mode == 3) return true;"
+run "bech32 rows not uploaded"          worker.cu "en.consts.nlin = cmd.nlin;" "en.consts.nlin = 0;"
+run "bech32 address checksum constant"  worker.cu "  chk ^= 1u;
+  std::string out = \"bc1\";" "  std::string out = \"bc1\";"
+run "bech32 hrp expansion wrong"        worker.cu "std::vector<int> v = {3, 3, 0, 2, 3};" "std::vector<int> v = {3, 3, 0, 2, 2};"
 echo "---"
 echo "caught=$caught missed=$missed. The only expected survivor is 'hash ignores last word': it can only add false hits, which CPU verification rejects; it can never miss a key."
 rm -rf "$MUT"

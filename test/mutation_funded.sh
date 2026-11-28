@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Mutation test of the funded rehearsal's safety rules: break one rule at a time, require a test to fail. Original restored on exit.
+cd "$(dirname "$0")/.." || exit 1
+F=scripts/funded-rehearsal.mjs; ORIG=$(mktemp); cp "$F" "$ORIG"; trap 'cp "$ORIG" "$F"; rm -f "$ORIG"' EXIT
+caught=0; missed=0
+mut() { name="$1"; old="$2"; new="$3"; cp "$ORIG" "$F"
+  python3 - "$F" "$old" "$new" <<'PYEOF' || { echo "PATTERN MISSING  $name"; missed=$((missed+1)); return; }
+import sys
+p, old, new = sys.argv[1:4]; s = open(p).read()
+assert s.count(old) == 1, (s.count(old), old[:70]); open(p, 'w').write(s.replace(old, new))
+PYEOF
+  if timeout 60 node --test test/funded-rehearsal.test.mjs > /dev/null 2>&1; then echo "NOT CAUGHT  $name"; missed=$((missed+1)); else echo "CAUGHT      $name"; caught=$((caught+1)); fi; }
+mut "submit without the explicit flag"          'if (!args.yes) throw' 'if (false) throw'
+mut "plan consistency not checked"              'BigInt(st.userAmount) + BigInt(st.fee) + BigInt(st.devAmount) !== sum)' 'false)'
+mut "plan payout not checked against standard"  'BigInt(st.userAmount) !== BigInt(plan.payout) ||' ''
+mut "spent funding output not noticed"          '/outspend/${u.vout}`, "json")).spent) throw' '/outspend/${u.vout}`, "json")).spent && false) throw'
+mut "standard variant sent unchecked"           '        checkSpend("standard variant", { hex, txid: t.txid }, utxos, ex.standard,' '        void ("standard variant", { hex, txid: t.txid }, utxos, ex.standard,'
+mut "Shield fee cap dropped"                    'if (others[0].value > cap) throw' 'if (false) throw'
+mut "Shield payout not verified"                '[{ script: Buffer.from(destS, "hex"), value: payout },' '[{ script: Buffer.from(destS, "hex") },'
+mut "relay copy published after failed checks"  'if (!sent.slipstream && !sent.shield) throw' 'if (false) throw'
+mut "relay copy not marked as rehearsal"        'rehearsal: true,' 'rehearsal: false,'
+mut "build skips spent check"                   'if (sp.spent) { out(' 'if (false) { out('
+mut "key file world-readable"                   '{ mode: 0o600, flag: "wx" }' '{ mode: 0o644, flag: "wx" }'
+mut "key overwritten on every run"              'if (!fs.existsSync(keyFile(dir))) {' 'if (true) {'
+mut "key leaks into the plan check"             'if (containsKey(JSON.stringify(plan), k.priv)) throw' 'plan.wif = k.wif; if (false) throw'
+echo "---"; echo "caught=$caught missed=$missed"

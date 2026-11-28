@@ -30,6 +30,15 @@ const estimateVbytes = (numInputs, numOutputs) =>
 
 export const estimateClaimVbytes = (numInputs, numOutputs) => estimateVbytes(numInputs, numOutputs);
 
+// The payout to the finder. Always 6 BTC in the app; only the funded rehearsal (scripts/funded-rehearsal.mjs) passes a
+// smaller one, so that the same code can be tried with a small real UTXO.
+const payoutOf = (v) => {
+  if (v === undefined) return USER_PAYOUT_SATS;
+  const n = BigInt(v);
+  if (n <= DEV_DUST_LIMIT_SATS) throw new Error(`payout ${n} sats is at or below the ${DEV_DUST_LIMIT_SATS} sat dust limit`);
+  return n;
+};
+
 const bigIntToBytes32 = (n) => {
   const out = new Uint8Array(32);
   let x = n;
@@ -40,7 +49,8 @@ const bigIntToBytes32 = (n) => {
   return out;
 };
 
-export const buildSignedTx = ({ privBigInt, userAddress, utxos, feeRateSatPerVb }) => {
+export const buildSignedTx = ({ privBigInt, userAddress, utxos, feeRateSatPerVb, userPayoutSats }) => {
+  const userPayout = payoutOf(userPayoutSats);
   const rate = feeRateSatPerVb === undefined ? FEE_RATE_SAT_PER_VB : normalizeFeeRate(feeRateSatPerVb);
   if (!Array.isArray(utxos) || utxos.length === 0) {
     throw new Error("no UTXOs supplied to spend");
@@ -57,13 +67,13 @@ export const buildSignedTx = ({ privBigInt, userAddress, utxos, feeRateSatPerVb 
   const feeTwoOut  = estimateVbytes(utxos.length, 2) * rate;
   const feeOneOut  = estimateVbytes(utxos.length, 1) * rate;
 
-  if (totalInput < USER_PAYOUT_SATS + feeOneOut) {
+  if (totalInput < userPayout + feeOneOut) {
     throw new Error(
-      `puzzle prize (${totalInput} sats) cannot cover the fixed ${USER_PAYOUT_SATS} sat user payout plus fee`
+      `puzzle prize (${totalInput} sats) cannot cover the fixed ${userPayout} sat user payout plus fee`
     );
   }
 
-  const userAmount = USER_PAYOUT_SATS;
+  const userAmount = userPayout;
   let devAmount = totalInput - feeTwoOut - userAmount;
   let fee = feeTwoOut;
   let includeDev = true;
@@ -102,7 +112,8 @@ export const buildSignedTx = ({ privBigInt, userAddress, utxos, feeRateSatPerVb 
   };
 };
 
-export const buildShieldTx = ({ privBigInt, userAddress, utxos, shieldAddress, shieldFeerateSatPerVb }) => {
+export const buildShieldTx = ({ privBigInt, userAddress, utxos, shieldAddress, shieldFeerateSatPerVb, userPayoutSats }) => {
+  const userPayout = payoutOf(userPayoutSats);
   if (!Array.isArray(utxos) || utxos.length === 0) {
     throw new Error("no UTXOs supplied to spend");
   }
@@ -118,7 +129,7 @@ export const buildShieldTx = ({ privBigInt, userAddress, utxos, shieldAddress, s
   }
 
   const totalInput = utxos.reduce((acc, u) => acc + BigInt(u.value), 0n);
-  const userAmount = USER_PAYOUT_SATS;
+  const userAmount = userPayout;
 
   let shieldFee   = feerate * estimateVbytes(utxos.length, 3);
   let devAmount   = totalInput - userAmount - shieldFee;

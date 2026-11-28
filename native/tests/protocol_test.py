@@ -2,7 +2,8 @@
 """Drives the worker (CPU build by default) over its stdin/stdout protocol."""
 import json, subprocess, sys, time, threading, queue
 from ref import hash160, mul
-from vanity_ref import address_of_key, prefix_range, suffix_params
+import bech32_ref as B
+from vanity_ref import address_of_key, prefix_range, suffix_params, prefix_windows_ci, suffix_residues_ci
 BIN = sys.argv[1] if len(sys.argv) > 1 else './worker_cpu'
 ARGS = ['--threads', '8', '--chunk-batches', '2']
 
@@ -46,8 +47,35 @@ h = w.wait('hit', 60); ok(int(h['priv'], 16) == key, 'rapid stop+start runs the 
 
 # validation
 w.send('start zz 10 abc 100'); e = w.wait('error', 5); ok('bad start' in e['msg'], 'malformed start rejected')
-w.send(f"start 1000 2000 {pkh} 100"); e = w.wait('error', 5); ok('2^50' in e['msg'], 'range below 2^50 refused')
+w.send(f"start 1000 2000 {pkh} 100"); e = w.wait('error', 5); ok('2^16' in e['msg'], 'range below 2^16 refused')
+low = 0x10100; lpkh = hash160(low).hex()
+w.send(f"start 10000 {0x10000+5000:x} {lpkh} 100"); h = w.wait('hit', 60); ok(int(h['priv'], 16) == low, 'a low key (just above 2^16) is found'); w.wait('stopped', 10)
 w.send(f"start {key-5000:x} {key-4900:x} {pkh} 100"); e = w.wait('error', 5); ok('smaller than one chunk' in e['msg'], 'range smaller than a chunk refused')
+
+# ---- stop/start event hygiene (no stale or duplicate 'stopped' events)
+def drain(t=1.0):
+    out = []; end = time.time() + t
+    while time.time() < end:
+        try: m = w.q.get(timeout=0.2)
+        except queue.Empty: continue
+        if m is None: break
+        out.append(m)
+    return out
+drain(0.5)
+w.send(f"start {key-5000:x} {key+5000:x} {other} 100"); w.wait('progress', 30)
+w.send('stop'); ev = [m for m in drain(1.5) if m['ev'] == 'stopped']
+ok(len(ev) == 1 and ev[0]['reason'] == 'stop', f"one stop produces exactly ONE stopped event ({[e['reason'] for e in ev]})")
+w.send('stop'); ev = [m for m in drain(1.0) if m['ev'] == 'stopped']
+ok(len(ev) == 1 and ev[0]['reason'] == 'idle', 'a stop while idle answers once with idle')
+w.send(f"start {key-5000:x} {key+5000:x} {other} 100"); w.wait('progress', 30)
+w.send(f"start {key-5000:x} {key+5000:x} {pkh} 100")
+evs = []; h = None; end = time.time() + 60
+while time.time() < end and h is None:
+    m = w.q.get(timeout=30)
+    if m['ev'] == 'stopped': evs.append(m['reason'])
+    if m['ev'] == 'hit': h = m
+ok(h is not None and evs[:1] == ['superseded'], f"replacing a running search reports it as superseded, then the new one runs ({evs})")
+w.wait('stopped', 10); drain(0.5)
 
 # ---- vanity sessions
 def vanity(mode, lo, hi, sm, sr, want): w.send(f"vanity {mode} {lo} {hi} {sm} {sr} {want} 100")
@@ -70,6 +98,18 @@ lo, hi = prefix_range('1Ma')
 vanity(1, f'{lo:040x}', f'{hi:040x}', 0, 0, 1)
 h = collect(1)[0]; w.wait('stopped', 20)
 ok(h['addr'].startswith('1Ma') and address_of_key(int(h['priv'], 16)) == h['addr'], 'prefix-only search works')
+# case-insensitive sets through `vanityset`: prefix "1ma" (any case) + suffix "z" (any case)
+ws = prefix_windows_ci('1ma'); res, mod = suffix_residues_ci('z')
+wl = ' '.join(f'{l:040x} {u:040x}' for l, u in ws); rl = ' '.join(str(r) for r in res)
+w.send(f"vanityset 1 3 100 {mod} {len(ws)} {len(res)} {wl} {rl}")
+hits = collect(3); st = w.wait('stopped', 20)
+ok(all(address_of_key(int(h['priv'], 16)) == h['addr'] and h['addr'].lower().startswith('1ma') and h['addr'].lower().endswith('z') for h in hits), f"vanityset: prefix+suffix ignoring case ({[h['addr'] for h in hits]})")
+ok(st['reason'] == 'done' and st['found'] == 3, 'vanityset session ends after the requested number')
+for bad, why in [("vanityset 1 1 100 0 0 0", 'prefix mode without a window'), ("vanityset 2 1 100 58 1 1 " + '0'*40 + ' ' + '1'*40 + ' 3', 'suffix mode with a window'),
+                 ("vanityset 2 1 100 58 0 1 99", 'remainder >= modulus'), ("vanityset 1 1 100 0 1 0 " + 'f'*40 + ' ' + '0'*40, 'inverted window'),
+                 ("vanityset 1 1 100 0 33 0", 'too many windows'), ("vanityset 2 1 100 58 0 65 " + ' '.join(['1']*65), 'too many remainders'),
+                 ("vanityset 1 1 100 0 1 0 " + '0'*40 + ' ' + '1'*40 + ' 7', 'trailing junk'), ("vanityset 2 1 100 0 0 0", 'suffix mode without a suffix')]:
+    w.send(bad); e = w.wait('error', 5); ok('bad vanity' in e['msg'], f'vanityset rejected: {why}')
 # long search reports progress and stops on request
 m, r = suffix_params('abcdef'); vanity(2, '-', '-', m, r, 1)
 p = w.wait('progress', 30); ok(p.get('kind') == 'vanity' and int(p['total']) > 0, f"vanity progress events: total={p['total']}")
@@ -79,6 +119,25 @@ for bad, why in [("vanity 3 - - 10 1 1 100", 'unknown mode'), ("vanity 2 - - 0 0
                  (f"vanity 1 {'f'*40} {'0'*40} 0 0 1 100", 'inverted window'), ("vanity 2 - - 58 99 1 100", 'residue >= modulus'), ("vanity 2 - - 58 1 0 100", 'want 0'),
                  ("vanity 2 - - 58 1 5000 100", 'want too big'), ("vanity 2 - - 99999999999999999 1 1 100", 'modulus too big')]:
     w.send(bad); e = w.wait('error', 5); ok('bad vanity' in e['msg'], f'rejected: {why}')
+# ---- bech32 (bc1q) sessions through `vanitybech`, checked by the independent Python bech32 reference
+def bech(mode, wins, rows, want):
+    wl = ' '.join(f'{l:040x} {u:040x}' for l, u in wins); rl = ' '.join(f'{r:040x} {b}' for r, b in rows)
+    w.send(' '.join(x for x in [f"vanitybech {mode} {want} 100 {len(wins)} {len(rows)}", wl, rl] if x))
+hits = (bech(3, [], B.suffix_rows('k2'), 2), collect(2))[1]; st = w.wait('stopped', 20)
+ok(all(B.address_of_key(int(h['priv'], 16)) == h['addr'] and h['addr'].startswith('bc1q') and h['addr'].endswith('k2') for h in hits), f"bech32 suffix search: bc1q...k2 ({[h['addr'] for h in hits]})")
+ok(st['reason'] == 'done' and st['found'] == 2 and all(int(h['priv'], 16) > 2**128 for h in hits), 'bech32 suffix session: full-size keys, ends after the requested number')
+hits = (bech(1, [B.prefix_window('xy')], [], 2), collect(2))[1]; w.wait('stopped', 20)
+ok(all(B.address_of_key(int(h['priv'], 16)) == h['addr'] and h['addr'].startswith('bc1qxy') for h in hits), f"bech32 prefix search: bc1qxy... ({[h['addr'] for h in hits]})")
+hits = (bech(1, [B.prefix_window('m')], B.suffix_rows('a9'), 1), collect(1))[1]; w.wait('stopped', 20)
+ok(all(B.address_of_key(int(h['priv'], 16)) == h['addr'] and h['addr'].startswith('bc1qm') and h['addr'].endswith('a9') for h in hits), f"bech32 prefix + suffix: bc1qm...a9 ({[h['addr'] for h in hits]})")
+W0, R0 = f"{0:040x} {2**150:040x}", f"{1:040x} 1"
+for bad, why in [(f"vanitybech 2 1 100 0 1 {R0}", 'mode 2 is not bech32'), (f"vanitybech 3 1 100 0 0", 'suffix mode without rows'),
+                 (f"vanitybech 3 1 100 1 1 {W0} {R0}", 'suffix mode with a window'), (f"vanitybech 1 1 100 0 0", 'prefix mode without a window'),
+                 (f"vanitybech 3 1 100 0 1 {0:040x} 1", 'empty row'), (f"vanitybech 3 1 100 0 1 {1:040x} 2", 'bit not 0/1'),
+                 (f"vanitybech 3 1 100 0 61 " + ' '.join([f"{1:040x} 0"] * 61), 'too many rows'), (f"vanitybech 3 1 100 0 1 {R0} 7", 'trailing junk'),
+                 (f"vanitybech 3 1 100 0 2 {R0}", 'missing row'), (f"vanitybech 1 1 100 1 0 {2**150:040x} {0:040x}", 'inverted window'),
+                 (f"vanitybech 3 0 100 0 1 {R0}", 'want 0')]:
+    w.send(bad); e = w.wait('error', 5); ok('bad vanity' in e['msg'], f'vanitybech rejected: {why}')
 # the puzzle search still finds its key after vanity sessions (the base offset is reset to zero)
 w.send(f"start {key-5000:x} {key+5000:x} {pkh} 100"); h = w.wait('hit', 60); ok(int(h['priv'], 16) == key, 'puzzle search unaffected after vanity sessions')
 w.wait('stopped', 10)

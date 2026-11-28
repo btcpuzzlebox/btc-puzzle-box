@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { prefixRange, suffixParams, buildPlan, estimate, fmtDuration, addressMatches, hex40, MAX_SUFFIX_CHARS } from "../app/src/vanity-pattern.js";
+import { prefixRange, prefixWindows, caseVariants, suffixParams, buildPlan, estimate, fmtDuration, addressMatches, hex40, MAX_SUFFIX_CHARS } from "../app/src/vanity-pattern.js";
 
 const V = JSON.parse(fs.readFileSync(new URL("./fixtures/vanity-vectors.json", import.meta.url), "utf8"));
 const H = (h) => BigInt("0x" + h);
@@ -50,9 +50,10 @@ test("prefix is accepted with or without its leading 1", () => {
 });
 test("plan modes and parameters", () => {
   const p = buildPlan({ prefix: "1Bit", suffix: "xy", want: 3 });
-  assert.equal(p.mode, 1); assert.equal(p.plo.length, 40); assert.equal(p.sufMod, String(58 ** 2)); assert.equal(p.want, 3);
-  const s = buildPlan({ suffix: "Kr4ck" }); assert.equal(s.mode, 2); assert.equal(s.plo, "-");
-  const q = buildPlan({ prefix: "1Bit" }); assert.equal(q.sufMod, "0");
+  assert.equal(p.mode, 1); assert.equal(p.windows.length, 1); assert.equal(p.windows[0].lo.length, 40); assert.equal(p.sufMod, String(58 ** 2)); assert.equal(p.want, 3);
+  assert.deepEqual(p.residues.length, 1);
+  const s = buildPlan({ suffix: "Kr4ck" }); assert.equal(s.mode, 2); assert.equal(s.windows.length, 0);
+  const q = buildPlan({ prefix: "1Bit" }); assert.equal(q.sufMod, "0"); assert.equal(q.residues.length, 0);
 });
 test("probability: prefix x suffix", () => {
   const a = buildPlan({ prefix: "1Bit" }).expectedKeys, b = buildPlan({ prefix: "1Bit", suffix: "xy" }).expectedKeys;
@@ -72,4 +73,94 @@ test("duration text", () => {
 test("addressMatches is exact and case-sensitive", () => {
   assert.ok(addressMatches("1BitXYZxy", "1Bit", "xy")); assert.ok(addressMatches("1BitXYZxy", "Bit", ""));
   assert.ok(!addressMatches("1bitXYZxy", "1Bit", "")); assert.ok(!addressMatches("1BitXYZxY", "1Bit", "xy")); assert.ok(!addressMatches(null, "1", ""));
+});
+
+test("case-insensitive windows and remainders equal the Python reference", () => {
+  for (const { p, w } of V.ci_prefix) {
+    const got = (prefixWindows(p, true) || []).map((x) => [hex40(x.lo), hex40(x.hi)]);
+    assert.deepEqual(got, w, p);
+  }
+  for (const { s: x, mod, res } of V.ci_suffix) {
+    const plan = buildPlan({ suffix: x, ignoreCase: true });
+    if (plan.error) { assert.equal(res.length, 0, x); continue; }
+    assert.equal(plan.sufMod, mod); assert.deepEqual(plan.residues, res, x);
+  }
+});
+test("case variants: letters whose other case is not base58 have one spelling", () => {
+  assert.deepEqual(caseVariants("ab").sort(), ["AB", "Ab", "aB", "ab"]);
+  assert.deepEqual(caseVariants("i"), ["i"]);            // I is not base58
+  assert.deepEqual(caseVariants("o"), ["o"]);
+  assert.deepEqual(caseVariants("L"), ["L"]);            // l is not base58
+  assert.deepEqual(caseVariants("1"), ["1"]);
+  assert.equal(caseVariants("0"), null);
+  assert.equal(caseVariants("a".repeat(13)), undefined);  // more spellings than are enumerated
+});
+test("ignoring case makes a search easier by the number of spellings (not by more than that)", () => {
+  // 1st character after the 1 only runs 1..Q, so "a" cannot start an address but "A" can: only the 2nd letter doubles here.
+  const exact = buildPlan({ prefix: "1Ab" }), ci = buildPlan({ prefix: "1Ab", ignoreCase: true });
+  assert.ok(Math.abs(ci.probability / exact.probability - 2) < 0.02);
+  assert.match(buildPlan({ prefix: "1ab" }).error, /No Bitcoin address/); assert.equal(buildPlan({ prefix: "1ab", ignoreCase: true }).error, undefined);
+  const sx = buildPlan({ suffix: "abc" }), sc = buildPlan({ suffix: "abc", ignoreCase: true });
+  assert.ok(Math.abs(sc.probability / sx.probability - 8) < 1e-9);
+  assert.equal(buildPlan({ prefix: "1Cl", ignoreCase: true }).error, undefined);   // "l" is accepted as "L"; exact-case it is refused (next line)
+  assert.match(buildPlan({ prefix: "1Cl" }).error, /cannot appear/);
+});
+test("ignore case is refused when it would need more spellings than the worker takes", () => {
+  assert.match(buildPlan({ prefix: "1abcdefghijk", ignoreCase: true }).error, /Too many/);
+  assert.match(buildPlan({ suffix: "abcdefg", ignoreCase: true }).error, /Too many/);   // 128 remainders > 64
+  assert.equal(buildPlan({ suffix: "abcdef", ignoreCase: true }).error, undefined);     // 64
+});
+test("addressMatches ignoring case", () => {
+  assert.ok(addressMatches("1BitXYZxy", "1bit", "XY", true)); assert.ok(!addressMatches("1BitXYZxy", "1bit", "XY", false));
+  assert.ok(!addressMatches("1BitXYZxy", "1bot", "", true));
+});
+
+// ---------------------------------------------------------------- bech32 (bc1q)
+import { bechPrefixWindow, bechSuffixRows, bechAddressOfHash, BECH32, MAX_BECH_CHARS } from "../app/src/vanity-pattern.js";
+import { encodeP2WPKH } from "../app/src/reference/bech32.js";
+const parity = (x) => { let p = 0; while (x) { p ^= Number(x & 1n); x >>= 1n; } return p; };
+const rowsMatch = (h, rows) => rows.every((r) => parity(h & BigInt("0x" + r.row)) === r.bit);
+const hexBytes = (h) => Uint8Array.from(h.match(/../g), (b) => parseInt(b, 16));
+
+test("bech32: pattern module and reference encoder both reproduce the Python addresses (and BIP173's)", () => {
+  assert.equal(bechAddressOfHash(0x751e76e8199196d454941c45d1b3a323f1433bd6n), "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+  for (const { h, a } of V.bech32.addr) { assert.equal(bechAddressOfHash(H(h)), a); assert.equal(encodeP2WPKH(hexBytes(h)), a); }
+});
+test("bech32: prefix windows and suffix rows equal the Python reference", () => {
+  for (const { p, w } of V.bech32.prefix) { const g = bechPrefixWindow(p); assert.deepEqual([hex40(g.lo), hex40(g.hi)], w, p); }
+  for (const { s, rows } of V.bech32.suffix) assert.deepEqual(bechSuffixRows(s).map((r) => [hex40(r.row), r.bit]), rows, s);
+});
+test("bech32: rows of an address's own suffix accept it, other addresses mostly not; windows contain their own hash", () => {
+  for (const { h, a } of V.bech32.addr) {
+    const hv = H(h);
+    for (const k of [1, 3, 6, 7, 12]) {
+      const plan = buildPlan({ type: "p2wpkh", suffix: a.slice(-k) });
+      assert.ok(rowsMatch(hv, plan.rows), `${a} suffix ${k}`);
+    }
+    const p = buildPlan({ type: "p2wpkh", prefix: a.slice(4, 9) }), w = p.windows[0];
+    assert.ok(hv >= H(w.lo) && hv <= H(w.hi), a);
+  }
+  const plan = buildPlan({ type: "p2wpkh", suffix: "kr4ck" }); let hits = 0;
+  for (const { h, a } of V.bech32.addr) { const m = rowsMatch(H(h), plan.rows); assert.equal(m, a.endsWith("kr4ck")); hits += m; }
+  assert.equal(hits, 0);
+});
+test("bech32 plans: modes, normalisation, exact odds, limits and refusals", () => {
+  const a = buildPlan({ type: "p2wpkh", prefix: "BC1QXY", suffix: "K2", want: 3 });
+  assert.equal(a.mode, 1); assert.equal(a.prefix, "bc1qxy"); assert.equal(a.suffix, "k2"); assert.equal(a.ignoreCase, false);
+  assert.equal(a.rows.length, 10); assert.equal(a.windows.length, 1); assert.equal(a.probability, 32 ** -4); assert.equal(a.want, 3);
+  const b = buildPlan({ type: "p2wpkh", suffix: "q" }); assert.equal(b.mode, 3); assert.equal(b.windows.length, 0); assert.equal(b.rows.length, 5);
+  assert.equal(buildPlan({ type: "p2wpkh", prefix: "x", ignoreCase: true }).ignoreCase, false);
+  for (const bad of ["b", "1", "i", "o", "A_"]) assert.match(buildPlan({ type: "p2wpkh", prefix: "x" + bad }).error, /cannot appear in a bc1q address/, bad);
+  assert.ok(!buildPlan({ type: "p2wpkh", prefix: "q".repeat(6), suffix: "q".repeat(MAX_BECH_CHARS - 6) }).error);
+  assert.match(buildPlan({ type: "p2wpkh", prefix: "q".repeat(6), suffix: "q".repeat(MAX_BECH_CHARS - 5) }).error, /At most 12/);
+  assert.match(buildPlan({ type: "p2wpkh" }).error, /Enter a prefix/);
+  assert.match(buildPlan({ type: "p2wpkh", prefix: "x", want: 0 }).error, /1 to 1000/);
+  assert.match(buildPlan({ type: "segwit", prefix: "x" }).error, /Unknown address type/);
+  assert.equal(buildPlan({ prefix: "Bit" }).type, "p2pkh");
+  assert.equal(BECH32.length, 32);
+});
+test("bech32: addressMatches keeps a bc1q prefix as it is", () => {
+  assert.equal(addressMatches("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", "bc1qw50", "f3t4"), true);
+  assert.equal(addressMatches("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", "bc1qw51", ""), false);
+  assert.equal(addressMatches("1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH", "bc1q", ""), false);
 });

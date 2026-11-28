@@ -1,7 +1,7 @@
 {
   "name": "krackpot",
   "productName": "Krackpot",
-  "version": "4.5.0",
+  "version": "4.7.0",
   "description": "Krackpot puzzle search as a standalone Ubuntu tray app: native CUDA engine (or WebGPU), same claim pipeline",
   "author": "Krackpot <noreply@krackpot.invalid>",
   "homepage": "localhost",
@@ -14,7 +14,7 @@
     "build:native": "make -C native",
     "build:native:cpu": "make -C native cpu",
     "test": "npm run build:native:cpu && npm run test:js && npm run test:smoke && make -C native test",
-    "test:js": "node --test test/unit.test.js test/utxo-refresh.test.js test/native.test.js test/glue.test.js test/native-engine.test.mjs test/claim-libs.test.mjs test/vendor-lib.test.mjs test/claim-wiring.test.js test/tx-verify.test.mjs test/rehearsal.test.mjs test/claim-watch.test.mjs test/claim-wiring-watch.test.js test/claim-fee.test.mjs test/claim-fee-wiring.test.js test/vanity-pattern.test.mjs test/vanity-main.test.js test/vanity-wiring.test.js",
+    "test:js": "node --test test/unit.test.js test/utxo-refresh.test.js test/native.test.js test/glue.test.js test/native-engine.test.mjs test/claim-libs.test.mjs test/vendor-lib.test.mjs test/claim-wiring.test.js test/tx-verify.test.mjs test/rehearsal.test.mjs test/claim-watch.test.mjs test/claim-wiring-watch.test.js test/claim-fee.test.mjs test/claim-fee-wiring.test.js test/vanity-pattern.test.mjs test/vanity-main.test.js test/vanity-wiring.test.js test/funded-rehearsal.test.mjs",
     "test:smoke": "node test/main-smoke.js webgpu && node test/main-smoke.js native",
     "test:mutation": "bash native/tests/mutation_test.sh",
     "dist": "npm run build:native && electron-builder --linux deb AppImage",
@@ -22,9 +22,11 @@
     "vendor:claim": "node scripts/vendor-claim-libs.mjs",
     "vendor:check": "node scripts/vendor-claim-libs.mjs --check",
     "rehearse": "node scripts/claim-rehearsal.mjs",
+    "rehearse:funded": "node scripts/funded-rehearsal.mjs",
     "test:mutation-watch": "bash test/mutation_watch.sh",
     "test:mutation-fee": "bash test/mutation_fee.sh",
-    "test:mutation-vanity": "bash test/mutation_vanity.sh"
+    "test:mutation-vanity": "bash test/mutation_vanity.sh",
+    "test:mutation-funded": "bash test/mutation_funded.sh"
   },
   "devDependencies": {
     "electron": "^44.8.0",
@@ -46,6 +48,10 @@
       "package.json"
     ],
     "asar": true,
+    "asarUnpack": [
+      "app/src/vanity-pattern.js",
+      "app/src/reference/**/*"
+    ],
     "linux": {
       "target": [
         "deb",

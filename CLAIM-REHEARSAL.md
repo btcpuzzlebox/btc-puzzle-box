@@ -56,6 +56,38 @@ itself rather than in the claim, send me the output.
 ## What it cannot show
 
 What the real pools and relays will do: whether Shield or Slipstream accept and mine the transaction, how long it takes, and
-whether the relays store the event. That needs a **funded rehearsal**: a throwaway key with a small real UTXO, the same builders
-with a scaled payout, submitted for real. It is best done after the confirmation-watching work (so there is something to
-watch), and it is not part of this tool.
+whether the relays store the event. That needs the **funded rehearsal** below.
+
+## Funded rehearsal (real money, small amounts)
+
+`scripts/funded-rehearsal.mjs` runs the same claim path for real on a throwaway key holding a small UTXO **you** fund. The
+production builders take an optional `userPayoutSats` for this (the app never passes it, so the claim stays 6 BTC; the
+offline rehearsal checks that omitting it builds exactly the 6 BTC transaction). Everything else is the claim as it is:
+the remainder goes to the developer address, Shield is paid its fee in an output, the relay copy goes to `CLAIM_NPUB`.
+
+```bash
+npm run rehearse:funded -- key
+#   -> a throwaway key in ~/.config/krackpot/funded-rehearsal/key.json (0600) and the 1... address to fund.
+#      Send it e.g. 50000 sats from your wallet and wait for one confirmation.
+npm run rehearse:funded -- build --dest <your address> --payout 10000 --txid <funding txid>
+#   -> DRY RUN. Reads the funding tx, live fee quotes and Shield's /info (public GETs), builds both variants with the
+#      production code, verifies them with scripts/tx-verify.mjs, prints every output and fee, writes plan.json.
+npm run rehearse:funded -- submit --yes-spend-real-bitcoin
+#   -> THE ONLY STEP THAT SPENDS: orchestrateClaim with the real Shield, Slipstream and relays.
+npm run rehearse:funded -- status
+#   -> which variant was mined (public GETs).
+```
+
+What `submit` refuses, before anything leaves: a plan that does not add up (payout + fee + developer amount = funding); a
+funding output that is no longer unspent or not the planned one; a standard variant that does not pay exactly the planned
+outputs and amounts at the planned fee rate (re-verified independently: signatures, inputs, outputs, fee); a Shield
+variant that does not pay exactly the planned payout, or whose Shield fee is more than twice the one shown at build time
+(Shield's tier is live). The relay copy is published only if at least one variant passed, and it says
+`rehearsal: true`, "FUNDED REHEARSAL, NOT A PRIZE CLAIM". It never contains the key (checked in the test).
+
+Rough costs at 69 sat/vB with one input: the standard variant pays about 15600 sats in fee; the Shield variant pays
+Shield `feerate x 260` sats. Fund enough for the payout plus about 16000 sats, plus whatever the developer output should
+receive. If both pools refuse, the funds stay at the throwaway address and `key.json` (WIF) spends them from any wallet.
+
+Tests: `test/funded-rehearsal.test.mjs` (stand-in libraries, fake explorer/pools/relays, real network blocked) and
+`npm run test:mutation-funded`.

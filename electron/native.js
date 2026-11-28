@@ -124,24 +124,50 @@ class NativeEngine extends EventEmitter {
   startVanity(plan, throttle = 100) {
     if (this.kind === 'puzzle') throw new Error('The puzzle search is running. Stop it first: the GPU runs one search at a time.');
     if (this.kind === 'vanity') throw new Error('A vanity search is already running.');
-    const okMode = plan && (plan.mode === 1 || plan.mode === 2);
-    const okWin = plan && (plan.mode === 2 ? plan.plo === '-' && plan.phi === '-' : HEX40.test(plan.plo) && HEX40.test(plan.phi));
-    const dec = (v) => typeof v === 'string' && /^\d{1,15}$/.test(v);
-    if (!okMode || !okWin || !dec(plan.sufMod) || !dec(plan.sufRes) || !Number.isInteger(plan.want) || plan.want < 1 || plan.want > 1000) throw new Error('invalid vanity parameters');
     const duty = Number.isInteger(throttle) && throttle >= 1 && throttle <= 100 ? throttle : 100;
+    if (plan && plan.type === 'p2wpkh') {
+      // bc1q: mode 1 = one prefix window (+ optional parity rows), mode 3 = parity rows only
+      const wins = Array.isArray(plan.windows) ? plan.windows : null, rows = Array.isArray(plan.rows) ? plan.rows : null;
+      const okB = (plan.mode === 1 || plan.mode === 3) && wins && rows &&
+        (plan.mode === 1 ? wins.length === 1 : wins.length === 0 && rows.length >= 1) && rows.length <= 60 &&
+        wins.every((w) => w && HEX40.test(w.lo) && HEX40.test(w.hi) && w.lo.toLowerCase() <= w.hi.toLowerCase()) &&
+        rows.every((r) => r && HEX40.test(r.row) && /[1-9a-f]/i.test(r.row) && (r.bit === 0 || r.bit === 1)) &&
+        Number.isInteger(plan.want) && plan.want >= 1 && plan.want <= 1000;
+      if (!okB) throw new Error('invalid vanity parameters');
+      this.kind = 'vanity';
+      this.vanity = { type: 'p2wpkh', mode: plan.mode, windows: wins.map((w) => ({ lo: w.lo, hi: w.hi })), rows: rows.map((r) => ({ row: r.row, bit: r.bit })), want: plan.want, found: 0 };
+      this.desiredDuty = duty;
+      this.desired = this._vanityLine();
+      if (this.info) this._write(this.desired);
+      return;
+    }
+    const dec = (v) => typeof v === 'string' && /^\d{1,15}$/.test(v);
+    const okMode = plan && (plan.mode === 1 || plan.mode === 2);
+    const wins = okMode && Array.isArray(plan.windows) ? plan.windows : null, res = okMode && Array.isArray(plan.residues) ? plan.residues : null;
+    const okWin = wins && wins.length <= 32 && (plan.mode === 2 ? wins.length === 0 : wins.length >= 1) &&
+      wins.every((w) => w && HEX40.test(w.lo) && HEX40.test(w.hi) && w.lo.toLowerCase() <= w.hi.toLowerCase());
+    const okRes = res && res.length <= 64 && res.every(dec) && dec(plan.sufMod) && (res.length === 0 ? plan.sufMod === '0' && plan.mode === 1 : BigInt(plan.sufMod) >= 2n && res.every((r) => BigInt(r) < BigInt(plan.sufMod)));
+    if (!okMode || !okWin || !okRes || !Number.isInteger(plan.want) || plan.want < 1 || plan.want > 1000) throw new Error('invalid vanity parameters');
     this.kind = 'vanity';
-    this.vanity = { mode: plan.mode, plo: plan.plo, phi: plan.phi, sufMod: plan.sufMod, sufRes: plan.sufRes, want: plan.want, found: 0 };
+    this.vanity = { mode: plan.mode, windows: plan.windows.map((w) => ({ lo: w.lo, hi: w.hi })), residues: [...plan.residues], sufMod: plan.sufMod, want: plan.want, found: 0 };
     this.desiredDuty = duty;
     this.desired = this._vanityLine();
     if (this.info) this._write(this.desired);
   }
   _vanityLine() {
     const v = this.vanity, left = Math.max(1, v.want - v.found);
-    return `vanity ${v.mode} ${v.plo} ${v.phi} ${v.sufMod} ${v.sufRes} ${left} ${this.desiredDuty || 100}`;
+    const wins = v.windows.map((w) => `${w.lo} ${w.hi}`).join(' ');
+    if (v.type === 'p2wpkh') {
+      return ['vanitybech', v.mode, left, this.desiredDuty || 100, v.windows.length, v.rows.length, wins, v.rows.map((r) => `${r.row} ${r.bit}`).join(' ')].filter((x) => x !== '').join(' ');
+    }
+    return ['vanityset', v.mode, left, this.desiredDuty || 100, v.sufMod, v.windows.length, v.residues.length, wins, v.residues.join(' ')].filter((x) => x !== '').join(' ');
   }
   setThrottle(n) {
     if (!(Number.isInteger(n) && n >= 1 && n <= 100)) return;
-    if (this.desired) this.desired = this.desired.replace(/\d+$/, String(n));   // a resume after a restart keeps the new duty
+    // a resume after a restart keeps the new duty. Only the puzzle line ends with its duty; a vanity line is rebuilt
+    // (its last field is a remainder or a window, which must never be overwritten)
+    this.desiredDuty = n;
+    if (this.desired) this.desired = this.vanity && this.kind === 'vanity' ? this._vanityLine() : this.desired.replace(/\d+$/, String(n));
     this._write(`throttle ${n}`);
   }
 

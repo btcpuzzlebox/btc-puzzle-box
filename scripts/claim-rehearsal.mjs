@@ -124,6 +124,31 @@ for (const rate of [20, 150, 1000]) {
   check("dynamic fee: a rate above the 5000 sat/vB ceiling is refused by the builder", refused);
 }
 
+// Scaled payout (used only by the funded rehearsal): the default must be byte-for-byte the 6 BTC claim, and a small
+// payout from a small UTXO must still pass every independent check.
+{
+  const dest = DESTS[0][1];
+  const a = await attempt("standard variant with the default payout", () => claim.buildSignedTx({ privBigInt: priv, userAddress: dest, utxos }));
+  const b = await attempt("standard variant with an explicit 6 BTC payout", () => claim.buildSignedTx({ privBigInt: priv, userAddress: dest, utxos, userPayoutSats: USER }));
+  // compared on the parsed transaction (inputs, outputs, amounts, fee), so a non-deterministic signer cannot mask a difference or fake one
+  const shape = (t) => { const x = parseTx(t.hex); return JSON.stringify({ i: x.inputs.map((i) => `${i.txid}:${i.vout}`), o: x.outputs.map((o) => `${hexOf(o.script)}:${o.value}`), fee: t.fee, user: t.userAmount, dev: t.devAmount }); };
+  check("scaled payout: omitting it builds exactly the 6 BTC claim (same inputs, outputs, amounts and fee)", a && b && shape(a) === shape(b) && BigInt(a.userAmount) === USER);
+  const small = syntheticUtxos([60000], priv), P = 20000n;
+  const sStd = await attempt("standard variant, 20000 sat payout from a 60000 sat UTXO", () => claim.buildSignedTx({ privBigInt: priv, userAddress: dest, utxos: small, userPayoutSats: P }));
+  if (sStd) {
+    const v = verifySpend({ rawHex: sStd.hex, reportedTxid: sStd.txid, utxos: small, expectOutputs: [{ script: addressToScript(dest), value: P }, { script: devScript }], minFeeRate: RATE - 1, maxFeeRate: RATE + 3 });
+    check(`scaled payout, standard: all ${v.checks.length} independent checks pass`, v.ok, v.ok ? `fee ${v.fee} sats, dev ${sStd.devAmount}` : v.checks.filter((c) => !c.ok).map((c) => c.name).join(" | "));
+  }
+  const sSh = await attempt("Shield variant, 20000 sat payout", () => claim.buildShieldTx({ privBigInt: priv, userAddress: dest, utxos: small, userPayoutSats: P, shieldAddress: SHIELD_ADDR, shieldFeerateSatPerVb: 12 }));
+  if (sSh) {
+    const v = verifySpend({ rawHex: sSh.hex, reportedTxid: sSh.txid, utxos: small, expectOutputs: [{ script: addressToScript(dest), value: P }, { script: devScript }, { script: addressToScript(SHIELD_ADDR), value: BigInt(sSh.shieldFee) }], minFeeRate: 0, maxFeeRate: 2 });
+    check(`scaled payout, Shield: all ${v.checks.length} independent checks pass`, v.ok, v.ok ? `shield fee ${sSh.shieldFee}` : v.checks.filter((c) => !c.ok).map((c) => c.name).join(" | "));
+  }
+  let refused = false;
+  try { claim.buildSignedTx({ privBigInt: priv, userAddress: dest, utxos: small, userPayoutSats: 546n }); } catch { refused = true; }
+  check("scaled payout: a payout at the dust limit is refused", refused);
+}
+
 // ---------------------------------------------------------------- 4. orchestrator, pools replaced by recorders
 head("4. orchestrator end to end (pools and relays replaced by recorders)");
 const recipientSK = nostr.generateSecretKey();

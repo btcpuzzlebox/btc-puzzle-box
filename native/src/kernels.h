@@ -5,8 +5,9 @@
 //   * the H+1 divisors (kG.x - P_c.x) are inverted together (Montgomery's trick: ONE field inversion
 //     per batch), giving every affine sum with 1 mul + 1 sqr (+1 mul for y, which only the parity needs);
 //   * the next centre is P_c + BATCH_KEYS*G, using the last table entry.
-// Preconditions (enforced by the host): every centre key is > 2^48, so no table multiple can equal
-// +/- a centre and no divisor is ever zero; thread count <= 2^OFF_BITS.
+// Preconditions (enforced by the host): every centre key exceeds 2^16, far above the batch table's multiples
+// (at most BATCH_KEYS), so no table multiple can equal +/- a centre and no divisor is ever zero; thread count <= 2^OFF_BITS.
+// (The offset-table additions that place each thread use complete point addition, so equal/opposite points are exact.)
 #pragma once
 #include "fe.h"
 
@@ -16,6 +17,9 @@
 #define BATCH_KEYS (2 * BATCH_HALF + 1)
 #define KG_ENTRIES (BATCH_HALF + 1)   // entries 0..H-1 = (i+1)G ; entry H = BATCH_KEYS*G (the centre step)
 #define MAX_HITS 16
+#define MAX_WIN 32     // vanity: prefix windows (case-insensitive prefixes need several)
+#define MAX_RES 64     // vanity: accepted suffix remainders (case-insensitive suffixes need several)
+#define MAX_LIN 60     // vanity, bech32: parity rows of a suffix (5 per character, so up to 12 characters)
 #define OFF_BITS 22
 #ifndef KP_BLOCK
 #define KP_BLOCK 128
@@ -26,9 +30,15 @@ struct SearchConsts {
   fe off_x[OFF_BITS], off_y[OFF_BITS];   // (2^b * S) * G, used to place thread t's start point
   u32 target[5];                          // hash160, little-endian words
   // vanity mode only (never read by the puzzle kernel):
-  u32 plo[5], phi[5];                     // prefix window on hash160, as big-endian words (word 0 most significant)
+  u32 plo[MAX_WIN][5], phi[MAX_WIN][5];   // prefix windows on hash160 (any one matches), big-endian words (word 0 most significant)
+  u32 nwin, nres;
   u32 has_suffix, pad_;
-  u64 suf_mod, suf_res;                   // address suffix: payload mod 58^k == residue
+  u64 suf_mod;                            // address suffix: payload mod 58^k ...
+  u64 suf_res[MAX_RES];                   // ... equals any one of these remainders
+  // bech32 suffix (mode 3, or mode 1 with has_suffix and nlin > 0): parity(hash160 & lrow[i]) == bit i of lwant, for all i
+  u32 nlin, pad2_;
+  u64 lwant;
+  u32 lrow[MAX_LIN][5];                   // big-endian words, like plo/phi
 };
 struct HitRec { u32 tid; u32 pad; u64 off; };   // off = key offset inside the thread's span
 
@@ -41,17 +51,43 @@ KP_CONST SearchConsts c_consts;
 #endif
 
 // Vanity predicate, shared by the GPU kernel and the CPU verification so they cannot disagree.
-//   mode 1: hash160 inside [plo, phi] (address prefix), and if has_suffix also the suffix test (rare, so cheap);
-//   mode 2: suffix test only (costs a double SHA-256 per key).
-KP_HD KP_INLINE bool vanity_match(const SearchConsts& c, int mode, const u32 h[5]) {
-  if (mode == 1) {
-    u32 b[5];
-    for (int i = 0; i < 5; i++) b[i] = kp_bswap(h[i]);
-    for (int i = 0; i < 5; i++) { if (b[i] < c.plo[i]) return false; if (b[i] > c.plo[i]) break; }
-    for (int i = 0; i < 5; i++) { if (b[i] > c.phi[i]) return false; if (b[i] < c.phi[i]) break; }
-    if (!c.has_suffix) return true;
+//   mode 1: hash160 inside one of the windows [plo, phi] (address prefix), and if has_suffix also the suffix test (rare, so cheap);
+//   mode 2: suffix test only (costs a double SHA-256 per key);
+//   mode 3: bech32 suffix only (a few parity tests per key). With nlin > 0, mode 1's suffix test is the bech32 one.
+KP_HD KP_INLINE u32 kp_parity(u32 v) {
+#ifdef __CUDA_ARCH__
+  return (u32)__popc(v) & 1u;
+#else
+  return (u32)__builtin_popcount(v) & 1u;
+#endif
+}
+KP_HD KP_INLINE bool lin_match(const SearchConsts& c, const u32 b[5]) {
+  for (u32 i = 0; i < c.nlin; i++) {
+    const u32 x = (b[0] & c.lrow[i][0]) ^ (b[1] & c.lrow[i][1]) ^ (b[2] & c.lrow[i][2]) ^ (b[3] & c.lrow[i][3]) ^ (b[4] & c.lrow[i][4]);
+    if (kp_parity(x) != (u32)((c.lwant >> i) & 1u)) return false;
   }
-  return payload_mod(h, payload_checksum(h), c.suf_mod) == c.suf_res;
+  return true;
+}
+KP_HD KP_INLINE bool vanity_match(const SearchConsts& c, int mode, const u32 h[5]) {
+  u32 b[5];
+  for (int i = 0; i < 5; i++) b[i] = kp_bswap(h[i]);
+  if (mode == 3) return c.nlin > 0 && lin_match(c, b);
+  if (mode == 1) {
+    bool inside = false;
+    for (u32 w = 0; w < c.nwin && !inside; w++) {
+      bool ge = true, le = true;
+      for (int i = 0; i < 5; i++) { if (b[i] < c.plo[w][i]) { ge = false; break; } if (b[i] > c.plo[w][i]) break; }
+      if (!ge) continue;
+      for (int i = 0; i < 5; i++) { if (b[i] > c.phi[w][i]) { le = false; break; } if (b[i] < c.phi[w][i]) break; }
+      inside = le;
+    }
+    if (!inside) return false;
+    if (!c.has_suffix) return true;
+    if (c.nlin) return lin_match(c, b);
+  }
+  const u64 r = payload_mod(h, payload_checksum(h), c.suf_mod);
+  for (u32 i = 0; i < c.nres; i++) if (r == c.suf_res[i]) return true;
+  return false;
 }
 
 // MODE 0: exact hash160 (the puzzle search; this path is byte-for-byte what it always was).

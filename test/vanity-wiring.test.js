@@ -20,7 +20,8 @@ test('no network, no analytics, no external scripts on the vanity page', () => {
 });
 test('Stop and Start are disabled while a search is in flight, and inputs lock', () => {
   assert.match(js, /\$\("start"\)\.disabled = !\(state\.ready && state\.phase === "idle" && state\.plan && !state\.puzzleBusy\)/);
-  assert.match(js, /for \(const id of \["prefix", "suffix", "want"\]\) \$\(id\)\.disabled = running/);
+  assert.match(js, /for \(const id of \["prefix", "suffix", "want", "type-p2pkh", "type-p2wpkh"\]\) \$\(id\)\.disabled = running/);
+  assert.match(js, /\$\("ignore-case"\)\.disabled = running \|\|/);
 });
 test('the app opens the vanity page in its OWN window and never navigates the puzzle page', () => {
   assert.match(main, /url === `\$\{web\.origin\}\/vanity\.html`\) openVanityWindow\(\)/);
@@ -38,4 +39,10 @@ test('closing the vanity window ends a running vanity search', () => {
 test('the puzzle page shows the link only with the native engine', () => {
   assert.match(idx, /id="vanity-link"[^>]*hidden/);
   assert.match(pjs, /if \(NATIVE_ENGINE\) \{ const l = document\.getElementById\("vanity-link"\)/);
+});
+
+test('the address type reaches the main process (and only as one of two values)', () => {
+  assert.match(page, /id="type-p2pkh"[^>]*checked/); assert.match(page, /id="type-p2wpkh"/);
+  assert.match(pre, /type: o\.type === 'p2wpkh' \? 'p2wpkh' : 'p2pkh'/);
+  assert.match(js, /ignoreCase: type === "p2pkh" && \$\("ignore-case"\)\.checked/);
 });

@@ -76,7 +76,8 @@ Verified here, on the CPU, with the **same source files** the GPU compiles (`fe.
 
 ## Limits
 
-- Range start must be at least 2^50 (the algorithm assumes no centre key is within a batch of zero).
+- Range start must be at least 2^16: the batch table only holds multiples up to 257·G, so any centre key above that can never make a divisor zero, and the offset-table additions use complete point addition (equal and opposite points are exact). Keys just above 2^16 are part of the start-up self-test. (Earlier builds demanded 2^50; test targets between 2^16 and 2^50 now work.)
+- A `stop` produces exactly one `stopped` event, and replacing a running search with a new `start` reports the old one as `superseded` (the app ignores that), so a late event can no longer end the search that just began.
 - NVIDIA only. Chunks are picked uniformly at random, as before, with no coordination between machines.
 - The field arithmetic is portable C++ with `unsigned __int128`, chosen so it could be verified on the CPU.
   Hand-written PTX carry chains for the multiply are the obvious next optimisation; add them only after

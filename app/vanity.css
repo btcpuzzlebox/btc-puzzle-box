@@ -11,6 +11,11 @@
 .v-input input { width: 100%; min-width: 0; font: 600 18px/1.2 var(--font-mono); padding: 12px 14px; border: 0; background: transparent; color: var(--text); outline-offset: -2px; }
 .v-fixed { display: flex; align-items: center; padding: 0 0 0 14px; font: 600 18px/1 var(--font-mono); color: var(--muted); }
 .v-input .v-fixed + input { padding-left: 2px; }
+.v-ci { margin-top: 14px; }
+.v-ci.is-off { opacity: .5; }
+.v-type { border: 0; padding: 0; margin: 0 0 14px; display: flex; flex-wrap: wrap; gap: 6px 22px; }
+.v-type legend { margin-bottom: 6px; }
+.v-ci-note { color: var(--muted); font-size: 12px; }
 .v-preview { margin: 14px 0 0; font-size: 13px; color: var(--soft); }
 .v-preview code, .field-help code { font-family: var(--font-mono); }
 .v-error { margin: 10px 0 0; font-size: 13px; line-height: 1.5; color: var(--fail); font-weight: 600; }
