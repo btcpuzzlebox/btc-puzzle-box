@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Mutation test of the vanity safety rules: break one rule at a time, require a test to fail. Files restored on exit.
-cd "$(dirname "$0")/.." || exit 1
+# Mutation test of the vanity safety rules: break one rule at a time, require a test to fail. Runs on a throwaway copy of the project (test/mutation-lib.sh).
+source "$(dirname "$0")/mutation-lib.sh"; mut_sandbox   # works on a copy: the real tree is never touched
 FILES=(electron/vanity.js electron/native.js electron/native-glue.js app/src/vanity-pattern.js app/src/reference/bech32.js)
 BK=$(mktemp -d); for f in "${FILES[@]}"; do mkdir -p "$BK/$(dirname "$f")"; cp "$f" "$BK/$f"; done
-trap 'for f in "${FILES[@]}"; do cp "$BK/$f" "$f"; done; rm -rf "$BK"' EXIT
+trap 'rm -rf "$MUT_TREE" "$BK"' EXIT
 caught=0; missed=0
 mut() { f="$1"; name="$2"; old="$3"; new="$4"; for g in "${FILES[@]}"; do cp "$BK/$g" "$g"; done
   python3 - "$f" "$old" "$new" <<'PYEOF' || { echo "PATTERN MISSING  $name"; missed=$((missed+1)); return; }

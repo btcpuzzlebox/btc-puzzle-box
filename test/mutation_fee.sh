@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Mutation test of the fee logic's tests: break one rule at a time, require a test to fail. Original restored on exit.
-cd "$(dirname "$0")/.." || exit 1
-F=app/src/claim-fee.js; ORIG=$(mktemp); cp "$F" "$ORIG"; trap 'cp "$ORIG" "$F"; rm -f "$ORIG"' EXIT
+# Mutation test of the fee logic's tests: break one rule at a time, require a test to fail. Runs on a throwaway copy of the project (test/mutation-lib.sh).
+source "$(dirname "$0")/mutation-lib.sh"; mut_sandbox   # works on a copy: the real tree is never touched
+F=app/src/claim-fee.js; ORIG=$(mktemp); cp "$F" "$ORIG"; trap 'rm -rf "$MUT_TREE" "$ORIG"' EXIT
 caught=0; missed=0
 mut() { name="$1"; old="$2"; new="$3"; cp "$ORIG" "$F"
   python3 - "$F" "$old" "$new" <<'PYEOF' || { echo "PATTERN MISSING  $name"; missed=$((missed+1)); return; }

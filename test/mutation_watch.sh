@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Mutation test of the claim watcher's tests: break one rule at a time in a COPY-restored file and require a test to fail.
-# The original is restored on exit, even if interrupted.
-cd "$(dirname "$0")/.." || exit 1
-F=app/src/claim-watch.js; ORIG=$(mktemp); cp "$F" "$ORIG"; trap 'cp "$ORIG" "$F"; rm -f "$ORIG"' EXIT
+# Mutation test of the claim watcher's tests: break one rule at a time and require a test to fail.
+# Runs on a throwaway copy of the project (test/mutation-lib.sh), so even a killed run cannot touch the real tree.
+source "$(dirname "$0")/mutation-lib.sh"; mut_sandbox   # works on a copy: the real tree is never touched
+F=app/src/claim-watch.js; ORIG=$(mktemp); cp "$F" "$ORIG"; trap 'rm -rf "$MUT_TREE" "$ORIG"' EXIT
 caught=0; missed=0
 mut() { name="$1"; old="$2"; new="$3"; cp "$ORIG" "$F"
   python3 - "$F" "$old" "$new" <<'PYEOF' || { echo "PATTERN MISSING  $name"; missed=$((missed+1)); return; }
