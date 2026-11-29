@@ -204,3 +204,9 @@ button:disabled, .btn-primary:disabled {
 #kangaroo-panel { margin-top: 18px; }
 .kg-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 16px; }
 #kg-eta { background: var(--grad-text); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+/* ---- Claim drill ---- */
+.drill { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.drill-btn { padding: 8px 14px; font-size: 13px; }
+.drill-result { flex: 1 1 220px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.drill-result.ok { color: var(--pass); } .drill-result.bad { color: var(--fail); font-weight: 600; }

@@ -756,6 +756,26 @@ let adapterRef = null;
 const NATIVE_ENGINE = typeof window !== "undefined" && !!window.krackpotNative;
 if (NATIVE_ENGINE) { const l = document.getElementById("vanity-link"); if (l) l.hidden = false; }
 if (NATIVE_ENGINE) initGpuPanel().catch((e) => console.warn("GPU panel:", e));
+// Claim drill: the real claim code run offline in the main process (electron/claim-drill.js), result shown here.
+if (NATIVE_ENGINE && typeof window.krackpotNative.claimDrill === "function") {
+  const box = document.getElementById("drill"), btn = document.getElementById("drill-run"), res = document.getElementById("drill-result"), rep = document.getElementById("drill-report");
+  if (box) box.hidden = false;
+  let report = null;
+  btn?.addEventListener("click", async () => {
+    btn.disabled = true; rep.hidden = true; res.className = "drill-result"; res.textContent = "Running the claim drill…";
+    try {
+      const r = await window.krackpotNative.claimDrill();
+      report = r.reportFile;
+      res.className = `drill-result ${r.ok ? "ok" : "bad"}`;
+      res.textContent = r.ok
+        ? `Passed: ${r.summary}${r.dest ? `, paying ${r.dest}` : " (no payout address set: test addresses used)"}.`
+        : `FAILED: ${r.summary}. ${(r.failed || []).slice(0, 2).join(" ") || r.error || ""}`;
+      rep.hidden = !report;
+    } catch (e) { res.className = "drill-result bad"; res.textContent = `The drill could not run: ${e.message}`; }
+    finally { btn.disabled = false; }
+  });
+  rep?.addEventListener("click", () => { if (report) window.krackpotNative.openDrillReport(report).catch(() => {}); });
+}
 let coordinator = null;
 
 // Install-to-home-screen: we suppress the browser's own (aggressive) default

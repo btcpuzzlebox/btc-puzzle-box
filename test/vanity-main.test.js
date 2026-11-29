@@ -173,7 +173,11 @@ test('packaged app: page modules are imported from app.asar.unpacked', () => {
   assert.equal(unpackedDir('/home/u/kfix'), '/home/u/kfix');
   assert.equal(unpackedDir('/home/u/my.asar-files/kfix'), '/home/u/my.asar-files/kfix');
   const pj = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-  assert.ok(pj.build.asarUnpack.includes('app/src/vanity-pattern.js') && pj.build.asarUnpack.includes('app/src/reference/**/*'));
+  const un = pj.build.asarUnpack;
+  const covers = (file) => un.includes(file) || un.some((g) => g.endsWith('/**/*') && file.startsWith(g.slice(0, -4)));
+  for (const f of ['app/src/vanity-pattern.js', 'app/src/reference/address.js', 'app/src/kangaroo.js', 'app/package.json', 'app/vendor/MANIFEST.json', 'scripts/claim-rehearsal.mjs', 'scripts/no-network.mjs']) {
+    assert.ok(covers(f), `${f} is unpacked (imported as an ES module, or run by the claim drill)`);
+  }
   assert.ok(fs.existsSync(path.join(ROOT, 'app/src/reference/address.js')));
 });
 

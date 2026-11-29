@@ -58,6 +58,16 @@ itself rather than in the claim, send me the output.
 What the real pools and relays will do: whether Shield or Slipstream accept and mine the transaction, how long it takes, and
 whether the relays store the event. That needs the **funded rehearsal** below.
 
+## Claim drill (in the app)
+
+The same rehearsal runs from the app: tray menu > **Run claim drill**, or the **Run claim drill** button under the
+Payout notice (desktop app with the native engine). It runs in a separate process started with `scripts/no-network.mjs`,
+which makes every network API throw, so it cannot reach the network even by mistake. When a valid payout address is set,
+the transactions pay that address (as `--dest` above), so the drill rehearses the claim you would really get; otherwise
+the test addresses are used. The result shows in a dialog or under the button; the full report (every check) is saved,
+readable only by you, in `~/.config/Krackpot/claim-drills/`, and the last result is shown in the tray menu.
+Run it after installing a new version, and now and then: it takes a few seconds.
+
 ## Funded rehearsal (real money, small amounts)
 
 `scripts/funded-rehearsal.mjs` runs the same claim path for real on a throwaway key holding a small UTXO **you** fund. It

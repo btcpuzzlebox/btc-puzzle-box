@@ -12,6 +12,7 @@ const { initialStatus, reduceStatus, redact, formatRate, GPU_FAILURE_RE, parseCl
 const { isValidBitcoinAddress } = require('./address');
 const { EnginePool, listDevices, readGpuSensors } = require('./engine-pool');
 const { KangarooRunner } = require('./kangaroo-runner');
+const { runClaimDrill } = require('./claim-drill');
 const { pathToFileURL } = require('node:url');
 const { setupNative } = require('./native-glue');
 const { setupVanity, unpackedDir } = require('./vanity');
@@ -361,6 +362,30 @@ async function startNativeEngine() {
   native.engine.start().catch(() => { /* reported through the permanent fatal event */ });
 }
 
+// ---------------------------------------------------------------- claim drill (offline check of the claim path)
+let drillRunning = null;
+function startClaimDrill(source = 'tray') {
+  if (drillRunning) return drillRunning;
+  drillRunning = runClaimDrill({ root: unpackedDir(ROOT), dest: isValidBitcoinAddress(cfg.pay) ? cfg.pay : '', reportDir: path.join(app.getPath('userData'), 'claim-drills') })
+    .then((r) => {
+      cfg.lastDrill = { at: r.at, ok: r.ok, summary: r.summary, dest: r.dest }; save();
+      console.log(`[Krackpot] claim drill: ${r.ok ? 'PASSED' : 'FAILED'} ${r.summary}${r.reportFile ? ` (${r.reportFile})` : ''}`);
+      if (source === 'tray') {
+        dialog.showMessageBox({
+          type: r.ok ? 'info' : 'error', title: 'BTC Puzzle Box: claim drill',
+          message: r.ok ? `Claim drill passed: ${r.summary}.` : `Claim drill FAILED: ${r.summary}.`,
+          detail: `${r.ok ? 'The claim code signed every rehearsal transaction correctly and an independent check accepted them.' : (r.failed || []).slice(0, 6).join('\n') || r.error || ''}` +
+            `\n\nDestination: ${r.dest || 'test addresses (set a payout address in the app to rehearse yours)'}. No money was involved and the drill could not reach the network.`,
+          buttons: r.reportFile ? ['OK', 'Open full report'] : ['OK'], defaultId: 0,
+        }).then(({ response }) => { if (response === 1 && r.reportFile) shell.openPath(r.reportFile); }).catch(() => {});
+      } else notify('BTC Puzzle Box: claim drill', r.ok ? `Passed: ${r.summary}.` : `FAILED: ${r.summary}. Open the report from the app.`, r.ok ? 'normal' : 'critical');
+      return r;
+    })
+    .finally(() => { drillRunning = null; refresh(); });
+  refresh();
+  return drillRunning;
+}
+
 function setEngine(name) { cfg.engine = name; cfg.nativeFallback = false; save(); relaunch(); }
 
 // ---------------------------------------------------------------- tray
@@ -398,6 +423,8 @@ function refresh() {
     ...(status.gpu ? [{ label: `GPU: ${status.gpu.slice(0, 60)}`, enabled: false }] : []),
     { label: `Engine: ${useNative ? 'native CUDA' : 'WebGPU (browser)'}`, enabled: false },
     { label: 'Vanity address search…', click: () => openVanityWindow() },
+    { label: drillRunning ? 'Claim drill: running…' : 'Run claim drill (offline check of the claim)', enabled: !drillRunning, click: () => startClaimDrill('tray') },
+    ...(cfg.lastDrill ? [{ label: `Last claim drill: ${cfg.lastDrill.ok ? 'passed' : 'FAILED'} ${String(cfg.lastDrill.summary).split(' ')[0]}, ${String(cfg.lastDrill.at).slice(0, 10)}`, enabled: false }] : []),
     { type: 'separator' },
     { label: 'Start search automatically on launch', type: 'checkbox', checked: cfg.autoStartSearch, click: (i) => setAutoStartSearch(i.checked) },
     { label: 'Start hidden in tray', type: 'checkbox', checked: cfg.startHidden, click: (i) => { cfg.startHidden = i.checked; save(); } },
@@ -478,6 +505,16 @@ app.whenReady().then(async () => {
   if (cfg.port !== web.port) { cfg.port = web.port; save(); }
   console.log(`[Krackpot] app served at ${web.origin} (GPU profile: ${profile}${profileLocked ? ', locked' : ''})`);
 
+  ipcMain.handle('app:claim-drill', (e) => {
+    if (!e || !e.senderFrame || !String(e.senderFrame.url || '').startsWith(`${web.origin}/`)) throw new Error('untrusted sender');
+    return startClaimDrill('page').then((r) => ({ ok: r.ok, summary: r.summary, failed: r.failed || [], dest: r.dest, at: r.at, error: r.error || null, reportFile: r.reportFile || null }));
+  });
+  ipcMain.handle('app:open-drill-report', (e, file) => {
+    if (!e || !e.senderFrame || !String(e.senderFrame.url || '').startsWith(`${web.origin}/`)) throw new Error('untrusted sender');
+    const dir = path.join(app.getPath('userData'), 'claim-drills');
+    if (typeof file !== 'string' || path.dirname(path.resolve(file)) !== dir) throw new Error('not a drill report');
+    return shell.openPath(file);
+  });
   if (useNative) await startNativeEngine();   // before the window: the page asks the engine for its info at once
   if (engineCfg === 'native' && !nativeBin) notify('BTC Puzzle Box', 'Native engine binary not found (build it with: make -C native). Using WebGPU.');
   tray = new Tray(icon('idle'));

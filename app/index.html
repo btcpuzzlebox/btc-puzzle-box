@@ -160,6 +160,12 @@
         <h2 class="disc-title">PAYOUT</h2>
         <div class="disc-row"><span>You get</span><strong>the whole prize, minus the network fee</strong></div>
         <p class="disc-fine">On a hit, one signed transaction is built locally and <strong>automatically submitted through a private channel</strong> (never the public mempool). It sends everything to your payout address in a single output. With no valid payout address it goes to <code id="dev-address"></code>.</p>
+        <!-- Claim drill (desktop app): the real claim code, offline, checked independently. -->
+        <div id="drill" class="drill" hidden>
+          <button id="drill-run" type="button" class="btn-ghost drill-btn">Run claim drill</button>
+          <span id="drill-result" class="drill-result" role="status" aria-live="polite">Rehearses the claim on this computer: real signing code, a throwaway key, no money, no network.</span>
+          <button id="drill-report" type="button" class="linklike" hidden>Open report</button>
+        </div>
       </div>
     </section>
 
