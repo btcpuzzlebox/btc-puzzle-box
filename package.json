@@ -31,7 +31,8 @@
     "check:puzzles": "node scripts/capture-puzzles.mjs --check",
     "capture:pubkeys": "node scripts/capture-pubkeys.mjs",
     "check:pubkeys": "node scripts/capture-pubkeys.mjs --check",
-    "kangaroo:proof": "node scripts/kangaroo-proof.mjs"
+    "kangaroo:proof": "node scripts/kangaroo-proof.mjs",
+    "claim-key": "node scripts/claim-key.mjs"
   },
   "devDependencies": {
     "electron": "^44.8.0",
