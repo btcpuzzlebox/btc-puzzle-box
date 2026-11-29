@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Krackpot tray icon (32 px): the app icon simplified, bigger shapes. TILE/PIECE/DOT are replaced per state by
+       make-icons.sh. -->
+  <defs>
+    <linearGradient id="piece" gradientUnits="userSpaceOnUse" x1="56" y1="76" x2="440" y2="450"><stop offset="0" stop-color="PIECE_A"/><stop offset="1" stop-color="PIECE_B"/></linearGradient>
+    <mask id="cut">
+      <rect width="512" height="512" fill="#fff"/><circle cx="440" cy="296" r="52" fill="#000"/>
+      <g fill="#000" transform="translate(232 300) scale(1.12) translate(-266 -276)">
+        <path fill-rule="evenodd" d="M196 196H284A37 37 0 0 1 284 270H196ZM236 220H280A16 16 0 0 1 280 252H236Z M196 270H292A43 43 0 0 1 292 356H196ZM236 290H292A21 21 0 0 1 292 332H236Z"/>
+        <rect x="210" y="166" width="20" height="34"/><rect x="250" y="166" width="20" height="34"/>
+        <rect x="210" y="352" width="20" height="34"/><rect x="250" y="352" width="20" height="34"/>
+      </g>
+    </mask>
+  </defs>
+  <rect width="512" height="512" rx="104" fill="TILE"/>
+  <g mask="url(#cut)" fill="url(#piece)"><rect x="56" y="150" width="384" height="300" rx="48"/><circle cx="232" cy="140" r="64"/></g>
+  DOT
+</svg>

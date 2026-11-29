@@ -196,7 +196,7 @@ async function setAutoStartSearch(on) {
 function createWindow() {
   win = new BrowserWindow({
     width: 1100, height: 820, show: false, title: 'Krackpot', icon: asset('icon.png'),
-    backgroundColor: '#e7e1d2', autoHideMenuBar: true,
+    backgroundColor: '#0f1226', autoHideMenuBar: true,
     webPreferences: {
       preload: useNative ? path.join(__dirname, 'preload.js') : undefined,
       backgroundThrottling: false, contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false,
@@ -239,7 +239,7 @@ function openVanityWindow() {
   if (vanityWin && !vanityWin.isDestroyed()) { if (vanityWin.isMinimized()) vanityWin.restore(); vanityWin.show(); vanityWin.focus(); return; }
   vanityWin = new BrowserWindow({
     width: 980, height: 860, show: true, title: 'Krackpot: vanity addresses', icon: asset('icon.png'),
-    backgroundColor: '#e7e1d2', autoHideMenuBar: true,
+    backgroundColor: '#0f1226', autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: false },
   });
   const w = vanityWin;

@@ -446,7 +446,7 @@ const fmtBig = (n) => Number(n).toLocaleString();
 // pointed straight at it. (Console styling ignores page @font-face, so the
 // brand line falls back to a condensed sans; size and colour still land.)
 (() => {
-  const brand = "font:800 46px/1.1 'Anton','Arial Narrow',sans-serif;color:#db3b26;letter-spacing:1px";
+  const brand = "font:800 46px/1.1 'Anton','Arial Narrow',sans-serif;color:#a78bfa;letter-spacing:1px";
   // Group the card under the KRACKPOT header so it reads as one block, indented
   // and set apart from the normal-weight runtime logs. Body lines keep the
   // console's default colour (theme-safe) but go bold.
@@ -1488,19 +1488,10 @@ const wireSearch = () => {
 
 // The live icon at reduced opacity. Geometry and colours are byte-identical to
 // the <link rel="icon"> in index.html: in a crowded tab strip the favicon is
-// how someone finds this tab again, and they scan for the red before the shape,
+// how someone finds this tab again, and they scan for the violet before the shape,
 // so fading it reads as inactive without removing the thing being scanned for.
 const PAUSED_ICON = "data:image/svg+xml," + encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +
-  '<g opacity="0.45">' +
-  '<rect width="100" height="100" rx="22" fill="#db3b26"/>' +
-  '<rect x="18" y="30" width="56" height="48" rx="10" fill="#e7e1d2"/>' +
-  '<circle cx="46" cy="30" r="11" fill="#e7e1d2"/>' +
-  '<circle cx="74" cy="54" r="10" fill="#db3b26"/>' +
-  '<text x="42" y="58" font-family="Arial,sans-serif" font-weight="bold" ' +
-  'font-size="34" fill="#db3b26" text-anchor="middle" ' +
-  'dominant-baseline="central">\u20bf</text>' +
-  '</g></svg>'
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><g opacity="0.45"><defs><radialGradient id="glow1" cx="0.2" cy="0" r="0.9"><stop offset="0" stop-color="#3b3f8f"/><stop offset="1" stop-color="#3b3f8f" stop-opacity="0"/></radialGradient><radialGradient id="glow2" cx="1" cy="0.85" r="0.8"><stop offset="0" stop-color="#5b2a8c"/><stop offset="1" stop-color="#5b2a8c" stop-opacity="0"/></radialGradient><linearGradient id="piece" gradientUnits="userSpaceOnUse" x1="108" y1="112" x2="392" y2="398"><stop offset="0" stop-color="#c4b5fd"/><stop offset="0.5" stop-color="#8b5cf6"/><stop offset="1" stop-color="#6366f1"/></linearGradient><linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="0" y1="112" x2="0" y2="398"><stop offset="0" stop-color="#fff" stop-opacity="0.55"/><stop offset="0.4" stop-color="#fff" stop-opacity="0"/></linearGradient><mask id="cut"><rect width="512" height="512" fill="#fff"/><circle cx="392" cy="282" r="42" fill="#000"/><g fill="#000" transform="translate(236 284) scale(0.78) translate(-266 -276)"><path fill-rule="evenodd" d="M196 196H284A37 37 0 0 1 284 270H196ZM236 220H280A16 16 0 0 1 280 252H236Z M196 270H292A43 43 0 0 1 292 356H196ZM236 290H292A21 21 0 0 1 292 332H236Z"/><rect x="212" y="170" width="16" height="30"/><rect x="250" y="170" width="16" height="30"/><rect x="212" y="352" width="16" height="30"/><rect x="250" y="352" width="16" height="30"/></g></mask><mask id="shapeMask"><use href="#shape" fill="#fff"/></mask><g id="shape"><rect x="108" y="166" width="284" height="232" rx="40"/><circle cx="236" cy="158" r="46"/></g></defs><rect width="512" height="512" rx="112" fill="#0f1226"/><rect width="512" height="512" rx="112" fill="url(#glow1)"/><rect width="512" height="512" rx="112" fill="url(#glow2)"/><rect x="1.5" y="1.5" width="509" height="509" rx="110.5" fill="none" stroke="#fff" stroke-opacity="0.08" stroke-width="3"/><g mask="url(#cut)"><use href="#shape" fill="#7c3aed" opacity="0.35" transform="translate(0 18)"/><use href="#shape" fill="url(#piece)"/><rect width="512" height="512" fill="url(#edge)" mask="url(#shapeMask)"/></g></g></svg>'
 );
 
 let tabNoticeShown = false;   // once per session
