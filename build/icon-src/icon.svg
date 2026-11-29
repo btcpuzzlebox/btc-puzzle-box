@@ -1,30 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <!-- Krackpot app icon (soft glass): navy tile, violet glow, gradient puzzle piece with the bitcoin sign cut out.
+  <!-- BTC Puzzle Box app icon: a glass cube with a gradient bitcoin sign floating inside, on the navy glass tile.
        Source for build/icon.png, app/icons/icon-192.png and app/favicon.ico (make-icons.sh). -->
   <defs>
     <radialGradient id="glow1" cx="0.2" cy="0" r="0.9"><stop offset="0" stop-color="#3b3f8f"/><stop offset="1" stop-color="#3b3f8f" stop-opacity="0"/></radialGradient>
     <radialGradient id="glow2" cx="1" cy="0.85" r="0.8"><stop offset="0" stop-color="#5b2a8c"/><stop offset="1" stop-color="#5b2a8c" stop-opacity="0"/></radialGradient>
-    <linearGradient id="piece" gradientUnits="userSpaceOnUse" x1="108" y1="112" x2="392" y2="398"><stop offset="0" stop-color="#c4b5fd"/><stop offset="0.5" stop-color="#8b5cf6"/><stop offset="1" stop-color="#6366f1"/></linearGradient>
-    <linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="0" y1="112" x2="0" y2="398"><stop offset="0" stop-color="#fff" stop-opacity="0.55"/><stop offset="0.4" stop-color="#fff" stop-opacity="0"/></linearGradient>
-    <mask id="cut">
-      <rect width="512" height="512" fill="#fff"/>
-      <circle cx="392" cy="282" r="42" fill="#000"/>
-      <g fill="#000" transform="translate(236 284) scale(0.78) translate(-266 -276)">
-        <path fill-rule="evenodd" d="M196 196H284A37 37 0 0 1 284 270H196ZM236 220H280A16 16 0 0 1 280 252H236Z M196 270H292A43 43 0 0 1 292 356H196ZM236 290H292A21 21 0 0 1 292 332H236Z"/>
-        <rect x="212" y="170" width="16" height="30"/><rect x="250" y="170" width="16" height="30"/>
-        <rect x="212" y="352" width="16" height="30"/><rect x="250" y="352" width="16" height="30"/>
-      </g>
-    </mask>
-    <mask id="shapeMask"><use href="#shape" fill="#fff"/></mask>
-    <g id="shape"><rect x="108" y="166" width="284" height="232" rx="40"/><circle cx="236" cy="158" r="46"/></g>
+    <radialGradient id="core" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#a78bfa" stop-opacity="0.55"/><stop offset="1" stop-color="#a78bfa" stop-opacity="0"/></radialGradient>
+    <linearGradient id="hero" gradientUnits="userSpaceOnUse" x1="200" y1="190" x2="312" y2="372"><stop offset="0" stop-color="#ddd6fe"/><stop offset="0.55" stop-color="#a5b4fc"/><stop offset="1" stop-color="#5eead4"/></linearGradient>
   </defs>
   <rect width="512" height="512" rx="112" fill="#0f1226"/>
   <rect width="512" height="512" rx="112" fill="url(#glow1)"/>
   <rect width="512" height="512" rx="112" fill="url(#glow2)"/>
   <rect x="1.5" y="1.5" width="509" height="509" rx="110.5" fill="none" stroke="#fff" stroke-opacity="0.08" stroke-width="3"/>
-  <g mask="url(#cut)">
-    <use href="#shape" fill="#7c3aed" opacity="0.35" transform="translate(0 18)"/>
-    <use href="#shape" fill="url(#piece)"/>
-    <rect width="512" height="512" fill="url(#edge)" mask="url(#shapeMask)"/>
-  </g>
+  <ellipse cx="256" cy="426" rx="128" ry="15" fill="#000" opacity="0.4"/>
+  <g fill="none" stroke="#c4b5fd" stroke-opacity="0.3" stroke-width="4"><polyline points="126,345 256,270 386,345"/><line x1="256" y1="120" x2="256" y2="270"/></g>
+  <circle cx="256" cy="282" r="112" fill="url(#core)"/>
+  <g fill="url(#hero)" transform="translate(256 282) scale(0.7) translate(-266 -276)"><path fill-rule="evenodd" d="M196 196H284A37 37 0 0 1 284 270H196ZM236 220H280A16 16 0 0 1 280 252H236Z M196 270H292A43 43 0 0 1 292 356H196ZM236 290H292A21 21 0 0 1 292 332H236Z"/><rect x="212" y="170" width="16" height="30"/><rect x="250" y="170" width="16" height="30"/><rect x="212" y="352" width="16" height="30"/><rect x="250" y="352" width="16" height="30"/></g>
+  <polygon points="126,195 256,270 256,420 126,345" fill="#8b5cf6" fill-opacity="0.16"/>
+  <polygon points="256,270 386,195 386,345 256,420" fill="#6366f1" fill-opacity="0.12"/>
+  <polygon points="256,120 386,195 256,270 126,195" fill="#ddd6fe" fill-opacity="0.22"/>
+  <g fill="none" stroke="#e9e5ff" stroke-width="7" stroke-linejoin="round"><polygon points="256,120 386,195 386,345 256,420 126,345 126,195"/><polyline points="126,195 256,270 386,195"/><line x1="256" y1="270" x2="256" y2="420"/></g>
 </svg>

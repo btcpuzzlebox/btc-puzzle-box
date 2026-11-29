@@ -45,7 +45,7 @@ body {
 .topbar::after, #share::before, #odds::before, #faq::before, .footer::before { background: var(--line); height: 1px; }
 .topbar::after { display: none; }
 .brand-name { font-weight: 700; font-size: 18px; letter-spacing: -0.01em; }
-.brand-mark { color: var(--accent); }
+.brand-mark { color: var(--accent); width: 32px; height: 32px; }
 .brand-puzzle {
   font: 600 12px/1 var(--font-body); letter-spacing: 0; color: var(--accent);
   background: rgba(167, 139, 250, 0.14); padding: 5px 10px; border-radius: 999px; margin-left: 2px;
