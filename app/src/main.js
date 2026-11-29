@@ -25,6 +25,8 @@ import { createLifetimeCounter } from "./lifetime.js";
 import { initGpuPanel } from "./gpu-panel.js";
 import { initPuzzlePicker } from "./puzzle-picker.js";
 import { cachedUtxos } from "./puzzle-select.js";
+import { createCoverage, describeChance, COVERAGE_BUCKETS } from "./coverage.js";
+import { PUZZLE_NUMBER } from "./config.js";
 
 const PREFLIGHT_KEY = "puzzlecrack.preflight";
 const PAYOUT_KEY = "puzzlecrack.payout";
@@ -450,8 +452,37 @@ let lifetimeStore = null;
 try { lifetimeStore = window.localStorage; } catch { /* storage off: counted for this session only */ }
 const lifetime = createLifetimeCounter({ storage: lifetimeStore });
 const showLifetime = () => { const el = document.getElementById("m-total-all"); if (el) el.textContent = `all sessions: ${fmtBig(lifetime.value())}`; };
-addEventListener("pagehide", () => lifetime.flush());
+addEventListener("pagehide", () => { lifetime.flush(); coverage.flush(); });
 showLifetime();   // module scripts run after the DOM is parsed, so the tile exists; shown even if the GPU check fails
+// Search record for the chosen puzzle: keys checked across sessions and where the chunks landed (app/src/coverage.js).
+const coverage = createCoverage({ storage: lifetimeStore, puzzle: PUZZLE_NUMBER, address: TARGET_ADDRESS, rangeStart: RANGE_START, rangeEnd: RANGE_END });
+let coverageDrawnAt = 0;
+const showCoverage = (force = false) => {
+  const t = performance.now();
+  if (!force && t - coverageDrawnAt < 1000) return;
+  coverageDrawnAt = t;
+  const s = coverage.stats(), ch = describeChance(s.fraction);
+  const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+  set("coverage-puzzle", `PUZZLE ${PUZZLE_NUMBER}`);
+  set("cov-keys", fmtBig(s.keys));
+  set("cov-frac", ch.percent);
+  set("cov-chance", ch.oneIn);
+  set("cov-axis-lo", "0x" + RANGE_START.toString(16));
+  set("cov-axis-hi", "0x" + RANGE_END.toString(16));
+  const cv = document.getElementById("cov-map");
+  const g = cv && cv.getContext && cv.getContext("2d");
+  if (!g) return;
+  g.clearRect(0, 0, cv.width, cv.height);
+  const max = Math.max(1, ...s.buckets), w = cv.width / COVERAGE_BUCKETS;
+  s.buckets.forEach((n, i) => {
+    if (!n) return;
+    const a = 0.25 + 0.75 * Math.log(1 + n) / Math.log(1 + max);   // log scale: one chunk is already visible
+    g.fillStyle = `rgba(${Math.round(167 - 73 * a)}, ${Math.round(139 + 95 * a)}, ${Math.round(250 - 38 * a)}, ${a.toFixed(3)})`;
+    g.fillRect(Math.floor(i * w), 0, Math.max(1, Math.ceil(w)), cv.height);
+  });
+};
+showCoverage(true);
+
 // Which puzzle to search (the choice is read by config.js at load; switching reloads the page).
 const bundledUtxos = (a) => (PUZZLE_UTXOS.addresses && PUZZLE_UTXOS.addresses[a]) || [];
 try {
@@ -1306,6 +1337,7 @@ const wireSearch = () => {
     terminalLog(`SEARCH START range=0x${rangeStart.toString(16)}..0x${rangeEnd.toString(16)} target=${targetAddress}`);
     liveRung.resume();
     lifetime.startSession();
+    coverage.startSession();
     feeTracker.start();
     try {
       await coordinator.start({
@@ -1315,6 +1347,7 @@ const wireSearch = () => {
           $("m-rate").textContent = rate === null ? "—" : fmtBig(Math.floor(rate));
           $("m-total").textContent = fmtBig(totalChecked);
           lifetime.observe(totalChecked); showLifetime();
+          coverage.observe({ sessionTotal: totalChecked, chunkStart: chunkPriv }); showCoverage();
           $("m-range").textContent = "0x" + chunkPriv.toString(16) + "  +" + chunkSpan;
           $("m-eta").textContent = formatEta(rangeEnd - rangeStart, rate);
           liveRung.update({ rate, rangeBig: rangeEnd - rangeStart });
@@ -1396,6 +1429,7 @@ const wireSearch = () => {
     } finally {
       feeTracker.stop();
       lifetime.flush();
+      coverage.flush(); showCoverage(true);
       liveRung.pause();
       startBtn.disabled = false;
       stopBtn.disabled  = true;

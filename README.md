@@ -82,3 +82,12 @@ verifies them (each previous transaction must hash to its txid and pay the puzzl
 them in the app's storage, so a claim can be built even if the explorer is unreachable at the moment of a hit (the live
 set is fetched again at hit time anyway). Without a connection the switch is refused and nothing changes. #71's outputs
 ship with the app. The choice is kept per computer; the page reloads to apply it.
+
+## Search record
+
+Under the telemetry, the search record shows, for the chosen puzzle and across every session on this computer: the keys
+checked, that number as a share of the range, and so the chance the key would have turned up by now (the key is placed
+uniformly in the range, so the two are the same), plus a map of where in the range the searched chunks landed (400
+columns, brighter = more chunks). It is a record only: the search still picks chunks at random, because the ranges are
+so large that searching a chunk twice is practically impossible (#71 is about 10^11 chunks; a year on one laptop GPU
+is about a million). Kept in localStorage per puzzle (`puzzlebox.coverage.<N>`).

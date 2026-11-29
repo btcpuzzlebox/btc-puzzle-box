@@ -190,3 +190,14 @@ button:disabled, .btn-primary:disabled {
 #puzzle-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #puzzle-pick-note:empty { display: none; }
 #puzzle-pick-note.bad { color: var(--fail); }
+
+/* ---- Search record (coverage) ---- */
+#coverage { margin-top: 18px; }
+.cov-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-card); padding: 16px 18px; }
+.cov-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+.cov-stats .label { display: block; font: 500 11px/1.3 var(--font-body); color: var(--muted); letter-spacing: 0.02em; }
+.cov-v { display: block; margin-top: 6px; font: 700 18px/1.2 var(--font-body); overflow-wrap: anywhere; }
+#cov-chance { background: var(--grad-text); -webkit-background-clip: text; background-clip: text; color: transparent; }
+#cov-map { display: block; width: 100%; height: 44px; border-radius: 10px; background: rgba(0, 0, 0, 0.25); }
+.cov-axis { display: flex; justify-content: space-between; margin-top: 6px; font: 500 11px/1.3 var(--font-mono); color: var(--muted); }
+@media (max-width: 640px) { .cov-stats { grid-template-columns: 1fr; } }

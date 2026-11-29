@@ -1,0 +1,62 @@
+// app/src/coverage.js: per-puzzle search record (keys checked, where chunks landed).
+import test from "node:test";
+import assert from "node:assert";
+import { createCoverage, coverageKey, describeChance, COVERAGE_BUCKETS } from "../app/src/coverage.js";
+
+const mem = (init = {}) => { const m = new Map(Object.entries(init)); return { m, getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) }; };
+const R71 = { puzzle: 71, address: "1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU", rangeStart: 1n << 70n, rangeEnd: (1n << 71n) - 1n };
+
+test("keys and chunks are recorded per puzzle and survive a restart of the app", () => {
+  let t = 0; const st = mem();
+  const c = createCoverage({ storage: st, ...R71, now: () => t });
+  c.startSession();
+  c.observe({ sessionTotal: 1000n, chunkStart: R71.rangeStart });
+  c.observe({ sessionTotal: 2000n, chunkStart: R71.rangeStart });           // same chunk, reported again a second later
+  c.observe({ sessionTotal: 3000n, chunkStart: "7fffffffffffffffff" });     // hex string, last key of the range
+  t = 6000; c.observe({ sessionTotal: 3500n });
+  const s = c.stats();
+  assert.equal(s.keys, 3500n); assert.equal(s.chunks, 2);
+  assert.equal(s.buckets[0], 1); assert.equal(s.buckets[COVERAGE_BUCKETS - 1], 1);
+  assert.ok(st.m.has(coverageKey(71)), "saved");
+  const again = createCoverage({ storage: st, ...R71 });
+  assert.equal(again.stats().keys, 3500n); assert.equal(again.stats().chunks, 2);
+  // another puzzle has its own record
+  assert.equal(createCoverage({ storage: st, puzzle: 72, address: "1JTK7s9YVYywfm5XUH7RNhHJH1LshCaRFR", rangeStart: 1n << 71n, rangeEnd: (1n << 72n) - 1n }).stats().keys, 0n);
+});
+
+test("worker restarts and Stop/Start neither lose nor double count keys", () => {
+  const c = createCoverage({ storage: mem(), ...R71 });
+  c.startSession(); c.observe({ sessionTotal: 10_000n }); c.observe({ sessionTotal: 400n });   // restart
+  c.startSession(); c.observe({ sessionTotal: 100n });
+  assert.equal(c.stats().keys, 10_500n);
+});
+
+test("chunks land in the bucket of their start; starts outside the range are clamped", () => {
+  const c = createCoverage({ storage: mem(), ...R71, buckets: 4 });
+  const size = R71.rangeEnd - R71.rangeStart + 1n;
+  c.observe({ chunkStart: R71.rangeStart + size / 4n });            // start of the 2nd quarter
+  c.observe({ chunkStart: R71.rangeStart + (size * 3n) / 4n - 1n }); // last key of the 3rd quarter
+  c.observe({ chunkStart: R71.rangeStart - 100n });                  // WebGPU may start a dispatch just below the range
+  assert.deepEqual(c.stats().buckets, [1, 1, 1, 0]);
+});
+
+test("the chance of having found it is keys / range size", () => {
+  const c = createCoverage({ storage: mem(), ...R71 });
+  c.observe({ sessionTotal: 1n << 50n });
+  assert.equal(c.stats().fraction, 2 ** 50 / 2 ** 70);
+  const d = describeChance(2 ** 50 / 2 ** 70);
+  assert.match(d.oneIn, /^1 in 1\.0 million$/); assert.match(d.percent, /^0\.0000954%|9\.54e-5%$/);
+  assert.deepEqual(describeChance(0), { percent: "0%", oneIn: "none yet" });
+  assert.match(describeChance(1e-13).oneIn, /trillion/);
+});
+
+test("a damaged or foreign record is ignored, never trusted", () => {
+  for (const bad of ["nonsense", JSON.stringify({ v: 1, address: "1Other", keys: "5", chunks: 1, buckets: new Array(COVERAGE_BUCKETS).fill(0) }),
+    JSON.stringify({ v: 1, address: R71.address, keys: "-5", chunks: 1, buckets: new Array(COVERAGE_BUCKETS).fill(0) }),
+    JSON.stringify({ v: 1, address: R71.address, keys: "5", chunks: 1, buckets: [1, 2] })]) {
+    assert.equal(createCoverage({ storage: mem({ [coverageKey(71)]: bad }), ...R71 }).stats().keys, 0n);
+  }
+  const c = createCoverage({ storage: { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("full"); } }, ...R71, saveEveryMs: 0 });
+  assert.doesNotThrow(() => { c.observe({ sessionTotal: 5n, chunkStart: R71.rangeStart }); c.flush(); });
+  assert.throws(() => createCoverage({ ...R71, rangeEnd: R71.rangeStart - 1n }), /empty range/);
+});
