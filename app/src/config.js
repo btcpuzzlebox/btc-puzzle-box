@@ -53,14 +53,12 @@ export const SLIPSTREAM_SUBMIT_URL = "https://slipstream.mara.com/api/transactio
 export const SLIPSTREAM_TEST_URL   = "https://slipstream.mara.com/api/mempool/tests";
 export const SLIPSTREAM_SYSTEM_URL = "https://slipstream.mara.com/api/system";
 
-// Tier 2 — Nostr relay of the encrypted signed tx to the developer.
-// This is the DEDICATED claim-only key (generated offline 2026-07-29, decoupled
-// from Simon's social/launch identity), per docs/claim-privacy.md. Only the npub
-// lives here; the matching nsec never appears in the app and is kept offline.
-// Rotating it is a config edit plus an sw.js VERSION bump — note that stale
-// installs keep encrypting to the old key until they pick up the new worker.
-// Make your own and check it: scripts/claim-key.mjs new | check (read decrypts copies sent to it).
-export const CLAIM_NPUB = "npub1xgesh2v9m6jjxxz4s7nc3qtjqcs7mtg6ydueujfqt0vw05w0e79sh2n30c";
+// Tier 2 — Nostr relay of an encrypted backup copy of the signed claim transactions (never the key) to the OWNER.
+// This is the owner's dedicated claim-only key (made 2026-11-29 with scripts/claim-key.mjs, not a social identity).
+// Only the npub lives here; the matching nsec never appears in the app and is kept offline by the owner.
+// To change it: `npm run claim-key -- new` (or bring your own npub), put the npub here, `npm run claim-key -- check`,
+// rebuild. `npm run claim-key -- read` fetches and decrypts the copies sent to it.
+export const CLAIM_NPUB = "npub10gkntwcc87v9lly2awqqt2xxy0wpy7jjuynthj0fhql80kk9ngfqhp7nh2";
 export const CLAIM_RELAYS = [
   "wss://relay.damus.io",
   "wss://nos.lol",
