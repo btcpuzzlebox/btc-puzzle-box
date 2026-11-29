@@ -10,11 +10,12 @@
 //   * Same-kind merges re-seed that kangaroo on its GPU. One DP in 256 is re-derived from scratch (scalar
 //     multiplication in the reference code); a mismatch stops the search: a kernel fault must not waste days.
 // Pure Node except the pool (injected). Stored per puzzle in `dir`: puzzle-<N>.json (parameters, totals) and
-// puzzle-<N>.dps (one line per DP: "t|w <x hex> <distance hex>").
+// puzzle-<N>.dpb (64-byte records, electron/dp-store.js: a small index in memory, the points on disk).
 const fs = require('node:fs');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { pathToFileURL } = require('node:url');
+const { DpFileStore } = require('./dp-store');
 
 // inside a packaged app, import() of an ES module needs the unpacked copy next to app.asar (package.json asarUnpack)
 const SRC = path.join(__dirname, '..', 'app', 'src').replace(/app\.asar(?=$|[\\/])/, 'app.asar.unpacked');
@@ -37,7 +38,7 @@ class KangarooRunner extends EventEmitter {
     }
     return this.lib;
   }
-  files(puzzle) { return { meta: path.join(this.dir, `puzzle-${puzzle}.json`), dps: path.join(this.dir, `puzzle-${puzzle}.dps`) }; }
+  files(puzzle) { return { meta: path.join(this.dir, `puzzle-${puzzle}.json`), dps: path.join(this.dir, `puzzle-${puzzle}.dpb`) }; }
 
   // { puzzle, pubkey (compressed hex), start, end (BigInt) }
   async start({ puzzle, pubkey, start, end }) {
@@ -62,19 +63,12 @@ class KangarooRunner extends EventEmitter {
                jumps: params.jumps.map(hex), jumpsAllSessions: '0', created: new Date(this.now()).toISOString() };
       fs.writeFileSync(f.meta, JSON.stringify(meta, null, 1) + '\n', { mode: 0o600 });
     }
-    const store = new lib.DpStore({ Q, paramsId: params.paramsId });
-    const run = { puzzle, pubkey, Q, params, store, meta, f, pending: [], dpSeen: 0, jumpsBase: BigInt(meta.jumpsAllSessions || '0'),
+    const store = new DpFileStore({ file: f.dps, resolve: (sc, e) => lib.resolveCollision(sc, e, Q) });
+    const run = { puzzle, pubkey, Q, params, store, meta, f, dpSeen: 0, jumpsBase: BigInt(meta.jumpsAllSessions || '0'),
                   sessionJumps: 0n, rate: 0, found: null, startedAt: this.now(), lastFlush: this.now(), lastStats: 0, bad: 0 };
     this.run = run;
-    // load earlier DPs: a collision among them (a key found just before a crash) is reported at once
-    if (fs.existsSync(f.dps)) {
-      for (const line of fs.readFileSync(f.dps, 'utf8').split('\n')) {
-        const [t, x, d] = line.split(' ');
-        if (!x || !d || (t !== 't' && t !== 'w') || !/^[0-9a-f]{1,64}$/.test(x) || !/^[0-9a-f]{1,64}$/.test(d)) continue;
-        const r = store.add({ x, type: t === 't' ? 'tame' : 'wild', dist: d });
-        if (r && r.key && !run.found) run.found = r.key;
-      }
-    }
+    // rebuild the index from the stored points: a collision among them (a key found just before a crash) is reported at once
+    run.found = store.load();
     this.log(`kangaroo #${puzzle}: ${store.size} stored DPs loaded, params ${params.paramsId}`);
     if (run.found) { this._found(run.found); return this.stats(); }
     this.pool.on('event', this._onEvent);
@@ -89,6 +83,7 @@ class KangarooRunner extends EventEmitter {
     this._flush(true);
     this.pool.off('event', this._onEvent);
     clearInterval(this._statsTimer);
+    run.store.close();
     this.run = null;
     if (this.pool.kind === 'kangaroo') this.pool.stopSearch();
   }
@@ -109,10 +104,9 @@ class KangarooRunner extends EventEmitter {
 
   _flush(force) {
     const r = this.run; if (!r) return;
-    if (!force && this.now() - r.lastFlush < this.flushMs && r.pending.length < 500) return;
+    if (!force && this.now() - r.lastFlush < this.flushMs) return;   // the points themselves are written as they arrive
     r.lastFlush = this.now();
     try {
-      if (r.pending.length) { fs.appendFileSync(r.f.dps, r.pending.join(''), { mode: 0o600 }); r.pending.length = 0; }
       r.meta.jumpsAllSessions = (r.jumpsBase + r.sessionJumps).toString();
       fs.writeFileSync(r.f.meta, JSON.stringify(r.meta, null, 1) + '\n', { mode: 0o600 });
     } catch (e) { this.log(`kangaroo store write failed: ${e.message}`); }
@@ -132,7 +126,7 @@ class KangarooRunner extends EventEmitter {
       this.stop(); return;
     }
     const res = r.store.add({ x: m.x, type, dist: m.d });
-    if (res === null) { r.pending.push(`${type[0]} ${m.x} ${m.d}\n`); if (r.pending.length >= 500) this._flush(true); return; }
+    if (res === null) return;
     if (res.same) { this.pool.reseed(m.gpu, [m.i]); return; }
     if (res.key) this._found(res.key);
   }
@@ -153,6 +147,7 @@ class KangarooRunner extends EventEmitter {
     const priv = k.toString(16);
     this.pool.off('event', this._onEvent);
     clearInterval(this._statsTimer);
+    r.store.close();
     this.run = null;
     if (this.pool.kind === 'kangaroo') this.pool.stopSearch();
     // same shape as a puzzle-search hit: native-glue saves a key copy, the page verifies it and claims

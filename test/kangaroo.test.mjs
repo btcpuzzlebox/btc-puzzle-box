@@ -21,8 +21,11 @@ test("decompressing a public key gives back the exact point (both parities); jun
 test("parameters: mean jump, jump table, DP bits and an id that pins them", () => {
   const p = kangarooParams({ start: 1n << 74n, end: (1n << 75n) - 1n, kangaroos: 1 << 17 });
   assert.equal(p.sqrtW, 1n << 37n); assert.equal(p.mean, (BigInt(1 << 17) * (1n << 37n)) / 4n);
-  assert.equal(p.jumps.length, K_JUMPS); assert.equal(p.jumps[0], 1n); assert.equal(p.jumps[K_JUMPS - 1], 2n * p.mean);
-  assert.ok(p.jumps.every((j, i) => i === 0 || j > p.jumps[i - 1]), "strictly increasing");
+  assert.equal(p.jumps.length, K_JUMPS);
+  assert.ok(p.jumps.every((j) => j >= 1n && j <= 2n * p.mean), "inside [1, 2*mean]");
+  const avg = p.jumps.reduce((a, j) => a + j, 0n) / BigInt(K_JUMPS);
+  assert.ok(avg > (p.mean * 7n) / 10n && avg < (p.mean * 13n) / 10n, "mean jump close to the target");
+  assert.deepEqual(kangarooParams({ start: 1n << 74n, end: (1n << 75n) - 1n, kangaroos: 1 << 17 }).jumps, p.jumps, "the same table every time");
   assert.equal(p.dpBits, 37 - 17 - 3, "a kangaroo walks ~2^dp jumps per DP: the herd's overhead stays far below sqrt(w)");
   assert.match(p.paramsId, /^k32-m[0-9a-f]+-dp17-n131072$/);
   assert.equal(bigSqrt(1n << 138n), 1n << 69n);
@@ -75,4 +78,16 @@ test("every stored public key hashes to its puzzle's address and is on the curve
   assert.equal(pubkeyFromTxs(a, [vin(a, pk)]), pk);
   assert.equal(pubkeyFromTxs(a, [vin(a, PUZZLE_PUBKEYS.get(145).pubkey)]), null, "a key of another address");
   assert.equal(pubkeyFromTxs(a, [vin("1Other", pk)]), null, "an input that does not spend from the address");
+});
+
+test("regression: jump sizes are not (near) multiples of a common step", () => {
+  // The first table was evenly spaced (i*c): modulo c every jump moved a kangaroo by at most 1, so kangaroos stayed in
+  // their own residue classes and almost never met (puzzle #75: 13.5 million DPs, not one collision). Random sizes do not
+  // do that. For every candidate step around the typical spacing, the jumps' residues must be spread, not crowded near 0.
+  const p = kangarooParams({ start: 1n << 74n, end: (1n << 75n) - 1n, kangaroos: 327680 });
+  const spacing = (2n * p.mean) / BigInt(K_JUMPS - 1);
+  for (const c of [spacing - 1n, spacing, spacing + 1n, spacing * 2n, spacing / 2n]) {
+    const small = p.jumps.filter((j) => { const r = j % c; return r < c / 1000n || c - r < c / 1000n; }).length;
+    assert.ok(small <= 2, `step ${c}: ${small} jumps within 0.1% of a multiple`);
+  }
 });

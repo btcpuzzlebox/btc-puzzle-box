@@ -9,6 +9,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { EnginePool } = require('../electron/engine-pool');
 const { KangarooRunner } = require('../electron/kangaroo-runner');
+const { DpFileStore, REC } = require('../electron/dp-store');
 
 const BIN = path.join(__dirname, '..', 'native', 'build', 'krackpot-cpu');
 const have = fs.existsSync(BIN);
@@ -36,13 +37,13 @@ test('two workers find a planted key; the store is on disk; a stored collision i
   assert.equal(BigInt('0x' + h.priv), k, 'the planted key');
   const meta = JSON.parse(fs.readFileSync(path.join(dir, 'puzzle-36.json'), 'utf8'));
   assert.ok(meta.found); assert.equal(meta.kangaroos, 1024); assert.equal(meta.jumps.length, 32);
-  const lines = fs.readFileSync(path.join(dir, 'puzzle-36.dps'), 'utf8').trim().split('\n');
-  assert.ok(lines.length > 10 && lines.every((l) => /^[tw] [0-9a-f]+ [0-9a-f]+$/.test(l)), 'DPs stored');
-  assert.equal(fs.statSync(path.join(dir, 'puzzle-36.dps')).mode & 0o777, 0o600);
+  const size = fs.statSync(path.join(dir, 'puzzle-36.dpb')).size;
+  assert.ok(size % REC === 0 && size / REC > 10, `DPs stored (${size / REC})`);
+  assert.equal(fs.statSync(path.join(dir, 'puzzle-36.dpb')).mode & 0o777, 0o600);
 
   // resume: the store already holds the colliding pair, so the key is found on load, without any GPU work
   const x = s.scalarMul(k + 7n)[0].toString(16);   // a hand-made tame/wild pair that meets: s = k + 7, e = 7
-  fs.appendFileSync(path.join(dir, 'puzzle-36.dps'), `t ${x} ${(k + 7n).toString(16)}\nw ${x} 7\n`);
+  fs.appendFileSync(path.join(dir, 'puzzle-36.dpb'), Buffer.concat([DpFileStore.encode(BigInt('0x' + x), 'tame', k + 7n), DpFileStore.encode(BigInt('0x' + x), 'wild', 7n)]));
   const r2 = new KangarooRunner({ pool, dir });
   const hit2 = waitFor(pool, (m) => m.ev === 'hit', 10000);
   await r2.start({ puzzle: 36, pubkey, start, end });
@@ -54,13 +55,13 @@ test('a store made with other parameters (another key or range) is set aside, ne
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kp-kang-'));
   const start = 1n << 35n, end = (1n << 36n) - 1n;
   fs.writeFileSync(path.join(dir, 'puzzle-36.json'), JSON.stringify({ v: 1, puzzle: 36, pubkey: compressed(s, s.scalarMul(5n)), start: start.toString(16), end: end.toString(16), jumps: Array(32).fill('1'), dpBits: 1, kangaroos: 1, paramsId: 'other' }));
-  fs.writeFileSync(path.join(dir, 'puzzle-36.dps'), 't abc 1\n');
+  fs.writeFileSync(path.join(dir, 'puzzle-36.dpb'), DpFileStore.encode(0xabcn, 'tame', 1n));
   const pool = pool2(); t.after(() => pool.shutdown());
   await ready(pool);
   const runner = new KangarooRunner({ pool, dir });
   const st = await runner.start({ puzzle: 36, pubkey: compressed(s, s.scalarMul(start + 99n)), start, end });
   assert.equal(st.dps, 0, 'the old DPs were not loaded');
-  assert.ok(fs.readdirSync(dir).some((f) => f.startsWith('puzzle-36.dps.old-')), 'they were kept aside');
+  assert.ok(fs.readdirSync(dir).some((f) => f.startsWith('puzzle-36.dpb.old-')), 'they were kept aside');
   runner.stop();
 });
 
@@ -82,5 +83,6 @@ test('a distinguished point that does not match its distance stops the search (k
   pool.emit('event', { ev: 'dp', x: 'abcdef', d: d.toString(16), t: 0, i: 4, gpu: 0 });   // x does not belong to that distance
   assert.match(events.find((m) => m.ev === 'fatal').msg, /does not match its distance/);
   assert.deepEqual(calls.at(-1), ['stop']);
-  assert.ok(!fs.readFileSync(path.join(dir, 'puzzle-36.dps'), 'utf8').includes('abcdef'), 'the bad point was not stored');
+  const recs = fs.readFileSync(path.join(dir, 'puzzle-36.dpb'));
+  for (let i = 0; i < recs.length; i += REC) assert.notEqual(DpFileStore.decode(recs.subarray(i, i + REC)).x, 0xabcdefn, 'the bad point was not stored');
 });

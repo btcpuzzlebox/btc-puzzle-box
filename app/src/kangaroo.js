@@ -41,12 +41,28 @@ export const kangarooParams = ({ start, end, kangaroos = 1 << 17, dpBits } = {})
   let mean = (BigInt(kangaroos) * sqrtW) / 4n;
   if (mean < 1n) mean = 1n;
   if (mean > w / 4n) mean = w / 4n > 0n ? w / 4n : 1n;
-  // jump sizes spread linearly over [1, 2*mean]: mean ~ m, and they share no common factor (size 1 is in the set)
-  const jumps = Array.from({ length: K_JUMPS }, (_, i) => (i === 0 ? 1n : 1n + ((2n * mean - 1n) * BigInt(i)) / BigInt(K_JUMPS - 1)));
+  const jumps = randomJumps(mean);
   // capped at 32: at ~2.5e8 jumps/s that is a few DPs a minute (visible progress, ~150 MB a year of store)
   const dp = dpBits !== undefined ? dpBits : Math.max(0, Math.min(32, log2(sqrtW) - log2(BigInt(kangaroos)) - 3));
   const id = `k${K_JUMPS}-m${mean.toString(16)}-dp${dp}-n${kangaroos}`;
   return { start, end, w, sqrtW, kangaroos, mean, jumps, dpBits: dp, paramsId: id, expectedJumps: 2n * sqrtW };
+};
+
+// 32 jump sizes, pseudo-random in [1, 2*mean] (mean ~ mean), from a fixed seed so every implementation and every
+// session derives the same table. NOT evenly spaced: evenly spaced sizes (i*c) all leave a residue of at most 1 modulo
+// c, so every kangaroo stays in its own residue class and walks almost never meet (found the hard way on #75).
+const splitmix = (state) => {
+  let z = (state.s = (state.s + 0x9e3779b97f4a7c15n) & 0xffffffffffffffffn);
+  z = ((z ^ (z >> 30n)) * 0xbf58476d1ce4e5b9n) & 0xffffffffffffffffn;
+  z = ((z ^ (z >> 27n)) * 0x94d049bb133111ebn) & 0xffffffffffffffffn;
+  return z ^ (z >> 31n);
+};
+export const randomJumps = (mean) => {
+  const st = { s: 0x6b616e6761726f6fn }, top = 2n * mean;   // seed: "kangaroo"
+  return Array.from({ length: K_JUMPS }, () => {
+    const r = (splitmix(st) << 64n) | splitmix(st);   // 128 random bits (jumps stay below 2^128)
+    return 1n + (r % top);
+  });
 };
 
 export const bigSqrt = (n) => {
