@@ -166,3 +166,4 @@ button:disabled, .btn-primary:disabled {
 .v-addr mark { background: none; color: var(--accent); padding: 0; }
 .engine-line { font-family: var(--font-body); font-size: 12px; }
 .disc-title { font: 600 13px/1.2 var(--font-body); letter-spacing: 0.04em; color: var(--accent); }
+.metric .sub { display: block; margin-top: 8px; font: 500 12px/1.3 var(--font-body); color: var(--muted); }

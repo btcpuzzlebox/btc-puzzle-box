@@ -21,6 +21,7 @@ import { testRipemd160WGSL } from "./shaders/test_ripemd160.js";
 import { testSecp256k1WGSL } from "./shaders/test_secp256k1.js";
 import { testPipelineWGSL }  from "./shaders/test_pipeline.js";
 import { searchWGSL }        from "./shaders/search.js";
+import { createLifetimeCounter } from "./lifetime.js";
 
 const PREFLIGHT_KEY = "puzzlecrack.preflight";
 const PAYOUT_KEY = "puzzlecrack.payout";
@@ -92,7 +93,7 @@ const GPU_STATUS_NO_WEBGPU = {
   lede: "The search runs on your GPU through WebGPU, and this browser or device can't get to it " +
         "right now. It's not you, and there's often a quick fix.",
   help: "Chrome or Edge on a desktop give the smoothest run. Either way, you can still read how " +
-        "BTC Puzzle Box works while you're here.",
+        "BTC Puzzle Box works below.",
 };
 
 // An adapter that WAS returned and then refused requestDevice is not "can't reach WebGPU": the
@@ -441,6 +442,14 @@ const setBanner = (text, fail = false) => {
 const fmt = (n) => n.toLocaleString();
 const fmtBig = (n) => Number(n).toLocaleString();
 
+// Keys checked across every session (localStorage). Shown under "Total checked".
+let lifetimeStore = null;
+try { lifetimeStore = window.localStorage; } catch { /* storage off: counted for this session only */ }
+const lifetime = createLifetimeCounter({ storage: lifetimeStore });
+const showLifetime = () => { const el = document.getElementById("m-total-all"); if (el) el.textContent = `all sessions: ${fmtBig(lifetime.value())}`; };
+addEventListener("pagehide", () => lifetime.flush());
+showLifetime();   // module scripts run after the DOM is parsed, so the tile exists; shown even if the GPU check fails
+
 // Console calling card. The repo is closed, so the audit surface is the
 // unminified source shipped to the browser. Anyone who opens devtools gets
 // pointed straight at it. (Console styling ignores page @font-face, so the
@@ -454,7 +463,6 @@ const fmtBig = (n) => Number(n).toLocaleString();
   console.group("%cKRACKPOT", brand);
   console.log("%cUnminified on purpose. No build step, no bundler: what you read here is what runs.", note);
   console.log("%cStart at src/main.js. The search kernel (secp256k1, SHA-256, RIPEMD-160) is src/shaders/search.js.", note);
-  console.log("%cHow it works: https://krackpot.io/blog/how-it-works", note);
   console.groupEnd();
 })();
 
@@ -1285,6 +1293,7 @@ const wireSearch = () => {
     const startTs = performance.now();
     terminalLog(`SEARCH START range=0x${rangeStart.toString(16)}..0x${rangeEnd.toString(16)} target=${targetAddress}`);
     liveRung.resume();
+    lifetime.startSession();
     feeTracker.start();
     try {
       await coordinator.start({
@@ -1293,6 +1302,7 @@ const wireSearch = () => {
           // rate is null until the first dispatch lands in the rolling window.
           $("m-rate").textContent = rate === null ? "—" : fmtBig(Math.floor(rate));
           $("m-total").textContent = fmtBig(totalChecked);
+          lifetime.observe(totalChecked); showLifetime();
           $("m-range").textContent = "0x" + chunkPriv.toString(16) + "  +" + chunkSpan;
           $("m-eta").textContent = formatEta(rangeEnd - rangeStart, rate);
           liveRung.update({ rate, rangeBig: rangeEnd - rangeStart });
@@ -1373,6 +1383,7 @@ const wireSearch = () => {
       });
     } finally {
       feeTracker.stop();
+      lifetime.flush();
       liveRung.pause();
       startBtn.disabled = false;
       stopBtn.disabled  = true;
