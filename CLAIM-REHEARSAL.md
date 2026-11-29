@@ -74,8 +74,13 @@ npm run rehearse:funded -- build --dest <your address> --payout 10000 --txid <fu
 #      production code, verifies them with scripts/tx-verify.mjs, prints every output and fee, writes plan.json.
 npm run rehearse:funded -- submit --yes-spend-real-bitcoin
 #   -> THE ONLY STEP THAT SPENDS: orchestrateClaim with the real Shield, Slipstream and relays.
+npm run rehearse:funded -- watch
+#   -> the app's own claim watcher (app/src/claim-watch.js) follows both variants and the funding output every 60 s
+#      (--interval <s>, at least 10) until one variant has 6 confirmations. It warns at 3/6/12 blocks without a
+#      confirmation, and stops at once if the funding output is spent by a transaction that is neither variant.
+#      Ctrl-C is safe: the state is in watch.json (0600) and the next `watch` resumes it. Public GETs only.
 npm run rehearse:funded -- status
-#   -> which variant was mined (public GETs).
+#   -> a single check: which variant was mined (public GETs).
 ```
 
 What `submit` refuses, before anything leaves: a plan that does not add up (payout + fee + developer amount = funding); a

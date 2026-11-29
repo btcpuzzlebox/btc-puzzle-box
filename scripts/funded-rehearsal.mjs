@@ -13,6 +13,10 @@
 //        copy (marked as a rehearsal). Each transaction is checked against plan.json again before it leaves.
 //   node scripts/funded-rehearsal.mjs status
 //        public GETs only: which variant (if any) confirmed, and where the funding outpoint went.
+//   node scripts/funded-rehearsal.mjs watch [--interval <seconds>]
+//        public GETs only: the app's own claim watcher (app/src/claim-watch.js) follows both variants and the funding
+//        outpoint until one variant has 6 confirmations, or the outpoint is spent by something else. Ctrl-C is safe:
+//        the watch state is kept in watch.json and the next `watch` picks it up.
 //
 // The two variants spend the same UTXO, so at most one confirms. Money flow, as in a real claim: --payout sats to --dest,
 // the rest (minus the fee) to the developer address; the Shield variant also pays Shield its fee in an output.
@@ -27,11 +31,11 @@ export const EXPLORERS = ["https://mempool.space/api", "https://blockstream.info
 const MIN_PAYOUT = 1000n;
 
 const loadApp = async () => {
-  const [claim, orch, relay, fee, shield, slip, addr, cfg] = await Promise.all([
+  const [claim, orch, relay, fee, shield, slip, addr, cfg, watch] = await Promise.all([
     import("../app/src/prize-claim.js"), import("../app/src/claim-orchestrator.js"), import("../app/src/claim-relay.js"),
     import("../app/src/claim-fee.js"), import("../app/src/shield.js"), import("../app/src/slipstream.js"),
-    import("../app/src/reference/address.js"), import("../app/src/config.js")]);
-  return { claim, orch, relay, fee, shield, slip, addr, cfg };
+    import("../app/src/reference/address.js"), import("../app/src/config.js"), import("../app/src/claim-watch.js")]);
+  return { claim, orch, relay, fee, shield, slip, addr, cfg, watch };
 };
 
 // GET from the first explorer that answers. Public data only (a txid), never a key.
@@ -214,7 +218,7 @@ export async function cmdSubmit({ dir, out, app, fetchFn, args, deps = {} }) {
   if (result.showManualFallback) out(`Both pools refused. The funds are still at ${k.address}; key.json can spend them.`);
   const record = { submitted: new Date().toISOString(), standardTxid: sent.slipstream || plan.standard.txid, shieldTxid: (result.variants.shield && result.variants.shield.txid) || null, tier1: t1, relay: result.relay };
   fs.writeFileSync(path.join(dir, "submitted.json"), JSON.stringify(record, null, 1) + "\n", { mode: 0o600 });
-  out(`Follow it with:  node scripts/funded-rehearsal.mjs status`);
+  out(`Follow it with:  node scripts/funded-rehearsal.mjs watch     (or \`status\` for a single check)`);
   return { result, sent, record };
 }
 
@@ -231,6 +235,43 @@ export async function cmdStatus({ dir, out, fetchFn }) {
   return { spent: true, txid: sp.txid, confirmed: !!st.confirmed, which };
 }
 
+// A storage (getItem/setItem/removeItem) on one 0600 file, so an interrupted watch resumes where it was.
+const fileStorage = (file) => ({
+  getItem: () => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null),
+  setItem: (_k, v) => fs.writeFileSync(file, v, { mode: 0o600 }),
+  removeItem: () => fs.rmSync(file, { force: true }),
+});
+
+export async function cmdWatch({ dir, out, app, fetchFn, args, deps = {} }) {
+  const subFile = path.join(dir, "submitted.json");
+  if (!fs.existsSync(subFile)) throw new Error("nothing submitted yet: run `submit --yes-spend-real-bitcoin` first");
+  const rec = JSON.parse(fs.readFileSync(subFile, "utf8")), plan = JSON.parse(fs.readFileSync(planFile(dir), "utf8"));
+  const info = { txids: { standard: rec.standardTxid, shield: rec.shieldTxid || null }, outpoints: plan.utxos.map((u) => ({ txid: u.txid, vout: u.vout })) };
+  const interval = args.interval == null ? 60 : Number(args.interval);
+  if (!Number.isFinite(interval) || interval < 10) throw new Error("--interval must be at least 10 seconds");
+  const wfile = path.join(dir, "watch.json"), storage = fileStorage(wfile);
+  // a watch.json from an earlier submission (another txid) is not this watch
+  try { const s = JSON.parse(storage.getItem() || "null"); if (s && (!s.txids || s.txids.standard !== info.txids.standard)) storage.removeItem(); } catch { storage.removeItem(); }
+  let finish;
+  const ended = new Promise((r) => { finish = r; });
+  const stamp = deps.now ? () => new Date(deps.now()).toISOString() : () => new Date().toISOString();
+  const w = app.watch.createClaimWatch({
+    fetchFn, storage, storageKey: "watch", providers: EXPLORERS, intervalMs: interval * 1000,
+    ...(deps.setTimer ? { setTimer: deps.setTimer, clearTimer: deps.clearTimer } : {}), ...(deps.now ? { now: deps.now } : {}),
+    onEvent: (e) => {
+      // the watcher speaks of a prize; here it is the rehearsal's own funding output
+      out(`[${stamp()}] ${e.kind === "lost-race" ? `The funding output ${e.outpoint} was spent by ${e.spender}, which is neither rehearsal variant${e.spenderConfirmed ? " (confirmed)" : ""}. If you did not spend it yourself, the throwaway key has leaked.` : e.message}`);
+      if (e.kind === "final") finish({ final: true, which: e.which, txid: e.txid, confirmations: e.confirmations });
+      if (e.kind === "lost-race") finish({ final: false, lost: true, spender: e.spender });
+    },
+  });
+  if (!w.resume()) w.start(info);
+  const r = await ended;
+  w.stop();
+  if (r.final) out(`Rehearsal complete: the ${r.which === "shield" ? "Shield" : "standard (Slipstream)"} variant is final. https://mempool.space/tx/${r.txid}`);
+  return r;
+}
+
 export const parseArgs = (argv) => {
   const a = { cmd: argv[0], txid: [], yes: false };
   for (let i = 1; i < argv.length; i++) {
@@ -240,6 +281,7 @@ export const parseArgs = (argv) => {
     else if (k === "--payout") a.payout = argv[++i];
     else if (k === "--fee") a.fee = argv[++i];
     else if (k === "--dir") a.dir = argv[++i];
+    else if (k === "--interval") a.interval = argv[++i];
     else if (k === "--yes-spend-real-bitcoin") a.yes = true;
     else throw new Error(`unknown argument ${k}`);
   }
@@ -254,7 +296,8 @@ export async function main(argv, { out = console.log, fetchFn = globalThis.fetch
   if (args.cmd === "build") return cmdBuild(ctx);
   if (args.cmd === "submit") return cmdSubmit(ctx);
   if (args.cmd === "status") return cmdStatus(ctx);
-  throw new Error("usage: funded-rehearsal.mjs key | build --dest <addr> --payout <sats> --txid <txid> [--fee <rate>] | submit --yes-spend-real-bitcoin | status");
+  if (args.cmd === "watch") return cmdWatch(ctx);
+  throw new Error("usage: funded-rehearsal.mjs key | build --dest <addr> --payout <sats> --txid <txid> [--fee <rate>] | submit --yes-spend-real-bitcoin | status | watch [--interval <s>]");
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

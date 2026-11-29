@@ -40,11 +40,13 @@ const M = await import(pathToFileURL(path.join(tree, "scripts", "funded-rehearsa
 
 // A fake world: explorer answers from `chain`, everything else (fee quote sources) fails, so the fee falls to the floor.
 const world = () => {
-  const chain = { txs: new Map(), spent: new Map() }, calls = [];
+  const chain = { txs: new Map(), spent: new Map(), status: new Map(), tip: 900000 }, calls = [];
   const fetchFn = async (url) => {
     calls.push(url);
     const m = /\/api\/tx\/([0-9a-f]{64})\/(hex|status|outspend\/(\d+))$/.exec(url);
     const json = (o) => ({ ok: true, status: 200, json: async () => o, text: async () => JSON.stringify(o) });
+    if (/\/api\/blocks\/tip\/height$/.test(url)) return { ok: true, status: 200, text: async () => String(chain.tip) };
+    if (m && m[2] === "status" && chain.status.has(m[1])) return json(chain.status.get(m[1]));   // our own submitted variants
     if (!m || !chain.txs.has(m[1])) return { ok: false, status: 404, json: async () => ({}), text: async () => "not found" };
     if (m[2] === "hex") return { ok: true, status: 200, text: async () => chain.txs.get(m[1]) };
     if (m[2] === "status") return json({ confirmed: true, block_height: 900000 });
@@ -174,3 +176,66 @@ test("submit stops a faulty builder before anything leaves, and refuses a plan w
   assert.match(r.result.tier1.shield.error, /FAILED independent verification/);
 });
 
+
+// A manual clock for the watcher: each tick runs one scheduled poll.
+const manualTimers = () => {
+  const q = [];
+  return { q, setTimer: (fn) => { q.push(fn); return q.length; }, clearTimer: () => {}, tick: async () => {
+    for (let i = 0; i < 200 && !q.length; i++) await new Promise((r) => setTimeout(r, 5));   // the script loads the app first
+    const fn = q.shift(); assert.ok(fn, "a poll is scheduled"); await fn();
+  } };
+};
+const submitted = async () => {
+  const w = world(), dir = fs.mkdtempSync(path.join(os.tmpdir(), "kp-fr-"));
+  const { r: k } = await run(w, dir, ["key"]);
+  const txid = fund(w, k, 60000);
+  await run(w, dir, ["build", "--dest", DEST, "--payout", "10000", "--txid", txid, "--fee", "80"]);
+  const { r } = await run(w, dir, ["submit", "--yes-spend-real-bitcoin"]);
+  return { w, dir, txid, rec: r.record };
+};
+const watch = (w, dir, t, extra = []) => { const lines = []; const p = M.main(["watch", "--dir", dir, ...extra], { out: (l) => lines.push(l), fetchFn: w.fetchFn, deps: { ...w.deps, setTimer: t.setTimer, clearTimer: t.clearTimer } }); return { p, lines }; };
+
+test("watch: follows the submitted variant from mempool to final, survives an interruption, and cleans up", async () => {
+  await assert.rejects(M.main(["watch", "--dir", fs.mkdtempSync(path.join(os.tmpdir(), "kp-fr-"))], { out: () => {}, fetchFn: async () => { throw new Error("no"); } }), /nothing submitted yet/);
+  const { w, dir, txid, rec } = await submitted();
+  await assert.rejects(watch(w, dir, manualTimers(), ["--interval", "1"]).p, /at least 10 seconds/);
+  const before = w.calls.length;
+  const t = manualTimers(), a = watch(w, dir, t);
+  await t.tick();                                                       // not seen anywhere yet
+  w.chain.status.set(rec.standardTxid, { confirmed: false });
+  await t.tick();
+  assert.match(a.lines.join("\n"), /standard transaction .* is visible in the public mempool/);
+  assert.ok(fs.existsSync(path.join(dir, "watch.json")), "state kept for a resume");
+  assert.equal(fs.statSync(path.join(dir, "watch.json")).mode & 0o777, 0o600);
+
+  // Ctrl-C here; a new `watch` resumes the same state (the mempool news is not repeated)
+  const t2 = manualTimers(), b = watch(w, dir, t2);
+  await t2.tick();                                                      // still in the mempool: already reported, not again
+  assert.doesNotMatch(b.lines.join("\n"), /visible in the public mempool/, "resumed, not started over");
+  w.chain.tip = 900011; w.chain.spent.set(`${txid}:0`, rec.standardTxid); w.chain.status.set(rec.standardTxid, { confirmed: true, block_height: 900011 });
+  await t2.tick();
+  assert.match(b.lines.join("\n"), /CONFIRMED: the standard transaction/);
+  assert.doesNotMatch(b.lines.join("\n"), /visible in the public mempool/);
+  w.chain.tip = 900016; await t2.tick();
+  const r = await b.p;
+  assert.deepEqual([r.final, r.which, r.txid, r.confirmations], [true, "standard", rec.standardTxid, 6]);
+  assert.match(b.lines.join("\n"), /Rehearsal complete: the standard \(Slipstream\) variant is final/);
+  assert.equal(t2.q.length, 0, "no poll scheduled after final");
+  assert.ok(!fs.existsSync(path.join(dir, "watch.json")), "watch state removed once final");
+  const asked = w.calls.slice(before);
+  assert.ok(asked.every((u) => u.startsWith("https://mempool.space/api/") || u.startsWith("https://blockstream.info/api/")), "public explorers only");
+  assert.ok(asked.every((u) => /\/blocks\/tip\/height$|\/tx\/[0-9a-f]{64}\/(status|outspend\/\d+)$/.test(u)), "only height, status and outspend GETs");
+});
+
+test("watch: the funding output spent by a stranger ends the watch with a warning; an old watch.json is not reused", async () => {
+  const { w, dir, txid } = await submitted();
+  fs.writeFileSync(path.join(dir, "watch.json"), JSON.stringify({ v: 1, txids: { standard: "f".repeat(64) }, outpoints: [{ txid, vout: 0 }], fired: { "stall:3": true }, done: false }));
+  const t = manualTimers(), a = watch(w, dir, t);
+  w.chain.spent.set(`${txid}:0`, "a".repeat(64));
+  await t.tick();
+  assert.match(a.lines[0], /Watching the claim/);
+  assert.doesNotMatch(a.lines[0], /ffffffffff/, "the stale watch for another txid was dropped");
+  const r = await a.p;
+  assert.equal(r.lost, true); assert.equal(r.spender, "a".repeat(64));
+  assert.match(a.lines.join("\n"), /neither rehearsal variant.*throwaway key has leaked/);
+});

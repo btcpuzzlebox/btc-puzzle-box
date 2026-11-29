@@ -271,3 +271,39 @@ test('end to end, bc1q, with the real worker: prefix + suffix, verified by the r
   assert.equal((await ipc.call('vanity:list')).length, 3);
   await eng.shutdown();
 });
+
+test('bc1q, real worker killed mid-search: restarted, resumed with what is left, every key verified and saved', { skip: !have && 'build first' }, async () => {
+  const dir = tmp(), ipc = mkIpc(), sent = [], lines = [];
+  const eng = new NativeEngine({ bin: BIN, args: ARGS, backoffMs: 100, log: () => {} });
+  await eng.start();
+  const write = eng._write.bind(eng); eng._write = (l) => { lines.push(l); return write(l); };
+  setupVanity({ ipcMain: ipc, engine: eng, appDir: ROOT, getVanityWebContents: () => ({ isDestroyed: () => false, send: (c, m) => sent.push(m) }), isTrustedUrl: () => true, userDataDir: dir });
+  const WANT = 5;
+  const first = once(eng, (m) => m.ev === 'vhit');
+  await ipc.call('vanity:start', { type: 'p2wpkh', prefix: 'q', suffix: 'k2', want: WANT });
+  await first;
+  const pid = eng.proc.pid;
+  const status = once(eng, (m) => m.ev === 'status' && /restarting/.test(m.msg));
+  const done = once(eng, (m) => m.ev === 'stopped' && m.kind === 'vanity', 180000);
+  eng.proc.kill('SIGKILL');
+  assert.match((await status).msg, /resuming/);
+  await done; await sleep(300);
+  assert.notEqual(eng.proc.pid, pid, 'a new worker process');
+  const starts = lines.filter((l) => l.startsWith('vanitybech '));
+  assert.ok(starts.length >= 2, 'the search was sent again after the restart');
+  const leftBefore = Number(starts[0].split(' ')[2]), leftAfter = Number(starts.at(-1).split(' ')[2]);
+  assert.equal(leftBefore, WANT);
+  assert.ok(leftAfter >= 1 && leftAfter < WANT, `resume asks only for what is left (${leftAfter})`);
+  assert.equal(starts.at(-1).split(' ').slice(3).join(' '), starts[0].split(' ').slice(3).join(' '), 'same duty, window and rows after the restart');
+  const found = sent.filter((m) => m.ev === 'vfound');
+  assert.equal(found.length, WANT, 'exactly the keys asked for, none lost or doubled across the restart');
+  const { privToP2wpkhAddress } = await loadAddr();
+  for (const m of found) {
+    assert.match(m.addr, /^bc1qq[02-9ac-hj-np-z]{37}$/); assert.ok(m.addr.endsWith('k2'), m.addr);
+    assert.equal(await privToP2wpkhAddress(BigInt('0x' + m.priv)), m.addr);
+    assert.match(fs.readFileSync(m.file, 'utf8'), /type=p2wpkh/);
+  }
+  assert.equal(new Set(found.map((m) => m.addr)).size, found.length, 'no key reported twice');
+  assert.equal(sent.filter((m) => m.ev === 'reject').length, 0);
+  await eng.shutdown();
+});

@@ -600,7 +600,6 @@ static void random256(u64 out[4]) {
 // Searches full 256-bit private keys: key = B + w, where B is a fresh random 255-bit base for every chunk and w is
 // a random window position. Every GPU hit is recomputed and re-checked on the CPU before it is reported.
 static bool run_vanity(Engine& en, const Cmd& cmd) {
-  const u128 chunk_keys = (u128)en.threads * en.S;
   if (!upload_vanity(en, cmd)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
   g_duty = cmd.duty;
   const int mode = cmd.vmode;

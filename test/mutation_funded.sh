@@ -23,4 +23,11 @@ mut "build skips spent check"                   'if (sp.spent) { out(' 'if (fals
 mut "key file world-readable"                   '{ mode: 0o600, flag: "wx" }' '{ mode: 0o644, flag: "wx" }'
 mut "key overwritten on every run"              'if (!fs.existsSync(keyFile(dir))) {' 'if (true) {'
 mut "key leaks into the plan check"             'if (containsKey(JSON.stringify(plan), k.priv)) throw' 'plan.wif = k.wif; if (false) throw'
+mut "watch resumes a stale watch.json"            'if (s && (!s.txids || s.txids.standard !== info.txids.standard)) storage.removeItem();' ''
+mut "watch state world-readable"                'setItem: (_k, v) => fs.writeFileSync(file, v, { mode: 0o600 }),' 'setItem: (_k, v) => fs.writeFileSync(file, v, { mode: 0o644 }),'
+mut "watch never ends on final"                 'if (e.kind === "final") finish(' 'if (false) finish('
+mut "watch ignores a stranger spending it"      'if (e.kind === "lost-race") finish(' 'if (false) finish('
+mut "watch interval not bounded"                '|| interval < 10) throw' ') throw'
+mut "watch not resumed after Ctrl-C"            'if (!w.resume()) w.start(info);' 'w.start(info);'
+mut "watch runs without a submission"           'if (!fs.existsSync(subFile)) throw' 'if (false) throw'
 echo "---"; echo "caught=$caught missed=$missed"
