@@ -5,8 +5,10 @@
 //                                   vanity <mode> <plo40|-> <phi40|-> <sufMod> <sufRes> <want> <dutyPercent>      one window, one remainder
 //                                   vanityset <mode> <want> <duty> <sufMod> <nwin> <nres> [<lo40> <hi40>]... [<res>]...   several (case-insensitive)
 //                                   vanitybech <mode 1|3> <want> <duty> <nwin> <nlin> [<lo40> <hi40>]... [<row40> <bit>]...   bc1q (P2WPKH)
+//                                   kangaroo <qx64> <qy64> <startHex> <widthHex> <dpBits> <duty> <jump0Hex> ... <jump31Hex>
+//                                   kreseed <index>...  (kangaroos that merged with one of their own kind)
 //                                   stop | throttle <percent> | quit
-//   stdout (one JSON object per line): ready | progress | hit | vhit | stopped | error | fatal | reject | log
+//   stdout (one JSON object per line): ready | progress | hit | vhit | kready | dp | kprogress | stopped | error | fatal | reject | log
 //
 // Built two ways from this single file:  nvcc -> GPU engine;  g++ -DKRACKPOT_CPU -> CPU reference engine
 // (used by the tests; identical kernels, run sequentially).
@@ -28,6 +30,7 @@
 #include <vector>
 
 #include "kernels.h"
+#include "kangaroo.h"
 #include "kat.h"
 #include "vkat.h"
 #include "lowkat.h"
@@ -52,6 +55,18 @@ static bool is_hex(const std::string& s) { if (s.empty()) return false; for (cha
 static u128 parse_hex128(const std::string& s) { u128 v = 0; for (char c : s) v = (v << 4) | (u128)hexv(c); return v; }
 static std::string hex128(u128 v) {
   if (v == 0) return "0"; std::string o; while (v) { o.insert(o.begin(), "0123456789abcdef"[(int)(v & 15)]); v >>= 4; } return o;
+}
+// up to 64 hex digits -> 256-bit little-endian limbs
+static void hex256(const std::string& s, u64 out[4]) {
+  out[0] = out[1] = out[2] = out[3] = 0;
+  for (char ch : s) {
+    const u64 d = (u64)hexv(ch);
+    out[3] = (out[3] << 4) | (out[2] >> 60); out[2] = (out[2] << 4) | (out[1] >> 60); out[1] = (out[1] << 4) | (out[0] >> 60); out[0] = (out[0] << 4) | d;
+  }
+}
+static std::string hex256s(const u64 v[4]) {
+  char b[80]; snprintf(b, sizeof b, "%016llx%016llx%016llx%016llx", (unsigned long long)v[3], (unsigned long long)v[2], (unsigned long long)v[1], (unsigned long long)v[0]);
+  std::string o = b; size_t i = o.find_first_not_of('0'); return i == std::string::npos ? "0" : o.substr(i);
 }
 static std::string dec128(u128 v) {
   if (v == 0) return "0"; std::string o; while (v) { o.insert(o.begin(), char('0' + (int)(v % 10))); v /= 10; } return o;
@@ -135,6 +150,51 @@ struct Backend {
     cudaError_t e = cudaMemcpy(x, dx + tid, sizeof(fe), cudaMemcpyDeviceToHost); if (e != cudaSuccess) return fail("read state", e);
     e = cudaMemcpy(y, dy + tid, sizeof(fe), cudaMemcpyDeviceToHost); return e == cudaSuccess ? true : fail("read state", e);
   }
+  // ---- kangaroo
+  fe *kx = nullptr, *ky = nullptr; u64* kd = nullptr; DpRec* kdps = nullptr; u32* kcnt = nullptr; u32 kcap = 0;
+  bool kalloc(u32 n) {
+    if (n <= kcap) return true;
+    cudaFree(kx); cudaFree(ky); cudaFree(kd); cudaFree(kdps); cudaFree(kcnt);
+    cudaError_t e;
+    if ((e = cudaMalloc(&kx, (size_t)n * sizeof(fe))) != cudaSuccess) return fail("cudaMalloc kangaroo x", e);
+    if ((e = cudaMalloc(&ky, (size_t)n * sizeof(fe))) != cudaSuccess) return fail("cudaMalloc kangaroo y", e);
+    if ((e = cudaMalloc(&kd, (size_t)n * 4 * sizeof(u64))) != cudaSuccess) return fail("cudaMalloc kangaroo d", e);
+    if ((e = cudaMalloc(&kdps, KANG_MAX_DP * sizeof(DpRec))) != cudaSuccess) return fail("cudaMalloc dps", e);
+    if ((e = cudaMalloc(&kcnt, sizeof(u32))) != cudaSuccess) return fail("cudaMalloc dp count", e);
+    kcap = n; return true;
+  }
+  bool kset_consts(const KangConsts& c) { cudaError_t e = cudaMemcpyToSymbol(c_kang, &c, sizeof(c)); return e == cudaSuccess ? true : fail("kangaroo consts", e); }
+  bool kupload_d(const std::vector<u64>& d) { cudaError_t e = cudaMemcpy(kd, d.data(), d.size() * sizeof(u64), cudaMemcpyHostToDevice); return e == cudaSuccess ? true : fail("upload distances", e); }
+  bool kinit(u32 n) {
+    k_kinit<<<(n + KP_BLOCK - 1) / KP_BLOCK, KP_BLOCK>>>(n, kx, ky, kd);
+    cudaError_t e = cudaGetLastError(); if (e != cudaSuccess) return fail("k_kinit launch", e);
+    e = cudaDeviceSynchronize(); return e == cudaSuccess ? true : fail("k_kinit", e);
+  }
+  bool kstep(u32 nthreads, u32 steps, float* ms) {
+    cudaError_t e = cudaMemset(kcnt, 0, sizeof(u32)); if (e != cudaSuccess) return fail("memset", e);
+    cudaEventRecord(e0);
+    k_kstep<<<(nthreads + KP_BLOCK - 1) / KP_BLOCK, KP_BLOCK>>>(nthreads, steps, kx, ky, kd, kdps, kcnt);
+    cudaEventRecord(e1);
+    e = cudaGetLastError(); if (e != cudaSuccess) return fail("k_kstep launch", e);
+    e = cudaEventSynchronize(e1); if (e != cudaSuccess) return fail("k_kstep", e);
+    cudaEventElapsedTime(ms, e0, e1); return true;
+  }
+  bool kread_dps(std::vector<DpRec>& out, u32* total) {
+    out.clear(); u32 c = 0;
+    cudaError_t e = cudaMemcpy(&c, kcnt, sizeof(c), cudaMemcpyDeviceToHost); if (e != cudaSuccess) return fail("read dp count", e);
+    *total = c; if (c > KANG_MAX_DP) c = KANG_MAX_DP; if (!c) return true;
+    out.resize(c); e = cudaMemcpy(out.data(), kdps, c * sizeof(DpRec), cudaMemcpyDeviceToHost); return e == cudaSuccess ? true : fail("read dps", e);
+  }
+  bool kread(u32 g, fe* x, fe* y, u64 d[4]) {
+    cudaError_t e = cudaMemcpy(x, kx + g, sizeof(fe), cudaMemcpyDeviceToHost); if (e != cudaSuccess) return fail("read kangaroo", e);
+    e = cudaMemcpy(y, ky + g, sizeof(fe), cudaMemcpyDeviceToHost); if (e != cudaSuccess) return fail("read kangaroo", e);
+    e = cudaMemcpy(d, kd + 4 * (size_t)g, 4 * sizeof(u64), cudaMemcpyDeviceToHost); return e == cudaSuccess ? true : fail("read kangaroo", e);
+  }
+  bool kwrite(u32 g, const fe& x, const fe& y, const u64 d[4]) {
+    cudaError_t e = cudaMemcpy(kx + g, &x, sizeof(fe), cudaMemcpyHostToDevice); if (e != cudaSuccess) return fail("write kangaroo", e);
+    e = cudaMemcpy(ky + g, &y, sizeof(fe), cudaMemcpyHostToDevice); if (e != cudaSuccess) return fail("write kangaroo", e);
+    e = cudaMemcpy(kd + 4 * (size_t)g, d, 4 * sizeof(u64), cudaMemcpyHostToDevice); return e == cudaSuccess ? true : fail("write kangaroo", e);
+  }
   std::string extra() {
     int drv = 0, rt = 0; cudaDriverGetVersion(&drv); cudaRuntimeGetVersion(&rt);
     return "drv" + std::to_string(drv) + "-rt" + std::to_string(rt);
@@ -157,6 +217,20 @@ struct Backend {
   }
   bool read_hits(std::vector<HitRec>& out) { out.assign(hits.begin(), hits.begin() + std::min<u32>(cnt, MAX_HITS)); return true; }
   bool read_state(u32 tid, fe* x, fe* y) { *x = sx[tid]; *y = sy[tid]; return true; }
+  // ---- kangaroo
+  std::vector<fe> kxv, kyv; std::vector<u64> kdv; std::vector<DpRec> kdpv; u32 kcntv = 0;
+  bool kalloc(u32 n) { if (kxv.size() < n) { kxv.assign(n, fe_zero()); kyv.assign(n, fe_zero()); kdv.assign((size_t)n * 4, 0); } kdpv.assign(KANG_MAX_DP, DpRec{}); return true; }
+  bool kset_consts(const KangConsts& c) { c_kang = c; return true; }
+  bool kupload_d(const std::vector<u64>& d) { std::copy(d.begin(), d.end(), kdv.begin()); return true; }
+  bool kinit(u32 n) { for (u32 g = 0; g < n; g++) kang_init_one(g, kxv.data(), kyv.data(), kdv.data()); return true; }
+  bool kstep(u32 nthreads, u32 steps, float* ms) {
+    kcntv = 0; double t0 = now_s();
+    for (u32 t = 0; t < nthreads; t++) kang_thread(t, steps, kxv.data(), kyv.data(), kdv.data(), kdpv.data(), &kcntv);
+    *ms = (float)((now_s() - t0) * 1000.0); return true;
+  }
+  bool kread_dps(std::vector<DpRec>& out, u32* total) { *total = kcntv; out.assign(kdpv.begin(), kdpv.begin() + std::min<u32>(kcntv, KANG_MAX_DP)); return true; }
+  bool kread(u32 g, fe* x, fe* y, u64 d[4]) { *x = kxv[g]; *y = kyv[g]; for (int l = 0; l < 4; l++) d[l] = kdv[4 * (size_t)g + l]; return true; }
+  bool kwrite(u32 g, const fe& x, const fe& y, const u64 d[4]) { kxv[g] = x; kyv[g] = y; for (int l = 0; l < 4; l++) kdv[4 * (size_t)g + l] = d[l]; return true; }
   std::string extra() { return "cpu"; }
 #endif
 };
@@ -234,6 +308,8 @@ struct Cmd {
   int vmode = 0; u32 plo[MAX_WIN][5] = {{0}}, phi[MAX_WIN][5] = {{0}}; u32 nwin = 0, nres = 0; u64 suf_mod = 0, suf_res[MAX_RES] = {0}; int want = 1;
   int atype = 0;                                     // 0: P2PKH "1...", 1: P2WPKH "bc1q..."
   u32 nlin = 0; u64 lwant = 0; u32 lrow[MAX_LIN][5] = {{0}};
+  // kangaroo
+  fe kqx = {{0, 0, 0, 0}}, kqy = {{0, 0, 0, 0}}; u64 kstart[4] = {0, 0, 0, 0}, kwidth[4] = {0, 0, 0, 0}; int kdp = 0; u64 kjump[KANG_K][2] = {{0, 0}};
 };
 static bool upload_vanity(Engine& en, const Cmd& cmd) {
   memcpy(en.consts.plo, cmd.plo, sizeof(cmd.plo)); memcpy(en.consts.phi, cmd.phi, sizeof(cmd.phi));
@@ -414,6 +490,7 @@ static std::deque<Cmd> g_cmds; static std::atomic<bool> g_stop{false}, g_quit{fa
 // g_superseded: the running session is being replaced by a newer start/vanity. g_stop_acked: the last session already
 // reported its end because of a `stop` command, so the queued `stop` must not produce a second `stopped` event.
 static std::atomic<bool> g_superseded{false}, g_stop_acked{false};
+static std::vector<u32> g_reseed;   // kangaroo indices to start again (guarded by g_mu)
 static const char* end_reason() { if (g_superseded) return "superseded"; g_stop_acked = true; return "stop"; }
 static const u128 MIN_KEY = (u128)1 << 16;   // every centre key then sits far above the batch table's multiples (<= BATCH_KEYS)
 
@@ -483,6 +560,28 @@ static void reader_thread() {
       if (n < 4 || !is_hex(a) || !is_hex(b) || strlen(h) != 40 || !is_hex(h) || strlen(a) > 30 || strlen(b) > 30) { emit("{\"ev\":\"error\",\"msg\":\"bad start command\"}"); continue; }
       c.rs = parse_hex128(a); c.re = parse_hex128(b); pkh_words(h, c.pkh); c.duty = (n >= 5 && duty >= 1 && duty <= 100) ? duty : 100;
       g_superseded = true; g_stop = true;   // a new start ends any running session; main() clears the flags when it begins the new one
+    } else if (c.kind == "kangaroo") {
+      // kangaroo <qx 64 hex> <qy 64 hex> <start hex> <width hex> <dpBits> <duty> <jump0 hex> ... <jump31 hex>
+      std::istringstream is(line); std::string k, qx, qy, st, wd; int dp = -1, kdut = 100;
+      bool ok = (bool)(is >> k >> qx >> qy >> st >> wd >> dp >> kdut) && qx.size() == 64 && qy.size() == 64 && is_hex(qx) && is_hex(qy) &&
+                is_hex(st) && is_hex(wd) && st.size() <= 64 && wd.size() <= 64 && dp >= 0 && dp <= 40 && kdut >= 1 && kdut <= 100;
+      if (ok) { hex256(qx, c.kqx.v); hex256(qy, c.kqy.v); hex256(st, c.kstart); hex256(wd, c.kwidth); }
+      for (int j = 0; ok && j < KANG_K; j++) {
+        std::string jh; ok = (bool)(is >> jh) && is_hex(jh) && jh.size() <= 32;
+        if (ok) { u64 t[4]; hex256(jh, t); c.kjump[j][0] = t[0]; c.kjump[j][1] = t[1]; ok = (t[0] | t[1]) != 0; }
+      }
+      std::string extra; if (ok && (is >> extra)) ok = false;
+      // Q must be on the curve: y^2 == x^3 + 7, both below p
+      if (ok) { fe y2 = fe_sqr(c.kqy), x3 = fe_add(fe_mul(fe_sqr(c.kqx), c.kqx), fe{{7, 0, 0, 0}}); ok = !fe_ge_p(c.kqx) && !fe_ge_p(c.kqy) && fe_eq(y2, x3); }
+      if (ok) ok = (c.kwidth[0] | c.kwidth[1] | c.kwidth[2] | c.kwidth[3]) != 0 && c.kwidth[3] < (1ULL << 62) && c.kstart[3] < (1ULL << 62);
+      if (!ok) { emit("{\"ev\":\"error\",\"msg\":\"bad kangaroo command\"}"); continue; }
+      c.kdp = dp; c.duty = kdut;
+      g_superseded = true; g_stop = true;
+    } else if (c.kind == "kreseed") {
+      // kreseed <index>...: two kangaroos of the same kind met; start these again (handled between launches)
+      std::istringstream is(line); std::string k; unsigned long idx; is >> k;
+      { std::lock_guard<std::mutex> lk(g_mu); while (is >> idx) if (g_reseed.size() < 100000) g_reseed.push_back((u32)idx); }
+      continue;
     } else if (c.kind == "stop") { g_stop = true; }
     else if (c.kind == "throttle") { int d = atoi(a); if (d >= 1 && d <= 100) g_duty = d; continue; }
     else if (c.kind == "quit") { g_quit = true; g_stop = true; }
@@ -649,6 +748,107 @@ static bool run_vanity(Engine& en, const Cmd& cmd) {
   return true;
 }
 
+// ------------------------------------------------------------------------------------ kangaroo session
+// Walks threads * KANG_KPT kangaroos and reports every distinguished point; the main process stores them, finds the
+// tame/wild collision and checks the key (app/src/kangaroo.js). Kangaroos are re-checked against the CPU at the start
+// and every minute (point == distance*G, or Q + distance*G); a mismatch stops the engine (a kernel error would
+// otherwise waste the whole search).
+static void add256(const u64 a[4], const u64 b[4], u64 out[4]) {
+  u128 t = 0; for (int i = 0; i < 4; i++) { t = (u128)a[i] + b[i] + (u64)(t >> 64); out[i] = (u64)t; }
+}
+static bool lt256(const u64 a[4], const u64 b[4]) { for (int i = 3; i >= 0; i--) { if (a[i] != b[i]) return a[i] < b[i]; } return false; }
+static void rand_below(const u64 bound[4], u64 out[4]) {   // uniform in [0, bound), bound > 0
+  static std::random_device rd;
+  int top = 3; while (top > 0 && bound[top] == 0) top--;
+  const int bits = 64 - __builtin_clzll(bound[top]);
+  const u64 mask = bits == 64 ? ~0ULL : ((1ULL << bits) - 1);
+  for (;;) {
+    for (int i = 0; i < 4; i++) out[i] = i <= top ? (((u64)rd() << 32) | rd()) : 0;
+    out[top] &= mask;
+    if (lt256(out, bound)) return;
+  }
+}
+static void kang_seed(const Cmd& cmd, u32 g, u64 d[4]) {
+  if ((g & 1u) == 0) { u64 r[4]; rand_below(cmd.kwidth, r); add256(cmd.kstart, r, d); }        // tame: start + [0, w)
+  else {                                                                                       // wild: [0, w/2)
+    u64 half[4] = {(cmd.kwidth[0] >> 1) | (cmd.kwidth[1] << 63), (cmd.kwidth[1] >> 1) | (cmd.kwidth[2] << 63), (cmd.kwidth[2] >> 1) | (cmd.kwidth[3] << 63), cmd.kwidth[3] >> 1};
+    if ((half[0] | half[1] | half[2] | half[3]) == 0) half[0] = 1;
+    rand_below(half, d);
+  }
+}
+static bool kang_check(Engine& en, const Cmd& cmd, u32 g, std::string* why) {
+  fe x, y; u64 d[4];
+  if (!en.be.kread(g, &x, &y, d)) { *why = en.be.err; return false; }
+  aff want; if (!kang_point(g, d, cmd.kqx, cmd.kqy, &want)) { *why = "kangaroo " + std::to_string(g) + " at infinity"; return false; }
+  if (!fe_eq(want.x, x) || !fe_eq(want.y, y)) { *why = "kangaroo " + std::to_string(g) + " is not where its distance says (kernel error)"; return false; }
+  return true;
+}
+static bool kang_reseed(Engine& en, const Cmd& cmd, u32 g) {
+  u64 d[4]; aff a;
+  for (int tries = 0; tries < 8; tries++) { kang_seed(cmd, g, d); if (kang_point(g, d, cmd.kqx, cmd.kqy, &a)) return en.be.kwrite(g, a.x, a.y, d); }
+  return false;
+}
+static bool run_kangaroo(Engine& en, const Cmd& cmd) {
+  const u32 nthreads = en.threads, n = nthreads * KANG_KPT;
+  KangConsts kc{};
+  for (int i = 0; i < KANG_K; i++) {
+    u64 k[4] = {cmd.kjump[i][0], cmd.kjump[i][1], 0, 0}; aff a;
+    if (!scalar_mul_g(k, &a)) { emit("{\"ev\":\"error\",\"msg\":\"bad jump table\"}"); return true; }
+    kc.jx[i] = a.x; kc.jy[i] = a.y; kc.jd[i][0] = cmd.kjump[i][0]; kc.jd[i][1] = cmd.kjump[i][1];
+  }
+  kc.qx = cmd.kqx; kc.qy = cmd.kqy; kc.dp_mask = cmd.kdp ? ((1ULL << cmd.kdp) - 1) : 0;
+  if (!en.be.kset_consts(kc) || !en.be.kalloc(n)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
+  { std::lock_guard<std::mutex> lk(g_mu); g_reseed.clear(); }
+  std::vector<u64> dist((size_t)n * 4);
+  for (u32 g = 0; g < n; g++) kang_seed(cmd, g, &dist[4 * (size_t)g]);
+  if (!en.be.kupload_d(dist) || !en.be.kinit(n)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
+  for (u32 g = 0; g < n; g++) {   // a start point at infinity (x stored as 0): seed it again
+    fe x, y; u64 d[4]; if (!en.be.kread(g, &x, &y, d)) break;
+    if (fe_is_zero(x) && !kang_reseed(en, cmd, g)) { emit("{\"ev\":\"fatal\",\"msg\":\"kangaroo seeding failed\"}"); return false; }
+    if (g >= 64 && g + 64 < n) g = n - 65;   // only the first and last few need this check on a GPU-sized herd
+  }
+  const u32 probe[4] = {0, 1, n / 2 + 1, n - 1};
+  for (u32 g : probe) { std::string why; if (!kang_check(en, cmd, g, &why)) { emit("{\"ev\":\"fatal\",\"msg\":\"kangaroo start check failed: %s\"}", jesc(why).c_str()); return false; } }
+  emit("{\"ev\":\"kready\",\"kangaroos\":%u,\"threads\":%u}", n, nthreads);
+  g_duty = cmd.duty;
+
+  u128 jumps = 0, dps = 0; u32 steps = 4, lost = 0;
+  std::deque<std::pair<double, u128>> win; double last_prog = 0, last_check = now_s(); const double t_begin = now_s();
+  std::vector<DpRec> out; u32 check_g = 3;
+  while (!g_stop) {
+    std::vector<u32> rs; { std::lock_guard<std::mutex> lk(g_mu); rs.swap(g_reseed); }
+    for (u32 g : rs) if (g < n && !kang_reseed(en, cmd, g)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
+    float ms = 0; u32 total = 0;
+    if (!en.be.kstep(nthreads, steps, &ms) || !en.be.kread_dps(out, &total)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
+    jumps += (u128)n * steps; dps += out.size();
+    if (total > out.size()) { lost += total - (u32)out.size(); steps = std::max<u32>(1, steps / 2); }
+    for (const DpRec& r : out) {
+      emit("{\"ev\":\"dp\",\"x\":\"%s\",\"d\":\"%s\",\"t\":%d,\"i\":%u}", hex256s(r.x.v).c_str(), hex256s(r.d).c_str(), (int)(r.idx & 1u), r.idx);
+    }
+    const double t = now_s();
+    if (t - last_check >= 60.0) {   // periodic spot check of two kangaroos against the CPU
+      last_check = t;
+      for (int k = 0; k < 2; k++) { std::string why; check_g = (check_g * 2654435761u + 12345u) % n;
+        if (!kang_check(en, cmd, check_g, &why)) { emit("{\"ev\":\"fatal\",\"msg\":\"kangaroo check failed: %s\"}", jesc(why).c_str()); return false; } }
+    }
+    // keep each launch near target_ms; never so long that more DPs arrive than one launch can report
+    double want = ms > 0.01f ? (double)steps * en.target_ms / ms : (double)steps * 2;
+    want = std::max(0.5 * steps, std::min(2.0 * steps, want));
+    if (out.size() > KANG_MAX_DP / 4) want = std::min(want, (double)steps * 0.5);
+    steps = (u32)std::max(1.0, std::min(want, 1048576.0));
+    int duty = g_duty;
+    if (duty < 100 && ms > 0) std::this_thread::sleep_for(std::chrono::microseconds((long)(ms * 1000.0 * (100 - duty) / duty)));
+    win.emplace_back(t, jumps); while (win.size() > 2 && t - win.front().first > 15.0) win.pop_front();
+    if (t - last_prog >= 1.0) {
+      last_prog = t; double rate = 0;
+      if (win.size() >= 2 && win.back().first - win.front().first >= 1.0) rate = (double)(win.back().second - win.front().second) / (win.back().first - win.front().first);
+      emit("{\"ev\":\"kprogress\",\"kind\":\"kangaroo\",\"jumps\":\"%s\",\"rate\":%.0f,\"dps\":\"%s\",\"lost\":%u,\"kangaroos\":%u}", dec128(jumps).c_str(), rate, dec128(dps).c_str(), lost, n);
+    }
+  }
+  emit("{\"ev\":\"stopped\",\"kind\":\"kangaroo\",\"reason\":\"%s\",\"jumps\":\"%s\",\"seconds\":%.1f}", end_reason(), dec128(jumps).c_str(), now_s() - t_begin);
+  return true;
+}
+
 // --list-devices: one JSON line describing every device this build can use, then exit. No self-test, no allocation.
 static int list_devices() {
 #ifdef KRACKPOT_CPU
@@ -715,9 +915,10 @@ int main(int argc, char** argv) {
     { std::unique_lock<std::mutex> lk(g_mu); g_cv.wait(lk, [] { return !g_cmds.empty() || g_quit; });
       if (g_quit) break; c = g_cmds.front(); g_cmds.pop_front();
       superseded = !g_cmds.empty(); }       // any later queued start/stop/quit overrides this start
-    if ((c.kind == "start" || c.kind == "vanity") && superseded) continue;
+    if ((c.kind == "start" || c.kind == "vanity" || c.kind == "kangaroo") && superseded) continue;
     if (c.kind == "start") { g_stop = false; g_superseded = false; g_stop_acked = false; if (!run_session(en, c)) return 4; }
     else if (c.kind == "vanity") { g_stop = false; g_superseded = false; g_stop_acked = false; if (!run_vanity(en, c)) return 4; }
+    else if (c.kind == "kangaroo") { g_stop = false; g_superseded = false; g_stop_acked = false; if (!run_kangaroo(en, c)) return 4; }
     else if (c.kind == "stop") { if (g_stop_acked) g_stop_acked = false; else emit("{\"ev\":\"stopped\",\"reason\":\"idle\"}"); }
   }
   return 0;
