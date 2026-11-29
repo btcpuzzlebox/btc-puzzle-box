@@ -159,7 +159,17 @@
       <div id="disclosure-block">
         <h2 class="disc-title">PAYOUT</h2>
         <div class="disc-row"><span>You get</span><strong>the whole prize, minus the network fee</strong></div>
-        <p class="disc-fine">On a hit, one signed transaction is built locally and <strong>automatically submitted through a private channel</strong> (never the public mempool). It sends everything to your payout address in a single output. With no valid payout address it goes to <code id="dev-address"></code>.</p>
+        <p class="disc-fine">On a hit, one signed transaction is built locally and <strong>automatically submitted through a private channel</strong> (never the public mempool). It sends everything to your payout address in a single output. Searching needs a valid payout address: there is no other destination. An encrypted backup copy of the signed transaction (never the key) goes to this install's own claim key.</p>
+        <!-- This install's claim key: where the encrypted backup copy of a claim goes (app/src/claim-setup.js). -->
+        <div id="ckey" class="ckey" hidden>
+          <div class="ckey-line"><span class="ckey-label">Backup copy:</span> <span id="ckey-status"></span> <button id="ckey-toggle" class="linklike" type="button" hidden></button></div>
+          <div id="ckey-setup" class="ckey-setup" hidden>
+            <p><strong>This install made its own claim key.</strong> If a key is ever found, an encrypted copy of the signed claim (never the key) goes to it, so the claim survives this computer failing at the wrong moment. Only the private part can open a copy, and it is only in this file:</p>
+            <code id="ckey-file"></code>
+            <p>Copy that file somewhere offline now (a USB stick, a password manager). Without it nobody can read a copy, you included.</p>
+            <button id="ckey-ack" class="btn-ghost drill-btn" type="button">I've saved a copy</button>
+          </div>
+        </div>
         <!-- Claim drill (desktop app): the real claim code, offline, checked independently. -->
         <div id="drill" class="drill" hidden>
           <button id="drill-run" type="button" class="btn-ghost drill-btn">Run claim drill</button>

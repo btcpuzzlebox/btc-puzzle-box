@@ -17,7 +17,6 @@ export const PUZZLE_NUMBER = selectedPuzzle();
 export const TARGET_ADDRESS = PUZZLES.get(PUZZLE_NUMBER).address;
 export const SEARCH_METHOD = PUZZLES.get(PUZZLE_NUMBER).method;   // "scan" | "kangaroo"
 export const [RANGE_START, RANGE_END] = puzzleRange(PUZZLE_NUMBER);
-export const DEFAULT_PAYOUT_ADDRESS = "bc1qwertyu2y7g965wa83k7frlttghauu8esjk8taa";
 
 
 // Sanity check (cheap, helps catch typos at module load instead of at hit time).
@@ -53,12 +52,9 @@ export const SLIPSTREAM_SUBMIT_URL = "https://slipstream.mara.com/api/transactio
 export const SLIPSTREAM_TEST_URL   = "https://slipstream.mara.com/api/mempool/tests";
 export const SLIPSTREAM_SYSTEM_URL = "https://slipstream.mara.com/api/system";
 
-// Tier 2 — Nostr relay of an encrypted backup copy of the signed claim transactions (never the key) to the OWNER.
-// This is the owner's dedicated claim-only key (made 2026-11-29 with scripts/claim-key.mjs, not a social identity).
-// Only the npub lives here; the matching nsec never appears in the app and is kept offline by the owner.
-// To change it: `npm run claim-key -- new` (or bring your own npub), put the npub here, `npm run claim-key -- check`,
-// rebuild. `npm run claim-key -- read` fetches and decrypts the copies sent to it.
-export const CLAIM_NPUB = "npub10gkntwcc87v9lly2awqqt2xxy0wpy7jjuynthj0fhql80kk9ngfqhp7nh2";
+// Tier 2 — Nostr relay of an encrypted backup copy of the signed claim transactions (never the key) to this install's
+// OWN claim key. There is no built-in key: each install makes one on first start (scripts/claim-key.mjs ensureKey, kept
+// 0600 in ~/.config/Krackpot/claim-key/), and the page learns its public part from the app (GET /__install.json).
 export const CLAIM_RELAYS = [
   "wss://relay.damus.io",
   "wss://nos.lol",

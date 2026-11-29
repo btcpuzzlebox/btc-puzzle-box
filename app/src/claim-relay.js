@@ -8,8 +8,8 @@
 // plus a `tier1` status note saying whether the browser's own Rebar submission
 // already succeeded. The private key is NEVER included.
 //
-// The payload is NIP-44 encrypted and NIP-59 gift-wrapped (kind 1059) to
-// CLAIM_NPUB with a fresh throwaway sender key, then published to CLAIM_RELAYS.
+// The payload is NIP-44 encrypted and NIP-59 gift-wrapped (kind 1059) to THIS INSTALL'S claim key (made on first start,
+// see scripts/claim-key.mjs; set with setClaimRecipient) with a fresh throwaway sender key, then published to CLAIM_RELAYS.
 // wss:// WebSocket connections are exempt from CORS, so this runs straight from
 // the browser to any relay. See docs/claim-privacy.md.
 //
@@ -17,7 +17,12 @@
 // reached by a static chain from main.js). claim-libs.js loads it from the vendored, hash-verified bundle in app/vendor,
 // or from the pinned CDN only if `npm run vendor:claim` has never been run. It also owns the load deadline and clears
 // its cache on any failure, so one transient problem cannot become permanent for the session.
-import { CLAIM_NPUB, CLAIM_RELAYS } from "./config.js";
+import { CLAIM_RELAYS } from "./config.js";
+
+// This install's claim key (npub), from the app (GET /__install.json). null: no key, or the backup copy is switched off.
+let RECIPIENT_NPUB = null;
+export const setClaimRecipient = (npub) => { RECIPIENT_NPUB = typeof npub === "string" && /^npub1[02-9ac-hj-np-z]{58}$/.test(npub) ? npub : null; return RECIPIENT_NPUB; };
+export const claimRecipient = () => RECIPIENT_NPUB;
 import { loadNostrTools } from "./claim-libs.js";
 
 export const PAYLOAD_VERSION = 1;
@@ -47,22 +52,22 @@ export const buildClaimPayload = ({ shield, standard, tier1, context } = {}) => 
   },
 });
 
-// Resolve the recipient hex pubkey from CLAIM_NPUB (or an override, for tests).
+// Resolve the recipient hex pubkey from this install's claim key (or an override, for tests).
 // The override skips the nip19 decode but NOT the module load: giftWrapClaim already
 // awaited it for generateSecretKey and nip59 before calling this.
 const claimPubkeyHex = async (override) => {
   if (override) return override;
-  if (!CLAIM_NPUB) throw new Error("CLAIM_NPUB is not configured");
+  if (!RECIPIENT_NPUB) throw new Error("this install has no claim key (the backup copy is off)");
   const { nip19 } = await loadNostrTools();
-  const d = nip19.decode(CLAIM_NPUB);
-  if (d.type !== "npub") throw new Error(`CLAIM_NPUB is not an npub (got ${d.type})`);
+  const d = nip19.decode(RECIPIENT_NPUB);
+  if (d.type !== "npub") throw new Error(`the claim key is not an npub (got ${d.type})`);
   return d.data;
 };
 
 // NIP-44 encrypt + NIP-59 gift-wrap the payload to the claim key, signed by a
 // fresh throwaway key (the user has no persistent Nostr identity, and we want
 // none). Resolves to the signed kind-1059 gift-wrap event. `recipientHex` overrides
-// CLAIM_NPUB for testing only.
+// this install's claim key, for testing only.
 //
 // ASYNC because it loads nostr-tools on demand (see the top of this file), so it can
 // now fail on a network problem rather than only on bad input. Callers must treat

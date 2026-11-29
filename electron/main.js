@@ -364,9 +364,10 @@ async function startNativeEngine() {
 
 // ---------------------------------------------------------------- claim drill (offline check of the claim path)
 let drillRunning = null;
+let claimKey = null;   // { npub, file, created } of this install (scripts/claim-key.mjs ensureKey)
 function startClaimDrill(source = 'tray') {
   if (drillRunning) return drillRunning;
-  drillRunning = runClaimDrill({ root: unpackedDir(ROOT), dest: isValidBitcoinAddress(cfg.pay) ? cfg.pay : '', reportDir: path.join(app.getPath('userData'), 'claim-drills') })
+  drillRunning = runClaimDrill({ root: unpackedDir(ROOT), dest: isValidBitcoinAddress(cfg.pay) ? cfg.pay : '', npub: claimKey ? claimKey.npub : '', reportDir: path.join(app.getPath('userData'), 'claim-drills') })
     .then((r) => {
       cfg.lastDrill = { at: r.at, ok: r.ok, summary: r.summary, dest: r.dest }; save();
       console.log(`[Krackpot] claim drill: ${r.ok ? 'PASSED' : 'FAILED'} ${r.summary}${r.reportFile ? ` (${r.reportFile})` : ''}`);
@@ -424,6 +425,8 @@ function refresh() {
     { label: `Engine: ${useNative ? 'native CUDA' : 'WebGPU (browser)'}`, enabled: false },
     { label: 'Vanity address search…', click: () => openVanityWindow() },
     { label: drillRunning ? 'Claim drill: running…' : 'Run claim drill (offline check of the claim)', enabled: !drillRunning, click: () => startClaimDrill('tray') },
+    { label: claimKey ? `Claim key: ${claimKey.npub.slice(0, 12)}…${claimKey.npub.slice(-6)}` : 'Claim key: none (no backup copy)', enabled: false },
+    ...(claimKey ? [{ label: 'Open claim key folder (back it up offline)', click: () => shell.openPath(path.dirname(claimKey.file)) }] : []),
     ...(cfg.lastDrill ? [{ label: `Last claim drill: ${cfg.lastDrill.ok ? 'passed' : 'FAILED'} ${String(cfg.lastDrill.summary).split(' ')[0]}, ${String(cfg.lastDrill.at).slice(0, 10)}`, enabled: false }] : []),
     { type: 'separator' },
     { label: 'Start search automatically on launch', type: 'checkbox', checked: cfg.autoStartSearch, click: (i) => setAutoStartSearch(i.checked) },
@@ -497,10 +500,17 @@ app.whenReady().then(async () => {
     (_d, cb) => cb({ cancel: true }));
   session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === 'clipboard-sanitized-write'));
 
+  // this install's claim key (made on first start, never overwritten; yours is kept): the page gets its PUBLIC part only
   try {
-    web = await startServer({ root: WEB_ROOT, port: cfg.port, onLog: onLogLine });
+    const { ensureKey } = await import(pathToFileURL(path.join(unpackedDir(ROOT), 'scripts', 'claim-key.mjs')).href);
+    claimKey = await ensureKey(path.join(app.getPath('userData'), 'claim-key'));
+    console.log(`[Krackpot] claim key: ${claimKey.npub}${claimKey.created ? ' (new)' : ''}`);
+  } catch (e) { claimKey = null; console.error('[Krackpot] no claim key (the backup copy of a claim is off):', e.message); }
+  const install = () => ({ claimNpub: claimKey ? claimKey.npub : null, claimKeyFile: claimKey ? claimKey.file : null });
+  try {
+    web = await startServer({ root: WEB_ROOT, port: cfg.port, onLog: onLogLine, install });
   } catch {
-    web = await startServer({ root: WEB_ROOT, port: 0, onLog: onLogLine });
+    web = await startServer({ root: WEB_ROOT, port: 0, onLog: onLogLine, install });
   }
   if (cfg.port !== web.port) { cfg.port = web.port; save(); }
   console.log(`[Krackpot] app served at ${web.origin} (GPU profile: ${profile}${profileLocked ? ', locked' : ''})`);

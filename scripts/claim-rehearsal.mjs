@@ -16,7 +16,7 @@ import fs from "node:fs";
 import { addressToScript, parseTx, verifySpend } from "./tx-verify.mjs";
 import { containsKey, hexOf, p2pkhScriptFor, randomScalar, syntheticUtxos } from "./rehearsal-lib.mjs";
 import { PUZZLE_UTXOS } from "../app/src/puzzle-utxos.js";
-import { TARGET_ADDRESS, DEFAULT_PAYOUT_ADDRESS, CLAIM_NPUB } from "../app/src/config.js";
+import { TARGET_ADDRESS } from "../app/src/config.js";
 import { claimLibsPreflight, loadNostrTools } from "../app/src/claim-libs.js";
 import { privToAddress } from "../app/src/reference/address.js";
 
@@ -55,7 +55,12 @@ const finish = (code) => {
 const USER_DESTS = [["P2PKH", "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2"], ["P2SH", "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy"],
   ["P2WPKH", "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"], ["P2WSH", "bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3"],
   ["P2TR", "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0"]];
-const DESTS = opt("--dest") ? [["your address", opt("--dest")]] : [...USER_DESTS, ["the default payout address (no payout address set)", DEFAULT_PAYOUT_ADDRESS]];
+const DESTS = opt("--dest") ? [["your address", opt("--dest")]] : USER_DESTS;
+// this install's claim key (--npub, or the key file `npm run claim-key -- new` makes); none: the relay copy is not rehearsed
+const CLAIM_KEY = (() => {
+  if (opt("--npub")) return opt("--npub");
+  try { return JSON.parse(fs.readFileSync(`${process.env.HOME}/.config/Krackpot/claim-key/claim-key.json`, "utf8")).npub; } catch { return null; }
+})();
 const SHIELD_ADDR = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";   // stands in for Shield's fee address (the real one comes from /info)
 
 // ---------------------------------------------------------------- 1. libraries
@@ -94,7 +99,6 @@ const verifyVariant = (label, built, expectOutputs, minFeeRate, maxFeeRate) => {
     bad.length ? bad.map((c) => `${c.name}: ${c.detail}`).join(" | ").slice(0, 400) : `fee ${v.fee} sats, ${v.vsize} vB, ${v.feeRate.toFixed(2)} sat/vB`);
   return v;
 };
-const fallbackScript = addressToScript(DEFAULT_PAYOUT_ADDRESS);
 for (const [kind, dest] of DESTS) {
   const std = await attempt(`standard variant to ${kind}`, () => claim.buildSignedTx({ privBigInt: priv, userAddress: dest, utxos }));
   if (std) {
@@ -189,21 +193,24 @@ if (C) {
   check("offline: the claim is queued for later, nothing is submitted", C.queued === true && rec.shield.length + rec.slip.length === subsBefore);
   check("offline: the queue entry holds the signed standard transaction", !!C.queueEntry && C.queueEntry.standardHex === C.variants.standard.hex);
 }
-const E = await attempt("claim with no payout address (default payout address as destination)", () => orch.orchestrateClaim(input(true, DEFAULT_PAYOUT_ADDRESS, true), deps("ok")));
-if (E) {
-  check("default-address fallback: flagged as such, the single output pays it", E.fellBackToDev === true && E.destination === DEFAULT_PAYOUT_ADDRESS);
-  verifyVariant("default-address fallback transaction", E.variants.standard, [{ script: fallbackScript }], RATE - 1, RATE + 3);
-}
+const F = await attempt("claim with the backup copy switched off", () => orch.orchestrateClaim({ ...input(true), backup: false }, deps("ok")));
+if (F) check("backup copy off: nothing is wrapped or published, the claim still goes to the pools", F.relay.off === true && !F.wrap && rec.published.length === publishedBefore + 1 && F.tier1.ok === true);
 
-// ---------------------------------------------------------------- 5. production wrap to the REAL recipient (local only)
-head("5. the relay copy addressed to the real recipient (built locally, never published)");
-const real = await attempt("wrapping to CLAIM_NPUB", () => relay.giftWrapClaim({ rehearsal: true, note: "claim rehearsal: ignore" }));
-if (real) {
-  const want = nostr.nip19.decode(CLAIM_NPUB).data;
-  check("it is a gift wrap (kind 1059) addressed to CLAIM_NPUB", real.kind === 1059 && real.tags.some((t) => t[0] === "p" && t[1] === want), `p tag ${String(real.tags && real.tags[0] && real.tags[0][1]).slice(0, 12)}...`);
-  check("id, pubkey and signature have the right shape", /^[0-9a-f]{64}$/.test(real.id) && /^[0-9a-f]{64}$/.test(real.pubkey) && /^[0-9a-f]{128}$/.test(real.sig));
-  check("created_at is randomized but recent (NIP-59)", Math.abs(Date.now() / 1000 - real.created_at) < 3 * 86400, `${Math.round((Date.now() / 1000 - real.created_at) / 3600)} h ago`);
-  check("the event is far below typical relay size limits", JSON.stringify(real).length < 60000, `${JSON.stringify(real).length} bytes`);
+// ---------------------------------------------------------------- 5. production wrap to this install's claim key (local only)
+head("5. the relay copy addressed to this install's claim key (built locally, never published)");
+if (!CLAIM_KEY) {
+  out("  (no claim key on this install: the backup copy is off, so there is nothing to address)");
+} else {
+  relay.setClaimRecipient(CLAIM_KEY);
+  check("this install's claim key is a valid npub", relay.claimRecipient() === CLAIM_KEY, CLAIM_KEY.slice(0, 16) + "...");
+  const real = await attempt("wrapping to this install's claim key", () => relay.giftWrapClaim({ rehearsal: true, note: "claim rehearsal: ignore" }));
+  if (real) {
+    const want = nostr.nip19.decode(CLAIM_KEY).data;
+    check("it is a gift wrap (kind 1059) addressed to this install's claim key", real.kind === 1059 && real.tags.some((t) => t[0] === "p" && t[1] === want), `p tag ${String(real.tags && real.tags[0] && real.tags[0][1]).slice(0, 12)}...`);
+    check("id, pubkey and signature have the right shape", /^[0-9a-f]{64}$/.test(real.id) && /^[0-9a-f]{64}$/.test(real.pubkey) && /^[0-9a-f]{128}$/.test(real.sig));
+    check("created_at is randomized but recent (NIP-59)", Math.abs(Date.now() / 1000 - real.created_at) < 3 * 86400, `${Math.round((Date.now() / 1000 - real.created_at) / 3600)} h ago`);
+    check("the event is far below typical relay size limits", JSON.stringify(real).length < 60000, `${JSON.stringify(real).length} bytes`);
+  }
 }
 
 finish(0);

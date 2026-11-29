@@ -1,5 +1,5 @@
-// Build and sign the claim transaction. The whole prize goes to ONE address, the target wallet (the payout address the
-// user entered, or the default payout address when none was entered): every input is spent to that single output, minus
+// Build and sign the claim transaction. The whole prize goes to ONE address, the payout address the user entered (there
+// is no built-in fallback: searching needs a valid one): every input is spent to that single output, minus
 // the network fee. Nothing is split off.
 //
 // The Shield variant has one more output: Rebar Shield's fee, paid to Shield's own address (from its /info), which is how
@@ -10,7 +10,6 @@
 // which is embedded in src/puzzle-utxos.js by scripts/capture-utxos.mjs.
 
 import { loadBtcSigner } from "./claim-libs.js";
-import { DEFAULT_PAYOUT_ADDRESS } from "./config.js";
 import { normalizeFeeRate } from "./claim-fee.js";
 
 // Top-level await: this module is only imported on a hit (main.js), and a load failure there becomes the manual-claim
@@ -20,7 +19,6 @@ const { btc, hex } = await loadBtcSigner();
 
 export const DUST_LIMIT_SATS     = 546n;           // the payout output must stay above standard dust
 export const FEE_RATE_SAT_PER_VB = 69n;
-export const FALLBACK_ADDRESS    = DEFAULT_PAYOUT_ADDRESS;   // the target wallet when no valid payout address was entered
 
 const P2PKH_INPUT_VBYTES = 148n;
 const OUTPUT_VBYTES      = 34n;

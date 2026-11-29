@@ -14,12 +14,13 @@ const { spawn } = require('node:child_process');
 const ADDRESS = /^(1|3)[1-9A-HJ-NP-Za-km-z]{25,34}$|^bc1[02-9ac-hj-np-z]{11,87}$/;
 
 // root: the folder holding scripts/ and app/ (in a packaged app, the app.asar.unpacked copy)
-function runClaimDrill({ root, dest = '', reportDir, execPath = process.execPath, spawnFn = spawn, timeoutMs = 180000, now = () => new Date() } = {}) {
+function runClaimDrill({ root, dest = '', npub = '', reportDir, execPath = process.execPath, spawnFn = spawn, timeoutMs = 180000, now = () => new Date() } = {}) {
   return new Promise((resolve) => {
     const started = now();
     const args = ['--import', path.join(root, 'scripts', 'no-network.mjs'), path.join(root, 'scripts', 'claim-rehearsal.mjs'), '--json'];
     const useDest = typeof dest === 'string' && ADDRESS.test(dest.trim());
     if (useDest) args.push('--dest', dest.trim());
+    if (typeof npub === 'string' && /^npub1[02-9ac-hj-np-z]{58}$/.test(npub)) args.push('--npub', npub);   // this install's claim key
     let out = '', err = '', done = false, child;
     const finish = (r) => {
       if (done) return; done = true; clearTimeout(timer);

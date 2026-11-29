@@ -149,7 +149,7 @@ export async function cmdBuild({ dir, out, app, fetchFn, args, deps = {} }) {
   out(`    ${standard.userAmount} sats to ${dest}   (everything minus the fee, one output)`);
   out(`    ${standard.fee} sats fee, ${vs.vsize} vB, ${vs.feeRate.toFixed(2)} sat/vB   (${feeBasis})`);
   out(shieldNote);
-  out(`\nThe relay copy (encrypted, to CLAIM_NPUB) will be marked as a rehearsal.`);
+  out(`\nThe relay copy (encrypted to this install's claim key, if it has one) will be marked as a rehearsal.`);
   out(`Plan written to ${planFile(dir)}. If all of this is what you want, spend it with:`);
   out(`    node scripts/funded-rehearsal.mjs submit --yes-spend-real-bitcoin`);
   return plan;
@@ -176,8 +176,14 @@ export async function cmdSubmit({ dir, out, app, fetchFn, args, deps = {} }) {
   const payout = BigInt(plan.standard.userAmount), total = BigInt(plan.total), ex = expectations(plan);
   const sent = { slipstream: null, shield: null };
   const real = { submitShield: app.shield.submitToShield, submitSlipstream: app.slip.submitToSlipstream, publish: app.relay.publishClaim, ...deps };
+  // the relay copy goes to this install's own claim key (npm run claim-key -- new); none: no copy
+  const claimKey = deps.claimKey !== undefined ? deps.claimKey : (() => {
+    try { return JSON.parse(fs.readFileSync(path.join(os.homedir(), ".config", "Krackpot", "claim-key", "claim-key.json"), "utf8")).npub; } catch { return null; }
+  })();
+  if (claimKey) app.relay.setClaimRecipient(claimKey);
   const result = await app.orch.orchestrateClaim(
-    { priv: k.priv, privHex: k.privHex, addr: k.address, destination: plan.dest, fellBackToDev: false, utxos, feeRateSatPerVb: plan.feeRate, online: true },
+    { priv: k.priv, privHex: k.privHex, addr: k.address, destination: plan.dest, fellBackToDev: false, utxos, feeRateSatPerVb: plan.feeRate, online: true,
+      backup: !!claimKey || !!deps.wrap },
     {
       // (deps.buildStandard / deps.buildShield: tests only, to prove a faulty builder is stopped before anything is sent)
       buildStandard: (o) => (deps.buildStandard || app.claim.buildSignedTx)(o),

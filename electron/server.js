@@ -13,7 +13,7 @@ const MIME = {
   '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
 };
 
-function startServer({ root, port = 0, onLog = () => {} }) {
+function startServer({ root, port = 0, onLog = () => {}, install = () => ({}) }) {
   const host = '127.0.0.1';
   const rootResolved = path.resolve(root);
   let actualPort = 0;
@@ -49,6 +49,11 @@ function startServer({ root, port = 0, onLog = () => {} }) {
       return;
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'method not allowed');
+    // this install's public settings for the page (the claim key's PUBLIC part only; nothing secret is ever served)
+    if (pathname === '/__install.json') {
+      let body; try { body = JSON.stringify(install() || {}); } catch { body = '{}'; }
+      return send(res, 200, req.method === 'HEAD' ? '' : body, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    }
     if (pathname.includes('\0')) return send(res, 400, 'bad request');
 
     let file = path.join(rootResolved, pathname);

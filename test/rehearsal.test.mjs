@@ -40,15 +40,19 @@ const run = (tmp, args = ["--json"], env = {}) => {
 };
 const failedNames = (j) => j.results.filter((r) => !r.ok).map((r) => `${r.name} ${r.detail}`).join(" | ");
 
+// a throwaway claim key (its private part was discarded): the relay copy is addressed to it, like an install's own key
+const TEST_NPUB = "npub18zd53elwcxcjr4jenfh3utf893h93mmdsspluqarw7mwxvlttgsskdezrh";
+
 test("a correct claim passes every check, with every network call forbidden", () => {
-  const r = run(makeTree());
+  const r = run(makeTree(), ["--json", "--npub", TEST_NPUB]);
   assert.equal(r.status, 0, r.stderr + (r.json ? failedNames(r.json) : r.stdout));
   assert.equal(r.json.ok, true); assert.equal(failedNames(r.json), "");
   assert.ok(r.json.results.length >= 47, `only ${r.json.results.length} checks ran (a check was silently skipped?)`);
   const sections = new Set(r.json.results.map((x) => x.section.slice(0, 2)));
   for (const s of ["1.", "2.", "3.", "4.", "5."]) assert.ok(sections.has(s), `section ${s} missing`);
   const names = r.json.results.map((x) => x.name).join("\n");
-  for (const kind of ["P2PKH", "P2SH", "P2WPKH", "P2WSH", "P2TR", "default payout address"]) assert.ok(names.includes(kind), `no check for ${kind}`);
+  for (const kind of ["P2PKH", "P2SH", "P2WPKH", "P2WSH", "P2TR", "backup copy off", "addressed to this install's claim key"]) assert.ok(names.includes(kind), `no check for ${kind}`);
+  assert.ok(!/default payout address|developer/.test(names), "no built-in fallback address or developer copy any more");
 });
 
 test("broken signing is caught by the rehearsal, each by the right independent check", () => {

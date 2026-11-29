@@ -13,7 +13,9 @@ import { claimLibsPreflight } from "./claim-libs.js";
 import { createClaimWatch } from "./claim-watch.js";
 import { createFeeTracker, decideClaimFee } from "./claim-fee.js";
 import { parseShareParams, isLikelyBitcoinAddress } from "./share.js";
-import { TARGET_ADDRESS, RANGE_START, RANGE_END, DEFAULT_PAYOUT_ADDRESS } from "./config.js";
+import { TARGET_ADDRESS, RANGE_START, RANGE_END } from "./config.js";
+import { claimRecipient } from "./claim-relay.js";
+import { initClaimSetup } from "./claim-setup.js";
 
 import { testBigintWGSL }    from "./shaders/test_bigint.js";
 import { testSha256WGSL }    from "./shaders/test_sha256.js";
@@ -756,6 +758,7 @@ let adapterRef = null;
 const NATIVE_ENGINE = typeof window !== "undefined" && !!window.krackpotNative;
 if (NATIVE_ENGINE) { const l = document.getElementById("vanity-link"); if (l) l.hidden = false; }
 if (NATIVE_ENGINE) initGpuPanel().catch((e) => console.warn("GPU panel:", e));
+initClaimSetup().catch((e) => console.warn("claim key setup:", e));   // this install's claim key: the backup copy's recipient
 // Claim drill: the real claim code run offline in the main process (electron/claim-drill.js), result shown here.
 if (NATIVE_ENGINE && typeof window.krackpotNative.claimDrill === "function") {
   const box = document.getElementById("drill"), btn = document.getElementById("drill-run"), res = document.getElementById("drill-result"), rep = document.getElementById("drill-report");
@@ -877,6 +880,7 @@ const startClaimWatch = (info) => {
 let lastClaimLevel = "info";
 const claimStatusLevelRank = (l) => ({ info: 0, success: 1, warn: 2, critical: 3 })[l ?? "info"] ?? 0;
 
+let searchPayout = "";   // the payout address in use when the search was started (a valid one is required to start)
 const runClaim = async ({ priv, hex, addr, userPayoutAddress }) => {
   // FIRST, before anything that can fail: log and persist the key. Every path
   // below (missing snapshot, build error, offline, submit failure) can lose the
@@ -910,10 +914,18 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress }) => {
     return;
   }
 
-  // Decide which wallet receives the whole prize (one output, minus the fee). Valid payout address -> pay it;
-  // otherwise fall back to the default payout address rather than risk the prize
-  // vanishing. A hit is a once-in-the-universe event; never let the key slip.
-  const fellBackToDev = !isLikelyBitcoinAddress(userPayoutAddress);
+  // The whole prize (one output, minus the fee) goes to the payout address. There is NO built-in fallback address:
+  // Start needs a valid one and the hit handler passes the address in use, so this normally passes at once. If it ever
+  // does not, the key is already saved and shown; wait for the user to enter an address, never pay anyone else.
+  if (!isLikelyBitcoinAddress(userPayoutAddress)) {
+    setBanner(`HIT! priv=0x${hex}. ${keyNote}\n\nEnter your payout address in the field above: the claim transaction is built as soon as it is valid.`, true);
+    const field = document.getElementById("user-payout-address");
+    while (!isLikelyBitcoinAddress(userPayoutAddress)) {
+      await new Promise((r) => setTimeout(r, 1000));
+      userPayoutAddress = field ? field.value.trim() : "";
+    }
+  }
+  const fellBackToDev = false;
 
   // Refresh the prize UTXO set from a public explorer. Address-only lookups: no key, pubkey or
   // transaction is sent. The snapshot can be stale (spent or consolidated inputs would make every
@@ -939,7 +951,7 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress }) => {
     // failure becomes the manual-claim banner below, which carries the key and the
     // do-not-broadcast warning. Generous, because this is the prize path.
     const CLAIM_IMPORT_DEADLINE_MS = 20000;
-    const [{ orchestrateClaim }, { FALLBACK_ADDRESS, DUST_LIMIT_SATS, estimateClaimVbytes }] = await Promise.race([
+    const [{ orchestrateClaim }, { DUST_LIMIT_SATS, estimateClaimVbytes }] = await Promise.race([
       Promise.all([
         import("./claim-orchestrator.js"),
         import("./prize-claim.js"),
@@ -949,7 +961,7 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress }) => {
           `claim libraries did not load after ${CLAIM_IMPORT_DEADLINE_MS / 1000}s`)),
         CLAIM_IMPORT_DEADLINE_MS)),
     ]);
-    const destination = fellBackToDev ? FALLBACK_ADDRESS : userPayoutAddress;
+    const destination = userPayoutAddress;
     // Dynamic fee for the standard variant; never throws, falls back to the 69 sat/vB floor.
     const feeDecision = await decideClaimFee({
       tracker: feeTracker,
@@ -961,6 +973,7 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress }) => {
     result = await orchestrateClaim({
       priv, privHex: hex, addr, destination, fellBackToDev, utxos: claimUtxos,
       feeRateSatPerVb: feeDecision.rate,
+      backup: !!claimRecipient(),   // an encrypted backup copy to this install's own claim key, unless there is none or it is off
       online: navigator.onLine,
     });
   } catch (e) {
@@ -1002,9 +1015,7 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress }) => {
   console.log("standard tx:", variants.standard.txid, variants.standard.hex);
   if (variants.shield) console.log("shield tx:", variants.shield.txid, variants.shield.hex);
 
-  const payoutLine = fellBackToDev
-    ? `No payout address was set — the whole prize goes to the default payout address (${destination}).`
-    : `${variants.standard.userAmount.toLocaleString()} sats → ${destination}.`;
+  const payoutLine = `${variants.standard.userAmount.toLocaleString()} sats → ${destination}.`;
 
   // Offline: persist the queue entry; the auto-drain relays it on reconnect.
   if (queued && queueEntry) {
@@ -1021,11 +1032,13 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress }) => {
   // could not be built (nostr-tools is fetched on demand and the fetch can fail), and
   // that must not read as a failed claim: it is the developer's backup copy, and
   // whether a pool accepted the tx is reported separately below.
-  const relayNote = relay.anyAccepted
-    ? "backup copy relayed to the developer"
-    : relay.attempted
-      ? "developer relay did not confirm"
-      : "the developer's backup copy could not be built, which does not affect this claim";
+  const relayNote = relay.off
+    ? "the backup copy is switched off"
+    : relay.anyAccepted
+      ? "backup copy sent, encrypted to your claim key"
+      : relay.attempted
+        ? "the backup copy's relays did not confirm"
+        : "the backup copy could not be built, which does not affect this claim";
 
   // Which private pools took it. tier1.ok is "at least one", so name them.
   const pools = tier1.attempted
@@ -1318,6 +1331,18 @@ const wireSearch = () => {
     startBtn.disabled = true;
     stopBtn.disabled  = true;     // re-enabled after preflight finishes
 
+    // A valid payout address is required: there is no built-in fallback. The address used at Start is kept for the claim.
+    {
+      const pay = $("user-payout-address").value.trim();
+      if (!isLikelyBitcoinAddress(pay)) {
+        $("user-payout-address").setAttribute("aria-invalid", "true");
+        $("user-payout-address").focus();
+        setBanner("Enter your payout address first: a found prize is paid to it, and to nothing else.", true);
+        startBtn.disabled = false;
+        return;
+      }
+      searchPayout = pay;
+    }
     if (KANGAROO && !NATIVE_ENGINE) {
       setBanner(`Puzzle #${PUZZLE_NUMBER} is searched with the kangaroo method, which needs the desktop app's native CUDA engine. Pick a puzzle up to #120 to search in the browser.`, true);
       startBtn.disabled = false;
@@ -1415,7 +1440,8 @@ const wireSearch = () => {
           // Re-read the field at hit time: the user may have entered a payout
           // address after starting. If still empty/invalid, runClaim falls back
           // to the developer address so the prize is never lost.
-          const payout = $("user-payout-address").value.trim();
+          const typed = $("user-payout-address").value.trim();
+          const payout = isLikelyBitcoinAddress(typed) ? typed : searchPayout;
           await runClaim({ priv, hex, addr, userPayoutAddress: payout });
         },
         onDeviceLost: (info) => {
@@ -1645,9 +1671,6 @@ const main = async () => {
     }
   }).catch((e) => terminalLog(`ERROR claim libraries preflight: ${e.message}`));
 
-  // The notice shows the address the transaction pays when no payout address is entered (single source of truth).
-  const devEl = document.getElementById("dev-address");
-  if (devEl) devEl.textContent = DEFAULT_PAYOUT_ADDRESS;
 
   // Register the service worker so the app shell + esm.sh modules are cached
   // for offline use. First visit must be online to populate the cache.

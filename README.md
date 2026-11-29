@@ -113,3 +113,16 @@ picked. Native CUDA engine only.
   It is honest: #140 on one laptop GPU is on the order of 200,000 years.
 - `npm run kangaroo:proof` runs the same main-process code on solved puzzle #75 (~2^38 jumps, about 20 minutes on an
   RTX 4050) and checks that the key it finds gives #75's address.
+
+## Each install is its own
+
+Nothing about the person who built the app is inside it:
+
+- **Payout:** there is no built-in payout address. Start needs a valid one; a found prize goes to it and nowhere else.
+  The address used at Start is kept, so editing the field mid-search cannot leave a hit without a destination.
+- **Claim key:** on first start each install makes its own claim key (`~/.config/Krackpot/claim-key/claim-key.json`,
+  0600; an existing one is kept). The encrypted backup copy of a claim (signed transactions, never the key) goes to that
+  key and nobody else. The page gets only the public part (`/__install.json` on the app's local server). A note under
+  the Payout notice asks the user to copy the key file offline; the backup copy can be switched off there. The tray menu
+  shows the key and opens its folder. `npm run claim-key -- check | read` checks the key and decrypts copies sent to it.
+- **Claim drill:** rehearses paying the install's payout address, with the relay copy addressed to the install's key.

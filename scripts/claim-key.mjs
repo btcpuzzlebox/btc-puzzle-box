@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Your own claim key: the Nostr key the app encrypts its backup copy of a claim to (CLAIM_NPUB in app/src/config.js).
+// This install's claim key: the Nostr key the app encrypts its backup copy of a claim to. Every install has its own,
+// made on first start (electron/main.js calls ensureKey) or with `new` below; the app only ever reads its public part.
 // A copy never contains the private key of the puzzle; it holds the signed claim transactions, so that if this computer
 // dies right after a hit, the claim can still be submitted. Only the holder of the claim key's PRIVATE part (nsec) can
 // read it. Keep that part offline; the app only ever needs the public part (npub).
@@ -7,7 +8,7 @@
 //   node scripts/claim-key.mjs new      make a dedicated key pair (once), stored 0600 in ~/.config/Krackpot/claim-key/;
 //                                       proves it works (encrypts a test copy to the npub, decrypts it with the nsec),
 //                                       prints the npub only
-//   node scripts/claim-key.mjs check    is CLAIM_NPUB in app/src/config.js the stored key?
+//   node scripts/claim-key.mjs check    does the stored key pair work (and print its npub)?
 //   node scripts/claim-key.mjs read     fetch the copies sent to your key from the claim relays and decrypt them
 //                                       (network: connects to CLAIM_RELAYS)
 import fs from "node:fs";
@@ -15,14 +16,15 @@ import os from "node:os";
 import path from "node:path";
 import { loadNostrTools } from "../app/src/claim-libs.js";
 import { giftWrapClaim, buildClaimPayload } from "../app/src/claim-relay.js";
-import { CLAIM_NPUB, CLAIM_RELAYS } from "../app/src/config.js";
+import { CLAIM_RELAYS } from "../app/src/config.js";
 
 const DIR = process.env.CLAIM_KEY_DIR || path.join(os.homedir(), ".config", "Krackpot", "claim-key");
 const FILE = path.join(DIR, "claim-key.json");
+export const keyFile = (dir = DIR) => path.join(dir, "claim-key.json");
 
 
-const load = () => {
-  const k = JSON.parse(fs.readFileSync(FILE, "utf8"));
+const load = (file = FILE) => {
+  const k = JSON.parse(fs.readFileSync(file, "utf8"));
   if (!/^npub1/.test(k.npub) || !/^nsec1/.test(k.nsec)) throw new Error(`${FILE} is damaged`);
   return k;
 };
@@ -37,15 +39,25 @@ export const selfTest = async (npub, nsec) => {
   return wrap.kind === 1059 && JSON.parse(rumor.content).puzzle === 0;
 };
 
-export async function cmdNew(out = console.log) {
-  fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
-  if (fs.existsSync(FILE)) { const k = load(); out(`A claim key already exists (${FILE}). Its public key:\n\n    ${k.npub}\n`); return k; }
+// The install's claim key: the existing one, or a new one (tested end to end before it is kept). Never overwrites.
+// Returns { npub, file, created } (the private part stays in the file).
+export async function ensureKey(dir = DIR) {
+  const file = keyFile(dir);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (fs.existsSync(file)) return { npub: load(file).npub, file, created: false };
   const { generateSecretKey, getPublicKey, nip19 } = await loadNostrTools();
   const sk = generateSecretKey();
   const k = { npub: nip19.npubEncode(getPublicKey(sk)), nsec: nip19.nsecEncode(sk), pubkeyHex: getPublicKey(sk), created: new Date().toISOString(),
               note: "BTC Puzzle Box claim key. The nsec decrypts the backup copy of a claim. Keep a copy offline; never paste it anywhere." };
-  fs.writeFileSync(FILE, JSON.stringify(k, null, 1) + "\n", { mode: 0o600, flag: "wx" });
-  if (!(await selfTest(k.npub, k.nsec))) throw new Error("the new key failed its own test; nothing should use it");
+  if (!(await selfTest(k.npub, k.nsec))) throw new Error("a new claim key failed its own test; it was not kept");
+  fs.writeFileSync(file, JSON.stringify(k, null, 1) + "\n", { mode: 0o600, flag: "wx" });
+  return { npub: k.npub, file, created: true };
+}
+
+export async function cmdNew(out = console.log) {
+  const r = await ensureKey();
+  if (!r.created) { out(`A claim key already exists (${r.file}). Its public key:\n\n    ${r.npub}\n`); return r; }
+  const k = load(r.file);
   out(`New claim key written to ${FILE} (0600). Test copy encrypted to it and decrypted: OK.\n\nIts PUBLIC key (this goes into the app):\n\n    ${k.npub}\n`);
   out(`The private key (nsec) is in that file only. Copy the file to an offline place (a USB stick, a password manager);`);
   out(`anyone with the nsec can read your claim copies, and without it nobody can, including you.`);
@@ -54,10 +66,10 @@ export async function cmdNew(out = console.log) {
 
 export async function cmdCheck(out = console.log) {
   const k = load();
-  const same = CLAIM_NPUB === k.npub;
-  out(same ? `CLAIM_NPUB is your claim key (${k.npub}).` : `CLAIM_NPUB is NOT your stored key.\n  config: ${CLAIM_NPUB}\n  yours:  ${k.npub}`);
-  out((await selfTest(k.npub, k.nsec)) ? "Your key pair works (test copy encrypted and decrypted)." : "Your key pair FAILED its test.");
-  return same;
+  const ok = await selfTest(k.npub, k.nsec);
+  out(`This install's claim key: ${k.npub} (${FILE})`);
+  out(ok ? "The key pair works (test copy encrypted and decrypted)." : "The key pair FAILED its test.");
+  return ok;
 }
 
 export async function cmdRead(out = console.log, { relays = CLAIM_RELAYS, timeoutMs = 10000 } = {}) {

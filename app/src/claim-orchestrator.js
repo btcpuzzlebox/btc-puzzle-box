@@ -38,7 +38,8 @@ const capError = (e) => String(e && e.message ? e.message : e).slice(0, 200);
 
 export const orchestrateClaim = async (input, deps = {}) => {
   const {
-    priv, privHex, addr, destination, fellBackToDev, utxos, feeRateSatPerVb,
+    priv, privHex, addr, destination, fellBackToDev = false, utxos, feeRateSatPerVb,
+    backup = true,   // false: no encrypted backup copy (no claim key on this install, or the user switched it off)
     online = (typeof navigator !== "undefined" ? navigator.onLine : true),
   } = input;
   const {
@@ -123,15 +124,19 @@ export const orchestrateClaim = async (input, deps = {}) => {
   const payload = buildPayload({ shield, standard, tier1, context });
   let wrapped = null;
   let wrapError = null;
-  try {
-    wrapped = await withWrapDeadline(wrap(payload, { createdAt: ts }), "gift-wrap");
-  } catch (e) {
-    wrapError = capError(e);
+  if (backup) {
+    try {
+      wrapped = await withWrapDeadline(wrap(payload, { createdAt: ts }), "gift-wrap");
+    } catch (e) {
+      wrapError = capError(e);
+    }
   }
 
   let relay = { attempted: false };
   let queued = false;
-  if (wrapError) {
+  if (!backup) {
+    relay = { attempted: false, off: true };
+  } else if (wrapError) {
     relay = { attempted: false, error: `gift-wrap failed: ${wrapError}` };
     queued = !online;
   } else if (online) {

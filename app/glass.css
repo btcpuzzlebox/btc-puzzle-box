@@ -210,3 +210,11 @@ button:disabled, .btn-primary:disabled {
 .drill-btn { padding: 8px 14px; font-size: 13px; }
 .drill-result { flex: 1 1 220px; font-size: 12px; line-height: 1.5; color: var(--muted); }
 .drill-result.ok { color: var(--pass); } .drill-result.bad { color: var(--fail); font-weight: 600; }
+
+/* ---- Claim key / backup copy ---- */
+.ckey { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--soft); }
+.ckey-label { color: var(--muted); }
+.ckey-line .linklike { font-size: 12px; }
+.ckey-setup { margin-top: 10px; padding: 12px 14px; border-radius: 12px; background: rgba(251, 191, 36, 0.08); border: 1px solid rgba(251, 191, 36, 0.35); color: var(--text); }
+.ckey-setup p { margin: 0 0 8px; line-height: 1.5; }
+.ckey-setup code { display: block; margin: 0 0 8px; font-family: var(--font-mono); overflow-wrap: anywhere; color: var(--accent); }

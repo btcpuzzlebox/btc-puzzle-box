@@ -178,6 +178,10 @@ test('packaged app: page modules are imported from app.asar.unpacked', () => {
   for (const f of ['app/src/vanity-pattern.js', 'app/src/reference/address.js', 'app/src/kangaroo.js', 'app/package.json', 'app/vendor/MANIFEST.json', 'scripts/claim-rehearsal.mjs', 'scripts/no-network.mjs']) {
     assert.ok(covers(f), `${f} is unpacked (imported as an ES module, or run by the claim drill)`);
   }
+  // every script the app itself runs must be in the package at all
+  for (const f of ['scripts/claim-rehearsal.mjs', 'scripts/tx-verify.mjs', 'scripts/rehearsal-lib.mjs', 'scripts/no-network.mjs', 'scripts/claim-key.mjs']) {
+    assert.ok(pj.build.files.includes(f), `${f} is packaged (the app runs or imports it)`);
+  }
   assert.ok(fs.existsSync(path.join(ROOT, 'app/src/reference/address.js')));
 });
 
