@@ -40,6 +40,16 @@ function setupNative({ ipcMain, engine, getWebContents, isTrustedUrl, userDataDi
   }));
   ipcMain.handle('native:stop', guard(() => { if (engine.kind !== 'vanity') engine.stopSearch(); return true; }));   // the puzzle page must not end a vanity search
   ipcMain.handle('native:throttle', guard((n) => { engine.setThrottle(n); return true; }));
+  // multi-GPU: the list with live stats, and per-GPU settings (enabled, duty; duty null = follow the global throttle)
+  ipcMain.handle('native:gpus', guard(() => (typeof engine.gpuList === 'function' ? engine.gpuList() : [])));
+  ipcMain.handle('native:gpu-set', guard((o) => {
+    if (typeof engine.configure !== 'function') throw new Error('this engine has one GPU');
+    if (!o || !Number.isInteger(o.index)) throw new Error('invalid parameters');
+    const change = {};
+    if (typeof o.enabled === 'boolean') change.enabled = o.enabled;
+    if (o.duty === null || Number.isInteger(o.duty)) change.duty = o.duty;
+    return engine.configure(o.index, change);
+  }));
 }
 
 module.exports = { setupNative, saveFoundKey };

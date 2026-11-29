@@ -1,0 +1,183 @@
+'use strict';
+// electron/engine-pool.js: several GPUs behind one engine interface. Fake engines stand in for the CUDA workers here;
+// the last test runs the pool against two REAL CPU workers.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const { EventEmitter } = require('node:events');
+const { EnginePool, listDevices, readGpuSensors } = require('../electron/engine-pool');
+
+class FakeEngine extends EventEmitter {
+  constructor(dev, { fail = false } = {}) { super(); this.dev = dev; this.calls = []; this.fail = fail; this.duty = null; }
+  start() { return this.fail ? new Promise(() => {}) : Promise.resolve({ ev: 'ready', gpu: this.dev.name, selftest: 'ok', engine: 'cuda' }); }
+  startSearch(p) { this.calls.push(['start', p]); this.duty = p.throttle; }
+  startVanity(plan, duty) { this.calls.push(['vanity', plan.want]); this.duty = duty; }
+  stopSearch() { this.calls.push(['stop']); }
+  setThrottle(n) { this.calls.push(['throttle', n]); this.duty = n; }
+  shutdown() { return Promise.resolve(); }
+  say(m, kind) { this.emit('event', m, kind); }
+}
+const DEVS = [{ index: 0, name: 'GPU A', pci: '00000000:01:00.0' }, { index: 1, name: 'GPU B', pci: '00000000:02:00.0' }, { index: 2, name: 'GPU C', pci: '00000000:03:00.0' }];
+const P = { rangeStart: '400000000000000000', rangeEnd: '7fffffffffffffffff', pkh: 'f6f5431d25bbf7b12e8add9af5e3475c44a0a5b8' };
+const tick = () => new Promise((r) => setImmediate(r));
+const mk = (opts = {}) => {
+  const engines = [];
+  const pool = new EnginePool({ devices: opts.devices || DEVS, settings: opts.settings || {}, statsEveryMs: 0, log: () => {},
+    onSettings: opts.onSettings, makeEngine: (d) => { const e = new FakeEngine(d, (opts.fail || {})[d.index]); engines[d.index] = e; return e; } });
+  const events = []; pool.on('event', (m, k) => events.push({ m, k }));
+  return { pool, engines, events, last: (ev) => [...events].reverse().find((e) => e.m.ev === ev) };
+};
+const starts = (e) => e.calls.filter((c) => c[0] === 'start').length;
+
+test('every enabled GPU searches; progress is summed, and a worker restart is neither lost nor double counted', async () => {
+  const { pool, engines, events } = mk();
+  const first = await pool.start(); await tick();
+  assert.ok(first.gpu, 'ready as soon as the first GPU is (the page is not held up by a slow one)');
+  assert.match((await pool.whenReady()).gpu, /3 GPUs: GPU A, GPU B, GPU C/, 'and describes every GPU once they are up');
+  pool.startSearch(P);
+  assert.deepEqual(engines.map(starts), [1, 1, 1]);
+  engines[0].say({ ev: 'progress', total: '1000', rate: 100 });
+  engines[1].say({ ev: 'progress', total: '500', rate: 50 });
+  engines[1].say({ ev: 'progress', total: '800', rate: 60 });
+  engines[1].say({ ev: 'progress', total: '200', rate: 60 });      // worker 1 restarted: counts from 0 again
+  const p = events.filter((e) => e.m.ev === 'progress').map((e) => e.m);
+  assert.deepEqual(p.map((m) => m.total), ['1000', '1500', '1800', '2000']);
+  assert.equal(p.at(-1).rate, 160, 'speeds of the running GPUs add up');
+  const g = pool.gpuList();
+  assert.deepEqual(g.map((x) => x.total), ['1000', '1000', '0']);
+});
+
+test('the first hit stops every other GPU and is reported once', async () => {
+  const { pool, engines, events } = mk();
+  await pool.start(); await tick();
+  pool.startSearch(P);
+  engines[2].say({ ev: 'hit', priv: 'abc' });
+  assert.equal(events.filter((e) => e.m.ev === 'hit').length, 1);
+  assert.equal(events.find((e) => e.m.ev === 'hit').m.gpu, 2);
+  assert.deepEqual(engines.map((e) => e.calls.filter((c) => c[0] === 'stop').length), [1, 1, 0]);
+  assert.equal(pool.kind, null);
+});
+
+test('Stop waits for every GPU, then reports one stopped event', async () => {
+  const { pool, engines, events } = mk();
+  await pool.start(); await tick();
+  pool.startSearch(P); pool.stopSearch();
+  engines[0].say({ ev: 'stopped', reason: 'stop' });
+  engines[1].say({ ev: 'stopped', reason: 'stop' });
+  assert.equal(events.filter((e) => e.m.ev === 'stopped').length, 0, 'not before the last GPU');
+  engines[2].say({ ev: 'stopped', reason: 'stop' });
+  const st = events.filter((e) => e.m.ev === 'stopped');
+  assert.equal(st.length, 1); assert.equal(st[0].m.reason, 'stop'); assert.equal(pool.kind, null);
+});
+
+test('one GPU failing for good is taken out; the others go on; all failing is permanent', async () => {
+  const { pool, engines, events } = mk();
+  await pool.start(); await tick();
+  pool.startSearch(P);
+  engines[1].say({ ev: 'fatal', msg: 'self-test failed', permanent: true });
+  assert.match(events.at(-1).m.msg, /GPU 1 \(GPU B\) stopped working.*other GPUs carry on/);
+  assert.equal(pool.gpuList()[1].state, 'failed');
+  engines[0].say({ ev: 'fatal', msg: 'driver gone', permanent: true });
+  engines[2].say({ ev: 'fatal', msg: 'driver gone', permanent: true });
+  const f = events.filter((e) => e.m.ev === 'fatal' && e.m.permanent);
+  assert.equal(f.length, 1); assert.match(f[0].m.msg, /every GPU failed/);
+});
+
+test('GPUs can be switched off and on mid-search; at least one always stays on; settings are saved', async () => {
+  const saved = [];
+  const { pool, engines } = mk({ onSettings: (s) => saved.push(s) });
+  await pool.start(); await tick();
+  pool.startSearch(P);
+  pool.configure(1, { enabled: false });
+  assert.equal(engines[1].calls.at(-1)[0], 'stop');
+  assert.equal(pool.gpuList()[1].state, 'disabled');
+  pool.configure(1, { enabled: true });
+  assert.equal(starts(engines[1]), 2, 'rejoins the running search');
+  pool.configure(0, { enabled: false }); pool.configure(1, { enabled: false });
+  assert.throws(() => pool.configure(2, { enabled: false }), /at least one GPU/i);
+  assert.deepEqual(saved.at(-1), { 0: { enabled: false }, 1: { enabled: false }, 2: { enabled: true } });
+});
+
+test('a GPU switched off in the settings is not started; switching it on starts its worker', async () => {
+  const { pool, engines } = mk({ settings: { 1: { enabled: false } } });
+  await pool.start(); await tick();
+  assert.equal(engines[1], undefined, 'no worker for a disabled GPU');
+  pool.startSearch(P);
+  pool.configure(1, { enabled: true }); await tick();
+  assert.equal(starts(engines[1]), 1, 'started and joined the search once ready');
+});
+
+test('duty: per GPU, or following the global throttle', async () => {
+  const { pool, engines } = mk({ settings: { 2: { duty: 40 } } });
+  await pool.start(); await tick();
+  pool.setThrottle(70);
+  pool.startSearch(P);
+  assert.deepEqual(engines.map((e) => e.duty), [70, 70, 40]);
+  pool.configure(0, { duty: 25 });
+  pool.setThrottle(90);
+  assert.deepEqual(engines.map((e) => e.duty), [25, 90, 40]);
+  pool.configure(0, { duty: null });   // back to following the global throttle
+  assert.equal(engines[0].duty, 90);
+  assert.throws(() => pool.configure(0, { duty: 0 }), /1\.\.100/);
+});
+
+test('vanity: all GPUs search, exactly `want` keys are reported, then everything stops once', async () => {
+  const { pool, engines, events } = mk();
+  await pool.start(); await tick();
+  const plan = { mode: 2, windows: [], residues: ['5'], sufMod: '3364', want: 2 };
+  pool.startVanity(plan, 100);
+  assert.deepEqual(engines.map((e) => e.calls.filter((c) => c[0] === 'vanity').length), [1, 1, 1]);
+  engines[0].say({ ev: 'vhit', priv: 'a', addr: 'x' }, 'vanity');
+  engines[1].say({ ev: 'vhit', priv: 'b', addr: 'y' }, 'vanity');
+  engines[2].say({ ev: 'vhit', priv: 'c', addr: 'z' }, 'vanity');   // same instant on a third GPU: dropped
+  assert.deepEqual(events.filter((e) => e.m.ev === 'vhit').map((e) => e.m.priv), ['a', 'b']);
+  for (const e of engines) e.say({ ev: 'stopped', kind: 'vanity', reason: 'stop' }, 'vanity');
+  const st = events.filter((e) => e.m.ev === 'stopped');
+  assert.equal(st.length, 1); assert.equal(st[0].m.reason, 'done'); assert.equal(st[0].m.kind, 'vanity'); assert.equal(st[0].k, 'vanity');
+  assert.throws(() => pool.startVanity({ mode: 9 }), /invalid vanity parameters/);
+  assert.throws(() => pool.startSearch({ ...P, pkh: 'zz' }), /invalid/);
+});
+
+test('a puzzle search and a vanity search never run at the same time', async () => {
+  const { pool } = mk();
+  await pool.start(); await tick();
+  pool.startSearch(P);
+  assert.throws(() => pool.startVanity({ mode: 2, windows: [], residues: ['5'], sufMod: '3364', want: 1 }), /puzzle search is running/);
+});
+
+test('sensors from nvidia-smi are matched to GPUs by PCI bus id', async () => {
+  const fake = (bin, args, o, cb) => cb(null, '00000000:02:00.0, 71, 98, 54.20\n00000000:01:00.0, 40, 3, [N/A]\n');
+  const s = await readGpuSensors({ execFileFn: fake });
+  assert.deepEqual(s['00000000:02:00.0'], { tempC: 71, utilPct: 98, powerW: 54.2 });
+  assert.equal(s['00000000:01:00.0'].powerW, null);
+  const { pool } = mk(); await pool.start(); await tick();
+  pool.setSensors(s);
+  assert.equal(pool.gpuList()[1].sensors.tempC, 71);
+  assert.deepEqual(await readGpuSensors({ execFileFn: (b, a, o, cb) => cb(new Error('no nvidia-smi')) }), {});
+});
+
+test('device listing: parses the worker, falls back to one GPU on any failure', async () => {
+  const ok = (bin, args, o, cb) => cb(null, '{"ev":"devices","devices":[{"index":0,"name":"A","memMB":8000,"pci":"x"},{"index":1,"name":"B","memMB":8000,"pci":"y"}]}\n');
+  assert.deepEqual((await listDevices('w', { execFileFn: ok })).map((d) => d.name), ['A', 'B']);
+  for (const bad of [(b, a, o, cb) => cb(new Error('boom'), ''), (b, a, o, cb) => cb(null, 'garbage'), (b, a, o, cb) => cb(null, '{"ev":"devices","devices":[]}'), () => { throw new Error('spawn'); }]) {
+    assert.deepEqual((await listDevices('w', { execFileFn: bad })).map((d) => d.index), [0]);
+  }
+});
+
+const BIN = path.join(__dirname, '..', 'native', 'build', 'krackpot-cpu');
+test('two REAL CPU workers as two "GPUs": both search, the hit is found and the other worker stops', { skip: !fs.existsSync(BIN) && 'build first', timeout: 120000 }, async (t) => {
+  const devs = await listDevices(BIN);
+  assert.equal(devs[0].name, 'CPU reference');
+  const pool = new EnginePool({ bin: BIN, args: ['--threads', '8', '--chunk-batches', '2'], devices: [{ ...devs[0], index: 0 }, { ...devs[0], index: 1, name: 'CPU reference 2' }], log: () => {}, statsEveryMs: 0 });
+  t.after(() => pool.shutdown());   // even when an assertion fails: never leave worker processes behind
+  await pool.start();
+  for (let i = 0; i < 600 && !pool.gpuList().every((g) => g.state === 'ready'); i++) await new Promise((r) => setTimeout(r, 100));   // both self-tests done
+  assert.ok(pool.gpuList().every((g) => g.state === 'ready'), JSON.stringify(pool.gpuList().map((g) => g.state)));
+  const KEY = 0x6ff95d5675a4be277en, PKH = '1b7e007865dea74525d58d20b97deb4e27a26470';
+  const hit = new Promise((res) => pool.on('event', (m) => m.ev === 'hit' && res(m)));
+  pool.startSearch({ rangeStart: (KEY - 5000n).toString(16), rangeEnd: (KEY + 5000n).toString(16), pkh: PKH });
+  const m = await hit;
+  assert.equal(BigInt('0x' + m.priv), KEY);
+  assert.ok(m.gpu === 0 || m.gpu === 1);
+});

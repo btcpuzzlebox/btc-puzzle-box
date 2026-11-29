@@ -82,3 +82,18 @@ Verified here, on the CPU, with the **same source files** the GPU compiles (`fe.
 - The field arithmetic is portable C++ with `unsigned __int128`, chosen so it could be verified on the CPU.
   Hand-written PTX carry chains for the multiply are the obvious next optimisation; add them only after
   `--bench` gives a baseline, and let the same tests judge them.
+
+## Several GPUs
+
+The app runs one worker per enabled GPU (`electron/engine-pool.js`); to the rest of the app the pool looks like a single
+engine. At start it asks the worker for the devices (`krackpot-cuda --list-devices`, one JSON line with index, name,
+memory and PCI bus id).
+
+- Puzzle search: every enabled GPU searches the whole range on its own random chunks (each worker already samples at
+  random, so nothing needs splitting). Progress and speed are summed; the first hit stops the other GPUs.
+- Vanity search: every enabled GPU searches; the pool stops them all once the requested number of keys is found.
+- A GPU that fails for good (self-test, driver) is taken out and the others carry on.
+- The GPU panel on the puzzle page shows each GPU's speed, keys checked and, when `nvidia-smi` is available, temperature,
+  load and power (matched by PCI bus id). Each GPU can be switched off or on and given its own duty, also mid-search;
+  "Tray" follows the GPU usage setting in the tray menu. At least one GPU stays on. Settings are kept in `config.json`
+  under `gpus`.

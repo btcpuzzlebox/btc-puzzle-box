@@ -13,6 +13,7 @@ const DEFAULTS = {
   engine: 'auto',         // 'auto' | 'native' | 'webgpu'
   nativeFallback: false,  // native engine failed last launch: use WebGPU for one launch
   gpu: { profile: 'default', tried: [], locked: false },
+  gpus: {},               // per-GPU settings for the native engine: { [cuda index]: { enabled, duty } }
 };
 
 function loadConfig(dir) {

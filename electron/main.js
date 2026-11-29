@@ -10,7 +10,7 @@ const { loadConfig } = require('./config');
 const { startServer } = require('./server');
 const { initialStatus, reduceStatus, redact, formatRate, GPU_FAILURE_RE, parseClaimLine, claimNotification } = require('./status');
 const { isValidBitcoinAddress } = require('./address');
-const { NativeEngine } = require('./native');
+const { EnginePool, listDevices, readGpuSensors } = require('./engine-pool');
 const { setupNative } = require('./native-glue');
 const { setupVanity } = require('./vanity');
 
@@ -91,7 +91,7 @@ const startHidden = process.argv.includes('--hidden') || cfg.startHidden;
 
 const relaunch = () => {
   quitting = true;
-  try { native.engine?.proc?.kill('SIGTERM'); } catch { /* it also exits when its stdin closes */ }
+  try { native.engine?.killAll(); } catch { /* workers also exit when their stdin closes */ }
   const opts = process.env.APPIMAGE ? { execPath: process.env.APPIMAGE, args: process.argv.slice(1) } : {};
   app.relaunch(opts);
   app.exit(0);
@@ -312,13 +312,19 @@ function onNativeFatal(msg) {
   }).catch(() => {});
 }
 
-function startNativeEngine() {
+async function startNativeEngine() {
   const extra = (process.env.KRACKPOT_NATIVE_ARGS || '').split(/\s+/).filter(Boolean);
-  native.engine = new NativeEngine({
-    bin: nativeBin,
-    args: extra,
+  // one worker per enabled GPU; with one GPU this is exactly the single engine it always was
+  const devices = await listDevices(nativeBin);
+  console.log(`[Krackpot] GPUs: ${devices.map((d) => `${d.index} ${d.name}`).join(', ')}`);
+  native.engine = new EnginePool({
+    bin: nativeBin, args: extra, devices, settings: cfg.gpus || {},
+    onSettings: (s) => { cfg.gpus = s; save(); },
     log: (l) => console.log(redact(l)),
   });
+  native.engine.setThrottle(cfg.throttle);
+  const pollSensors = () => readGpuSensors().then((s) => native.engine && native.engine.setSensors(s));
+  pollSensors(); setInterval(pollSensors, 3000).unref();
   setupNative({
     ipcMain, engine: native.engine,
     getWebContents: () => (win && !win.isDestroyed() ? win.webContents : null),
@@ -460,7 +466,7 @@ app.whenReady().then(async () => {
   if (cfg.port !== web.port) { cfg.port = web.port; save(); }
   console.log(`[Krackpot] app served at ${web.origin} (GPU profile: ${profile}${profileLocked ? ', locked' : ''})`);
 
-  if (useNative) startNativeEngine();
+  if (useNative) await startNativeEngine();   // before the window: the page asks the engine for its info at once
   if (engineCfg === 'native' && !nativeBin) notify('BTC Puzzle Box', 'Native engine binary not found (build it with: make -C native). Using WebGPU.');
   tray = new Tray(icon('idle'));
   createWindow();

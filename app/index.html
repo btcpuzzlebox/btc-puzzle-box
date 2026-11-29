@@ -196,6 +196,13 @@
       <div class="metric data"><span class="label">GPU / BROWSER</span><span class="val" id="m-gpu">—</span></div>
     </div>
 
+    <!-- GPU panel (desktop app with the native engine only): every GPU searches; switch each on or off and set its duty. -->
+    <section id="gpu-panel" aria-labelledby="gpu-panel-title" hidden>
+      <div class="telemetry-title"><span id="gpu-panel-title">GPUS</span><span id="gpu-count" class="tt-brand"></span></div>
+      <ul id="gpu-list"></ul>
+      <p id="gpu-note" class="field-help" role="status" aria-live="polite"></p>
+    </section>
+
     <!-- Report control. Revealed only once a rate exists, because the whole reason it is here
          rather than on the refusal panel is to capture keys/sec, and currentRate() is null until
          the first dispatch lands. Deliberately NOT the #gpu-status diagnostics panel: showing that

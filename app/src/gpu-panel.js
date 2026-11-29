@@ -1,0 +1,76 @@
+// GPU panel (desktop app, native engine): one row per GPU with on/off, duty, live speed, keys checked and, when
+// nvidia-smi is available, temperature, load and power. Talks only to window.krackpotNative (gpus, setGpu, on).
+// Everything from the driver is shown with textContent, never as HTML.
+
+const DUTIES = [["", "Tray"], ["100", "100%"], ["75", "75%"], ["50", "50%"], ["25", "25%"]];
+const STATE_TEXT = { ready: "Ready", starting: "Starting…", failed: "Failed", disabled: "Off", off: "Off" };
+const fmtRate = (r) => (r >= 1e9 ? `${(r / 1e9).toFixed(2)} G/s` : r >= 1e6 ? `${(r / 1e6).toFixed(1)} M/s` : r > 0 ? `${Math.round(r / 1e3)} k/s` : "—");
+const fmtCount = (s) => { try { return BigInt(s).toLocaleString(); } catch { return "0"; } };
+
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+
+export const initGpuPanel = async (api = globalThis.krackpotNative, root = document.getElementById("gpu-panel")) => {
+  if (!api || typeof api.gpus !== "function" || !root) return null;
+  const list = root.querySelector("#gpu-list"), note = root.querySelector("#gpu-note");
+  const rows = new Map();
+  let busy = false;
+
+  const setNote = (msg, bad = false) => { note.textContent = msg || ""; note.classList.toggle("bad", !!bad); };
+  const change = async (o) => {
+    busy = true;
+    try { render(await api.setGpu(o)); setNote(""); }
+    catch (e) { setNote(String(e && e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ""), true); refresh(); }
+    finally { busy = false; }
+  };
+
+  const rowFor = (g) => {
+    if (rows.has(g.index)) return rows.get(g.index);
+    const r = el("li", "gpu-row");
+    const head = el("div", "gpu-head");
+    const on = el("input"); on.type = "checkbox"; on.className = "gpu-on"; on.setAttribute("aria-label", `Use GPU ${g.index}`);
+    on.addEventListener("change", () => change({ index: g.index, enabled: on.checked }));
+    const name = el("span", "gpu-name"), badge = el("span", "gpu-state");
+    const duty = el("select", "gpu-duty"); duty.setAttribute("aria-label", `Duty for GPU ${g.index}`);
+    for (const [v, t] of DUTIES) { const o = el("option", "", t); o.value = v; duty.append(o); }
+    duty.title = "Share of time this GPU works. Tray: follow the GPU usage setting in the tray menu.";
+    duty.addEventListener("change", () => change({ index: g.index, duty: duty.value === "" ? null : Number(duty.value) }));
+    const lab = el("label", "gpu-label"); lab.append(on, name);
+    head.append(lab, badge, duty);
+    const stats = el("div", "gpu-stats");
+    const rate = el("span", "gpu-rate"), total = el("span", "gpu-total"), sens = el("span", "gpu-sens"), err = el("div", "gpu-error");
+    stats.append(rate, total, sens);
+    r.append(head, stats, err);
+    list.append(r);
+    const parts = { r, on, name, badge, duty, rate, total, sens, err };
+    rows.set(g.index, parts);
+    return parts;
+  };
+
+  const render = (gpus) => {
+    if (!Array.isArray(gpus)) return;
+    root.hidden = false;
+    root.querySelector("#gpu-count").textContent = gpus.length === 1 ? "1 GPU" : `${gpus.length} GPUs`;
+    for (const g of gpus) {
+      const p = rowFor(g);
+      p.name.textContent = `${g.index} · ${g.name}`;
+      if (document.activeElement !== p.on) p.on.checked = !!g.enabled;
+      p.on.disabled = busy;
+      const st = g.running ? "searching" : g.state;
+      p.badge.textContent = st === "searching" ? "Searching" : STATE_TEXT[st] || st;
+      p.badge.dataset.state = st;
+      if (document.activeElement !== p.duty) p.duty.value = g.dutyOwn ? String(g.duty) : "";
+      p.duty.options[0].textContent = `Tray (${g.dutyOwn ? "—" : g.duty + "%"})`;
+      p.rate.textContent = g.running ? fmtRate(g.rate) : "—";
+      p.total.textContent = `${fmtCount(g.total)} checked`;
+      const s = g.sensors;
+      p.sens.textContent = s ? [s.tempC != null ? `${s.tempC} °C` : null, s.utilPct != null ? `${s.utilPct}% load` : null, s.powerW != null ? `${Math.round(s.powerW)} W` : null].filter(Boolean).join(" · ") : "";
+      p.err.textContent = g.state === "failed" && g.error ? g.error : "";
+      p.r.classList.toggle("is-off", !g.enabled);
+    }
+  };
+
+  const refresh = async () => { try { render(await api.gpus()); } catch { /* the engine is restarting */ } };
+  api.on((m) => { if (m && m.ev === "gpus") render(m.gpus); });
+  await refresh();
+  return { render, refresh };
+};

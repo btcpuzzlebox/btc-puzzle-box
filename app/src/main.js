@@ -22,6 +22,7 @@ import { testSecp256k1WGSL } from "./shaders/test_secp256k1.js";
 import { testPipelineWGSL }  from "./shaders/test_pipeline.js";
 import { searchWGSL }        from "./shaders/search.js";
 import { createLifetimeCounter } from "./lifetime.js";
+import { initGpuPanel } from "./gpu-panel.js";
 
 const PREFLIGHT_KEY = "puzzlecrack.preflight";
 const PAYOUT_KEY = "puzzlecrack.payout";
@@ -710,6 +711,7 @@ let adapterRef = null;
 // The claim pipeline below is shared by both engines.
 const NATIVE_ENGINE = typeof window !== "undefined" && !!window.krackpotNative;
 if (NATIVE_ENGINE) { const l = document.getElementById("vanity-link"); if (l) l.hidden = false; }
+if (NATIVE_ENGINE) initGpuPanel().catch((e) => console.warn("GPU panel:", e));
 let coordinator = null;
 
 // Install-to-home-screen: we suppress the browser's own (aggressive) default

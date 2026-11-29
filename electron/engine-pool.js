@@ -1,0 +1,333 @@
+'use strict';
+// Several GPUs behind ONE engine interface. EnginePool runs a NativeEngine (one CUDA worker process) per enabled GPU
+// and looks exactly like a single NativeEngine to everything else (native-glue.js, vanity.js, main.js): the same
+// methods, the same 'event' stream, the same `kind`.
+//
+//   puzzle search: every enabled GPU searches the whole range on its own random chunks (that is how one worker already
+//     works: random sampling, no shared cursor), so no range splitting or coordination is needed. Progress is summed;
+//     the first hit stops the others.
+//   vanity search: every enabled GPU searches; the pool counts keys across GPUs and stops them all once `want` are found
+//     (a key found by a second GPU in the same instant is dropped, so exactly `want` keys are reported).
+//   a GPU that fails permanently (self-test, driver) is marked failed and the others go on; only when every enabled
+//     GPU has failed does the pool report a permanent failure.
+//   per-GPU settings (enabled, duty) can change at any time, also mid-search.
+//
+// Pure Node: no Electron imports, the engine factory and the device lister are injectable (tests use fakes).
+const { EventEmitter } = require('node:events');
+const { execFile } = require('node:child_process');
+const { NativeEngine } = require('./native');
+
+const clampDuty = (n) => (Number.isInteger(n) && n >= 1 && n <= 100 ? n : 100);
+
+// Asks the worker which devices it can use. Never throws: on any failure it reports device 0 only.
+function listDevices(bin, { execFileFn = execFile, timeoutMs = 20000 } = {}) {
+  return new Promise((resolve) => {
+    try {
+      execFileFn(bin, ['--list-devices'], { timeout: timeoutMs }, (err, stdout) => {
+        try {
+          const line = String(stdout || '').split('\n').find((l) => l.includes('"devices"'));
+          const devs = line ? JSON.parse(line).devices : null;
+          if (Array.isArray(devs) && devs.length && devs.every((d) => Number.isInteger(d.index) && d.index >= 0)) {
+            return resolve(devs.map((d) => ({ index: d.index, name: String(d.name || `GPU ${d.index}`), memMB: Number(d.memMB) || 0, pci: String(d.pci || '') })));
+          }
+        } catch { /* fall through */ }
+        resolve([{ index: 0, name: 'GPU 0', memMB: 0, pci: '' }]);
+      });
+    } catch { resolve([{ index: 0, name: 'GPU 0', memMB: 0, pci: '' }]); }
+  });
+}
+
+// Temperature and load from nvidia-smi, keyed by PCI bus id (CUDA's device order can differ from nvidia-smi's).
+function readGpuSensors({ execFileFn = execFile } = {}) {
+  return new Promise((resolve) => {
+    try {
+      execFileFn('nvidia-smi', ['--query-gpu=pci.bus_id,temperature.gpu,utilization.gpu,power.draw', '--format=csv,noheader,nounits'], { timeout: 5000 }, (err, stdout) => {
+        if (err) return resolve({});
+        const out = {};
+        for (const line of String(stdout).split('\n')) {
+          const [pci, temp, util, power] = line.split(',').map((x) => x.trim());
+          if (!pci) continue;
+          const num = (v) => (v !== undefined && /^\d+(\.\d+)?$/.test(v) ? Number(v) : null);
+          out[pci.toLowerCase()] = { tempC: num(temp), utilPct: num(util), powerW: num(power) };
+        }
+        resolve(out);
+      });
+    } catch { resolve({}); }
+  });
+}
+
+class EnginePool extends EventEmitter {
+  // devices: [{index, name, memMB, pci}]; settings: { [index]: { enabled, duty } } (missing = enabled, duty from throttle)
+  constructor({ bin, args = [], devices, settings = {}, makeEngine, log = console.log, onSettings = () => {}, statsEveryMs = 1000 } = {}) {
+    super();
+    if (!Array.isArray(devices) || !devices.length) throw new Error('EnginePool needs at least one device');
+    this.log = log; this.onSettings = onSettings;
+    this.makeEngine = makeEngine || ((dev) => new NativeEngine({ bin, args: [...args, '--device', String(dev.index)], log: (l) => log(`[gpu ${dev.index}] ${l}`) }));
+    this.globalDuty = 100;
+    this.gpus = devices.map((d) => {
+      const s = settings[d.index] || {};
+      return { ...d, enabled: s.enabled !== false, duty: Number.isInteger(s.duty) ? clampDuty(s.duty) : null,
+               engine: null, state: 'off', error: null, rate: 0, total: 0n, last: 0n, running: false, sensors: null };
+    });
+    this.kind = null;          // 'puzzle' | 'vanity' | null, like NativeEngine
+    this.session = null;       // { kind, params } of the running search
+    this.sessionTotal = 0n;    // keys checked this session, all GPUs (monotonic, survives worker restarts)
+    this.vanityFound = 0;
+    this.info = null; this.permanentError = null; this.closing = false;
+    this.waiters = [];
+    this.statsEveryMs = statsEveryMs; this._statsTimer = null; this._lastStats = 0;
+  }
+
+  // ---------------------------------------------------------------- lifecycle
+  start() {
+    if (!this.gpus.some((g) => g.enabled)) this.gpus[0].enabled = true;   // never zero GPUs: the first one stays on
+    for (const g of this.gpus) if (g.enabled) this._spawn(g);
+    return this.whenReady();
+  }
+
+  _spawn(g) {
+    const e = this.makeEngine(g);
+    g.engine = e; g.state = 'starting'; g.error = null; g.running = false; g.rate = 0;
+    e.on('event', (m, kind) => this._onEngineEvent(g, m, kind));
+    e.start().then((info) => {
+      if (g.engine !== e) return;
+      g.state = 'ready'; g.info = info;
+      if (!this.info) { this.info = this._info(); this._settle(null, this.info); } else this.info = this._info();
+      if (this.session && g.enabled) this._startOn(g);     // joined a running search
+      this._emitStats(true);
+    }).catch(() => { /* reported through the permanent fatal event */ });
+  }
+
+  whenReady(timeoutMs = 180000) {
+    if (this.info) return Promise.resolve(this.info);
+    if (this.permanentError) return Promise.reject(new Error(this.permanentError));
+    return new Promise((resolve, reject) => {
+      const w = { resolve, reject, t: setTimeout(() => { this.waiters = this.waiters.filter((x) => x !== w); reject(new Error('native engine did not become ready in time')); }, timeoutMs) };
+      this.waiters.push(w);
+    });
+  }
+  _settle(err, info) { for (const w of this.waiters.splice(0)) { clearTimeout(w.t); err ? w.reject(err) : w.resolve(info); } }
+
+  _info() {
+    const ready = this.gpus.filter((g) => g.state !== 'failed' && g.info);
+    const first = ready[0] && ready[0].info;
+    return { ...(first || {}), gpu: ready.length > 1 ? `${ready.length} GPUs: ${ready.map((g) => g.name).join(', ')}` : (first ? first.gpu : ''), gpus: this.gpuList() };
+  }
+
+  async shutdown() {
+    this.closing = true; this.session = null; this.kind = null;
+    clearInterval(this._statsTimer); this._statsTimer = null;
+    await Promise.all(this.gpus.map((g) => (g.engine ? g.engine.shutdown() : null)));
+  }
+  // for a fast relaunch: kill every worker (they also exit when their stdin closes)
+  killAll() { for (const g of this.gpus) { try { g.engine && g.engine.proc && g.engine.proc.kill('SIGTERM'); } catch { /* gone */ } } }
+
+  // ---------------------------------------------------------------- per-GPU settings
+  gpuList() {
+    return this.gpus.map((g) => ({ index: g.index, name: g.name, memMB: g.memMB, pci: g.pci, enabled: g.enabled,
+      duty: g.duty === null ? this.globalDuty : g.duty, dutyOwn: g.duty !== null, state: g.enabled ? g.state : 'disabled', error: g.error,
+      rate: g.running ? g.rate : 0, total: g.total.toString(), running: g.running, sensors: g.sensors }));
+  }
+
+  // change = { enabled?: bool, duty?: 1..100 | null (null = follow the global throttle) }
+  configure(index, change = {}) {
+    const g = this.gpus.find((x) => x.index === index);
+    if (!g) throw new Error(`no GPU ${index}`);
+    if (change.enabled === false && g.enabled && this.gpus.filter((x) => x.enabled && x.state !== 'failed').length <= 1) {
+      throw new Error('At least one GPU must stay enabled.');
+    }
+    if ('duty' in change) {
+      if (change.duty !== null && !(Number.isInteger(change.duty) && change.duty >= 1 && change.duty <= 100)) throw new Error('duty must be 1..100');
+      g.duty = change.duty;
+      if (g.engine && g.state !== 'failed') g.engine.setThrottle(this._duty(g));
+    }
+    if (change.enabled === true && !g.enabled) {
+      g.enabled = true;
+      if (!g.engine || g.state === 'failed') this._spawn(g);
+      else if (this.session) this._startOn(g);
+    } else if (change.enabled === false && g.enabled) {
+      g.enabled = false;
+      if (g.engine && g.running) { g.running = false; g.rate = 0; g.engine.stopSearch(); }
+    }
+    this.onSettings(this.settings());
+    this._emitStats(true);
+    return this.gpuList();
+  }
+  settings() { const s = {}; for (const g of this.gpus) s[g.index] = { enabled: g.enabled, ...(g.duty === null ? {} : { duty: g.duty }) }; return s; }
+
+  _duty(g) { return g.duty === null ? this.globalDuty : g.duty; }
+  setThrottle(n) {
+    if (!(Number.isInteger(n) && n >= 1 && n <= 100)) return;
+    this.globalDuty = n;
+    for (const g of this.gpus) if (g.engine && g.duty === null && g.state !== 'failed') g.engine.setThrottle(n);
+    this._emitStats(true);
+  }
+
+  // GPUs that can take part in a search right now
+  _active() { return this.gpus.filter((g) => g.enabled && g.engine && g.state === 'ready'); }
+
+  // ---------------------------------------------------------------- searches
+  startSearch(params) {
+    if (this.kind === 'vanity') throw new Error('A vanity address search is running. Stop it first: the GPU runs one search at a time.');
+    // validate once, with the same rules as a single engine (throws on bad input before any GPU is touched)
+    const probe = new NativeEngine({ bin: 'x', log: () => {} }); probe.startSearch({ ...params, throttle: 100 });
+    this.kind = 'puzzle'; this.session = { kind: 'puzzle', params }; this._resetSession();
+    const active = this._active();
+    if (!active.length && this.gpus.every((g) => !g.enabled || g.state === 'failed')) throw new Error('No GPU is available.');
+    for (const g of active) this._startOn(g);
+    this._ensureStats();
+  }
+
+  startVanity(plan, throttle) {
+    if (this.kind === 'puzzle') throw new Error('The puzzle search is running. Stop it first: the GPU runs one search at a time.');
+    if (this.kind === 'vanity') throw new Error('A vanity search is already running.');
+    const probe = new NativeEngine({ bin: 'x', log: () => {} }); probe.startVanity(plan, 100);   // validates; throws on bad input
+    if (Number.isInteger(throttle)) this.globalDuty = clampDuty(throttle);
+    this.kind = 'vanity'; this.session = { kind: 'vanity', plan }; this._resetSession(); this.vanityFound = 0;
+    for (const g of this._active()) this._startOn(g);
+    this._ensureStats();
+  }
+
+  _resetSession() {
+    this.sessionTotal = 0n;
+    for (const g of this.gpus) { g.total = 0n; g.last = 0n; g.rate = 0; g.running = false; }
+  }
+
+  _startOn(g) {
+    const s = this.session; if (!s || !g.engine) return;
+    g.last = 0n; g.running = true;
+    try {
+      if (s.kind === 'puzzle') g.engine.startSearch({ ...s.params, throttle: this._duty(g) });
+      else g.engine.startVanity({ ...s.plan, want: Math.max(1, s.plan.want - this.vanityFound) }, this._duty(g));
+    } catch (e) { g.running = false; this.log(`[gpu ${g.index}] could not start: ${e.message}`); }
+  }
+
+  stopSearch() {
+    const s = this.session; this.session = null;
+    const running = this.gpus.filter((g) => g.running && g.engine);
+    if (!running.length) {
+      // nothing to wait for: answer like an idle worker would
+      this.kind = null;
+      for (const g of this.gpus) if (g.engine && g.state === 'ready') { g.engine.stopSearch(); break; }
+      if (!this.gpus.some((g) => g.engine && g.state === 'ready')) this.emit('event', { ev: 'stopped', reason: 'idle', ...(s && s.kind === 'vanity' ? { kind: 'vanity' } : {}) }, s ? s.kind : null);
+      return;
+    }
+    this._stopping = { kind: s ? s.kind : this.kind, waiting: new Set(running.map((g) => g.index)) };
+    for (const g of running) g.engine.stopSearch();
+  }
+
+  // ---------------------------------------------------------------- events from one GPU
+  _onEngineEvent(g, m, kind) {
+    if (this.closing) return;
+    switch (m.ev) {
+      case 'ready': return;   // handled by start()'s promise
+      case 'progress': {
+        const t = (() => { try { return BigInt(m.total); } catch { return null; } })();
+        if (t === null || !g.running) return;
+        const delta = t >= g.last ? t - g.last : t;   // lower than before: this worker restarted and counts from 0 again
+        g.last = t; g.total += delta; this.sessionTotal += delta;
+        g.rate = Number(m.rate) > 0 ? Number(m.rate) : 0;
+        const rate = this._active().filter((x) => x.running).reduce((a, x) => a + x.rate, 0);
+        const out = { ...m, total: this.sessionTotal.toString(), rate, gpu: g.index };
+        if (m.kind === 'vanity') out.found = this.vanityFound;
+        this.emit('event', out, kind);
+        this._emitStats(false);
+        return;
+      }
+      case 'hit': {
+        // the first hit ends the search everywhere; the page verifies it independently before claiming
+        g.running = false;
+        const others = this.gpus.filter((x) => x !== g && x.running && x.engine);
+        this.session = null; this.kind = null;
+        for (const x of others) { x.running = false; x.engine.stopSearch(); }
+        this._stopping = null;
+        this.emit('event', { ...m, gpu: g.index }, kind);
+        return;
+      }
+      case 'vhit': {
+        if (!this.session || this.session.kind !== 'vanity') return;
+        if (this.vanityFound >= this.session.plan.want) return;   // already have enough: a key found in the same instant elsewhere
+        this.vanityFound++;
+        this.emit('event', { ...m, n: this.vanityFound, gpu: g.index }, kind);
+        if (this.vanityFound >= this.session.plan.want) {
+          const plan = this.session.plan;
+          this.session = null;
+          const running = this.gpus.filter((x) => x.running && x.engine);
+          this._stopping = { kind: 'vanity', done: true, waiting: new Set(running.map((x) => x.index)) };
+          for (const x of running) x.engine.stopSearch();
+          if (!running.length) this._finishStop();
+          void plan;
+        }
+        return;
+      }
+      case 'stopped': {
+        const wasRunning = g.running; g.running = false; g.rate = 0;
+        if (this._stopping && this._stopping.waiting.has(g.index)) {
+          this._stopping.waiting.delete(g.index);
+          if (!this._stopping.waiting.size) this._finishStop();
+          return;
+        }
+        // a worker finished on its own (vanity 'done' for its share, or 'idle'): if nothing else runs, the session is over
+        if (wasRunning && this.session && !this.gpus.some((x) => x.running)) {
+          if (this.session.kind === 'vanity' && m.reason === 'done' && this.vanityFound < this.session.plan.want) {
+            for (const x of this._active()) this._startOn(x);   // its share was found but the total is not reached yet
+            return;
+          }
+          const k = this.session.kind; this.session = null; this.kind = null;
+          this.emit('event', { ...m, ...(k === 'vanity' ? { kind: 'vanity', found: this.vanityFound } : {}) }, k);
+        }
+        return;
+      }
+      case 'fatal': {
+        if (m.permanent) {
+          g.state = 'failed'; g.error = m.msg; g.running = false; g.rate = 0;
+          if (this._stopping && this._stopping.waiting.delete(g.index) && !this._stopping.waiting.size) this._finishStop();
+          const alive = this.gpus.some((x) => x.enabled && x.state !== 'failed');
+          this._emitStats(true);
+          if (!alive) {
+            this.permanentError = this.gpus.length > 1 ? `every GPU failed (${this.gpus.map((x) => `${x.index}: ${x.error || 'disabled'}`).join('; ')})` : m.msg;
+            this._settle(new Error(this.permanentError));
+            this.session = null; this.kind = null;
+            this.emit('event', { ev: 'fatal', msg: this.permanentError, permanent: true }, kind);
+          } else {
+            this.emit('event', { ev: 'status', msg: `GPU ${g.index} (${g.name}) stopped working and was taken out: ${m.msg}. The other GPUs carry on.` }, kind);
+          }
+          return;
+        }
+        this.emit('event', { ...m, msg: this.gpus.length > 1 ? `GPU ${g.index}: ${m.msg}` : m.msg, gpu: g.index }, kind);
+        return;
+      }
+      default:
+        this.emit('event', { ...m, ...(this.gpus.length > 1 && typeof m.msg === 'string' ? { msg: `GPU ${g.index}: ${m.msg}` } : {}), gpu: g.index }, kind);
+    }
+  }
+
+  _finishStop() {
+    const st = this._stopping; this._stopping = null;
+    const k = st ? st.kind : this.kind;
+    this.kind = null;
+    this.emit('event', { ev: 'stopped', reason: st && st.done ? 'done' : 'stop', ...(k === 'vanity' ? { kind: 'vanity', found: this.vanityFound } : {}),
+                         total: this.sessionTotal.toString() }, k);
+    this._emitStats(true);
+  }
+
+  // ---------------------------------------------------------------- per-GPU stats for the UI
+  _ensureStats() {
+    if (this._statsTimer || !this.statsEveryMs) return;
+    this._statsTimer = setInterval(() => this._emitStats(true), Math.max(500, this.statsEveryMs));
+    this._statsTimer.unref?.();
+  }
+  _emitStats(force) {
+    const now = Date.now();
+    if (!force && now - this._lastStats < this.statsEveryMs) return;
+    this._lastStats = now;
+    this.emit('event', { ev: 'gpus', gpus: this.gpuList(), globalDuty: this.globalDuty }, null);
+  }
+  setSensors(byPci) {
+    let changed = false;
+    for (const g of this.gpus) { const s = g.pci && byPci[g.pci.toLowerCase()]; if (s) { g.sensors = s; changed = true; } }
+    if (changed) this._emitStats(true);
+  }
+}
+
+module.exports = { EnginePool, listDevices, readGpuSensors };

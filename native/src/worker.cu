@@ -649,6 +649,27 @@ static bool run_vanity(Engine& en, const Cmd& cmd) {
   return true;
 }
 
+// --list-devices: one JSON line describing every device this build can use, then exit. No self-test, no allocation.
+static int list_devices() {
+#ifdef KRACKPOT_CPU
+  emit("{\"ev\":\"devices\",\"devices\":[{\"index\":0,\"name\":\"CPU reference\",\"memMB\":0,\"sm\":0,\"pci\":\"\"}]}");
+#else
+  int n = 0; cudaError_t e = cudaGetDeviceCount(&n);
+  if (e != cudaSuccess) { emit("{\"ev\":\"devices\",\"devices\":[],\"error\":\"%s\"}", jesc(cudaGetErrorString(e)).c_str()); return 0; }
+  std::string out = "{\"ev\":\"devices\",\"devices\":[";
+  for (int i = 0; i < n; i++) {
+    cudaDeviceProp p; if (cudaGetDeviceProperties(&p, i) != cudaSuccess) continue;
+    char pci[32]; snprintf(pci, sizeof pci, "%08x:%02x:%02x.0", p.pciDomainID, p.pciBusID, p.pciDeviceID);
+    char item[512]; snprintf(item, sizeof item, "%s{\"index\":%d,\"name\":\"%s\",\"memMB\":%llu,\"sm\":%d,\"pci\":\"%s\"}",
+                             out.back() == '[' ? "" : ",", i, jesc(p.name).c_str(), (unsigned long long)(p.totalGlobalMem >> 20), p.multiProcessorCount, pci);
+    out += item;
+  }
+  out += "]}";
+  emit("%s", out.c_str());
+#endif
+  return 0;
+}
+
 int main(int argc, char** argv) {
   int device = 0, bps = 0; long threads_override = 0; bool selftest_only = false; int bench_s = 0;
   Engine en;
@@ -662,7 +683,8 @@ int main(int argc, char** argv) {
     else if (a == "--selftest-cache") (void)nx();   // accepted for compatibility; the self-test is now fast enough to always run in full
     else if (a == "--selftest-only") selftest_only = true;
     else if (a == "--bench") bench_s = atoi(nx().c_str());
-    else if (a == "--help") { puts("krackpot-cuda [--device N] [--blocks-per-sm N] [--threads N] [--chunk-batches N] [--target-ms N] [--selftest-only] [--bench SECONDS]"); return 0; }
+    else if (a == "--list-devices") return list_devices();
+    else if (a == "--help") { puts("krackpot-cuda [--list-devices] [--device N] [--blocks-per-sm N] [--threads N] [--chunk-batches N] [--target-ms N] [--selftest-only] [--bench SECONDS]"); return 0; }
   }
   if (!en.be.init(device, bps)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc("GPU init failed: " + en.be.err).c_str()); return 3; }
   en.threads = threads_override > 0 ? (u32)std::min<long>(threads_override, 1L << OFF_BITS) : std::min<u32>(en.be.default_threads, 1u << OFF_BITS);
