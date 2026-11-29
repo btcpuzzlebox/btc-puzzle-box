@@ -64,7 +64,7 @@
   
 </svg>
     <span class="brand-name">BTC Puzzle Box</span>
-    <span class="brand-puzzle">PUZZLE 71</span>
+    <span class="brand-puzzle" id="brand-puzzle">PUZZLE 71</span>
   </a>
   <!-- Shown by main.js only inside the desktop app with the native CUDA engine (the vanity search needs it). -->
   <a id="vanity-link" class="vanity-link" href="vanity.html" target="_blank" rel="noopener" hidden>Vanity addresses</a>
@@ -77,14 +77,20 @@
 
   <!-- LEFT: prize identity -->
   <div class="pane-left">
-    <div class="eyebrow">PUZZLE 71 · FUNDED 2015 · STILL UNSOLVED</div>
-    <div class="prize">7.1 BTC</div>
+    <div class="eyebrow" id="puzzle-eyebrow">PUZZLE 71 · FUNDED 2015 · STILL UNSOLVED</div>
+    <!-- Puzzle picker: which puzzle to search. Addresses come from the 2015 puzzle transaction (app/src/puzzles.js). -->
+    <div class="puzzle-pick">
+      <label for="puzzle-select" class="field-label">PUZZLE</label>
+      <select id="puzzle-select" aria-describedby="puzzle-pick-note"></select>
+      <p id="puzzle-pick-note" class="field-help" role="status" aria-live="polite"></p>
+    </div>
+    <div class="prize" id="prize-amount">7.1 BTC</div>
     <div class="prize-sub">sits in a wallet built to be cracked.</div>
     <p class="lede">The world's worst lottery. Someone still wins. Your GPU buys the tickets. No signup, no deposit, no pool.</p>
 
     <div class="stats">
-      <div><div class="stat-k">POOL</div><div class="stat-v">~7.1 BTC</div></div>
-      <div><div class="stat-k">ODDS</div><div class="stat-v">1 in 2⁷⁰</div></div>
+      <div><div class="stat-k">POOL</div><div class="stat-v" id="stat-pool">~7.1 BTC</div></div>
+      <div><div class="stat-k">ODDS</div><div class="stat-v" id="stat-odds">1 in 2⁷⁰</div></div>
     </div>
 
     <div class="steps">
@@ -254,20 +260,20 @@
   <div class="odds-inner">
     <div class="odds-head">
       <h2>The odds, told honestly</h2>
-      <span class="odds-note">keyspace ~1.18 sextillion keys · 2⁷⁰ · median, random sampling with replacement</span>
+      <span class="odds-note" id="odds-note">keyspace ~1.18 sextillion keys · 2⁷⁰ · median, random sampling with replacement</span>
     </div>
     <div class="race">
-      <div class="race-row">
+      <div class="race-row race-solo">
         <span class="race-label">One solo gamer (RTX 3070)</span>
         <div class="race-track"><div class="race-fill" data-years="358726" style="width:100%;background:var(--accent)"></div></div>
         <span class="race-val" style="color:var(--accent-ink)">~360K yrs</span>
       </div>
-      <div class="race-row">
+      <div class="race-row race-million">
         <span class="race-label">A million GPUs grinding</span>
         <div class="race-track"><div class="race-fill" data-years="0.359" style="width:40%;background:var(--second)"></div></div>
         <span class="race-val" style="color:var(--second)">~4 months</span>
       </div>
-      <div class="race-row">
+      <div class="race-row race-steam">
         <span class="race-label">Every Steam gamer at once</span>
         <div class="race-track"><div class="race-fill" data-years="0.00897" style="width:22%;background:var(--pass)"></div></div>
         <span class="race-val" style="color:var(--pass)">~3 days</span>
@@ -284,8 +290,8 @@
     <h2>Good to know</h2>
     <div class="faq-grid">
       <div class="faq-item">
-        <h3>What's Puzzle 71?</h3>
-        <p>A wallet the Bitcoin Puzzle creator funded on purpose in 2015 as a public, solvable challenge. #71 is still uncracked. Verify it on-chain anytime.</p>
+        <h3 id="faq-puzzle-h">What's Puzzle 71?</h3>
+        <p id="faq-puzzle-p">A wallet the Bitcoin Puzzle creator funded on purpose in 2015 as a public, solvable challenge. #71 is still uncracked. Verify it on-chain anytime.</p>
       </div>
       <div class="faq-item">
         <h3>Where does the money go?</h3>

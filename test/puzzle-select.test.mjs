@@ -1,0 +1,112 @@
+// Puzzle picker support (app/src/puzzles.js, config.js selection, app/src/puzzle-select.js), with a fake explorer.
+import test from "node:test";
+import assert from "node:assert";
+import { createHash } from "node:crypto";
+import { PUZZLE_ADDRESSES, PUZZLE_TXID, DEFAULT_PUZZLE, puzzleRange } from "../app/src/puzzles.js";
+import { selectedPuzzle, SELECTED_PUZZLE_KEY, TARGET_ADDRESS, RANGE_START, RANGE_END } from "../app/src/config.js";
+import { fetchBalance, loadBalances, cachedUtxos, captureUtxos, choosePuzzle } from "../app/src/puzzle-select.js";
+import { verifyFundingTx, render } from "../scripts/capture-puzzles.mjs";
+import { decodeP2PKH } from "../app/src/reference/base58.js";
+
+const mem = (init = {}) => { const m = new Map(Object.entries(init)); return { m, getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
+const json = (o) => ({ ok: true, status: 200, json: async () => o, text: async () => JSON.stringify(o) });
+
+test("the list is #71-#120, #71 is the configured default, and ranges are [2^(N-1), 2^N - 1]", () => {
+  assert.deepEqual([...PUZZLE_ADDRESSES.keys()], Array.from({ length: 50 }, (_, i) => 71 + i));
+  assert.equal(DEFAULT_PUZZLE, 71);
+  assert.equal(PUZZLE_ADDRESSES.get(71), "1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU");
+  assert.equal(PUZZLE_TXID, "08389f34c98c606322740c0be6a7125d9860bb8d5cb182c02f98461e5fa6cd15");
+  assert.deepEqual(puzzleRange(71), [0x400000000000000000n, 0x7fffffffffffffffffn]);
+  assert.deepEqual(puzzleRange(120), [1n << 119n, (1n << 120n) - 1n]);
+  assert.ok(puzzleRange(120)[1].toString(16).length <= 30, "every range fits the native worker (30 hex digits)");
+  for (const a of PUZZLE_ADDRESSES.values()) assert.match(a, /^1[1-9A-HJ-NP-Za-km-z]{25,34}$/);
+});
+
+test("every listed address is a valid P2PKH address (checksum), and all are different", async () => {
+  for (const [n, a] of PUZZLE_ADDRESSES) assert.equal((await decodeP2PKH(a)).length, 20, `#${n}`);
+  assert.equal(new Set(PUZZLE_ADDRESSES.values()).size, 50);
+});
+
+test("the generator refuses anything that is not the puzzle transaction", () => {
+  const out = Array.from({ length: 256 }, (_, i) => ({ scriptpubkey_type: "p2pkh", value: (i + 1) * 100000, scriptpubkey_address: `addr${i + 1}` }));
+  out[0].scriptpubkey_address = "1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH"; out[70].scriptpubkey_address = TARGET_ADDRESS;
+  assert.equal(verifyFundingTx({ vout: out }, TARGET_ADDRESS).length, 256);
+  assert.match(render(out), /\[72, "addr72"\]/);
+  assert.throws(() => verifyFundingTx({ vout: out.slice(1) }, TARGET_ADDRESS), /256 outputs/);
+  assert.throws(() => verifyFundingTx({ vout: out }, "1OtherAddress"), /output 71/);
+  const v = out.map((o) => ({ ...o })); v[9].value = 1; assert.throws(() => verifyFundingTx({ vout: v }, TARGET_ADDRESS), /output 10 first paid/);
+  const t = out.map((o) => ({ ...o })); t[3].scriptpubkey_type = "p2sh"; assert.throws(() => verifyFundingTx({ vout: t }, TARGET_ADDRESS), /not P2PKH/);
+});
+
+test("selection: a stored valid number is used; anything else means #71; Node default is #71", () => {
+  assert.equal(TARGET_ADDRESS, PUZZLE_ADDRESSES.get(71)); assert.equal(RANGE_START, 1n << 70n); assert.equal(RANGE_END, (1n << 71n) - 1n);
+  assert.equal(selectedPuzzle(mem({ [SELECTED_PUZZLE_KEY]: "72" })), 72);
+  for (const bad of ["70", "121", "abc", "", "71.5", "-1"]) assert.equal(selectedPuzzle(mem({ [SELECTED_PUZZLE_KEY]: bad })), 71, bad);
+  assert.equal(selectedPuzzle({ getItem() { throw new Error("blocked"); } }), 71);
+  assert.equal(selectedPuzzle(null), 71);
+});
+
+test("balances: confirmed funded minus spent, first explorer that answers, cached for 10 minutes", async () => {
+  let calls = 0;
+  const fetchFn = async (url) => {
+    calls++;
+    if (url.startsWith("https://mempool.space")) return { ok: false, status: 503 };
+    const a = url.split("/address/")[1];
+    return json({ chain_stats: { funded_txo_sum: a === PUZZLE_ADDRESSES.get(75) ? 1000 : 720000000, spent_txo_sum: a === PUZZLE_ADDRESSES.get(75) ? 1000 : 0 } });
+  };
+  assert.equal(await fetchBalance(PUZZLE_ADDRESSES.get(72), { fetchFn }), 720000000n);
+  const st = mem(); let t = 0; const seen = [];
+  const b = await loadBalances({ storage: st, fetchFn, now: () => t, onEach: (n, s) => seen.push([n, s]) });
+  assert.equal(b.size, 50); assert.equal(b.get(75), 0n); assert.equal(seen.length, 50);
+  calls = 0; await loadBalances({ storage: st, fetchFn, now: () => t + 60000 });
+  assert.equal(calls, 0, "served from the cache");
+  await loadBalances({ storage: st, fetchFn, now: () => t + 11 * 60000 });
+  assert.ok(calls >= 50, "refreshed after 10 minutes");
+  const failing = await loadBalances({ storage: mem(), fetchFn: async () => { throw new Error("offline"); }, onEach: (n, s) => assert.equal(s, null) });
+  assert.equal(failing.size, 0);
+});
+
+// a fake explorer holding one verified prize output for an address
+const sha256d = (b) => createHash("sha256").update(createHash("sha256").update(b).digest()).digest();
+const p2pkhTx = (h160, value) => {   // version 1, one dummy input, one P2PKH output, locktime 0
+  const v = Buffer.alloc(8); v.writeBigUInt64LE(BigInt(value));
+  const raw = Buffer.concat([Buffer.from("01000000", "hex"), Buffer.from([1]), Buffer.alloc(32, 7), Buffer.from("00000000", "hex"), Buffer.from([0]), Buffer.from("ffffffff", "hex"),
+    Buffer.from([1]), v, Buffer.from([25, 0x76, 0xa9, 0x14]), Buffer.from(h160), Buffer.from([0x88, 0xac]), Buffer.from("00000000", "hex")]);
+  return { hex: raw.toString("hex"), txid: Buffer.from(sha256d(raw)).reverse().toString("hex") };
+};
+const explorerFor = async (address, value) => {
+  const tx = p2pkhTx(await decodeP2PKH(address), value);
+  return async (url) => {
+    if (url.endsWith(`/address/${address}/utxo`)) return json([{ txid: tx.txid, vout: 0, value, status: { confirmed: true } }]);
+    if (url.endsWith(`/tx/${tx.txid}/hex`)) return { ok: true, status: 200, text: async () => tx.hex };
+    return { ok: false, status: 404, text: async () => "", json: async () => ({}) };
+  };
+};
+
+test("choosing a puzzle fetches and verifies its prize outputs and keeps them; failure changes nothing", async () => {
+  const a72 = PUZZLE_ADDRESSES.get(72), st = mem();
+  const fetchFn = await explorerFor(a72, 720000000);
+  const r = await choosePuzzle(72, { storage: st, fetchFn });
+  assert.equal(r.ok, true, r.why);
+  assert.equal(st.m.get(SELECTED_PUZZLE_KEY), "72");
+  const u = cachedUtxos(a72, st);
+  assert.equal(u.length, 1); assert.equal(u[0].value, 720000000); assert.match(u[0].prevTxHex, /^01000000/);
+  assert.deepEqual(cachedUtxos(PUZZLE_ADDRESSES.get(73), st), [], "nothing cached for another puzzle");
+
+  const st2 = mem({ [SELECTED_PUZZLE_KEY]: "71" });
+  const off = await choosePuzzle(73, { storage: st2, fetchFn: async () => { throw new Error("offline"); } });
+  assert.equal(off.ok, false); assert.match(off.why, /nothing was changed/);
+  assert.equal(st2.m.get(SELECTED_PUZZLE_KEY), "71");
+  // an explorer that lies about the previous transaction is not trusted
+  const liar = await explorerFor(PUZZLE_ADDRESSES.get(74), 740000000);
+  const bad = await choosePuzzle(74, { storage: mem(), fetchFn: async (url) => (url.includes("/hex") ? { ok: true, status: 200, text: async () => "00" } : liar(url)) });
+  assert.equal(bad.ok, false);
+  assert.equal((await choosePuzzle(70, { storage: mem() })).ok, false, "not in the list");
+  const bundled = await choosePuzzle(71, { storage: mem(), bundled: () => [{ txid: "x" }], fetchFn: async () => { throw new Error("no network needed"); } });
+  assert.equal(bundled.ok, true, "#71 ships its outputs: no fetch needed");
+});
+
+test("captureUtxos never throws and reports why", async () => {
+  const r = await captureUtxos(PUZZLE_ADDRESSES.get(80), { storage: mem(), fetchFn: async () => ({ ok: true, status: 200, json: async () => [] }) });
+  assert.equal(r.ok, false); assert.ok(r.note);
+});

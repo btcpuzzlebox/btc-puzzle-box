@@ -1,15 +1,20 @@
-// Static target + range for the search. Hardcoded here (not surfaced via URL
-// params or editable fields) so that every shared/installed instance of the
-// tool searches the same Bitcoin Puzzle, and so the share URL surface area
-// is limited to payout address + autostart flag.
-//
-// To re-aim the tool at a different puzzle, edit this file and re-run the
-// UTXO capture for the new target address.
+// The puzzle to search: chosen in the app (puzzle picker), stored in this browser's localStorage, #71 by default.
+// Every address comes from app/src/puzzles.js, which is generated from the 2015 puzzle transaction on chain
+// (scripts/capture-puzzles.mjs), never typed in. Outside a browser (Node scripts, tests) it is always #71.
+import { PUZZLE_ADDRESSES, DEFAULT_PUZZLE, puzzleRange } from "./puzzles.js";
 
-// Bitcoin Puzzle #71: scalar range 2^70 .. 2^71 - 1.
-export const TARGET_ADDRESS = "1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU";
-export const RANGE_START = 0x400000000000000000n;
-export const RANGE_END   = 0x7fffffffffffffffffn;
+export const SELECTED_PUZZLE_KEY = "puzzlebox.puzzle";
+export const selectedPuzzle = (storage = typeof window !== "undefined" ? window.localStorage : null) => {
+  try {
+    const n = Number(storage && storage.getItem(SELECTED_PUZZLE_KEY));
+    if (PUZZLE_ADDRESSES.has(n)) return n;
+  } catch { /* storage off: the default */ }
+  return DEFAULT_PUZZLE;
+};
+
+export const PUZZLE_NUMBER = selectedPuzzle();
+export const TARGET_ADDRESS = PUZZLE_ADDRESSES.get(PUZZLE_NUMBER);
+export const [RANGE_START, RANGE_END] = puzzleRange(PUZZLE_NUMBER);
 export const DEFAULT_PAYOUT_ADDRESS = "bc1qwertyu2y7g965wa83k7frlttghauu8esjk8taa";
 
 

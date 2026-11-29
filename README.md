@@ -68,3 +68,17 @@ works. Pin one via the tray menu or `KRACKPOT_GPU_PROFILE=vulkan krackpot`. Extr
 - The old browser/Chrome launcher is kept in `legacy/`. Its `npm start` script had a
   payout address hardcoded; that is removed here. The payout address is always yours.
 - Tests for the address validator, log parser and local server: `npm test`.
+
+## Choosing the puzzle
+
+The puzzle picker (left column of the main page) chooses which Bitcoin Puzzle to search: #71 to #120, each with its live
+balance; a puzzle with no balance left (solved or emptied) cannot be picked. The addresses are not typed in: they come
+from the 2015 transaction that created the puzzles (puzzle N is its output N), in `app/src/puzzles.js`, generated and
+checked against the chain by `npm run capture:puzzles` / `npm run check:puzzles`. The key of puzzle N lies in
+[2^(N-1), 2^N - 1]; #120 is the largest range the native worker takes.
+
+Choosing a puzzle other than #71 first fetches its prize outputs with their previous transactions from a public explorer,
+verifies them (each previous transaction must hash to its txid and pay the puzzle address that exact amount) and keeps
+them in the app's storage, so a claim can be built even if the explorer is unreachable at the moment of a hit (the live
+set is fetched again at hit time anyway). Without a connection the switch is refused and nothing changes. #71's outputs
+ship with the app. The choice is kept per computer; the page reloads to apply it.

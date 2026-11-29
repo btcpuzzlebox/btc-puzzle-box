@@ -23,6 +23,8 @@ import { testPipelineWGSL }  from "./shaders/test_pipeline.js";
 import { searchWGSL }        from "./shaders/search.js";
 import { createLifetimeCounter } from "./lifetime.js";
 import { initGpuPanel } from "./gpu-panel.js";
+import { initPuzzlePicker } from "./puzzle-picker.js";
+import { cachedUtxos } from "./puzzle-select.js";
 
 const PREFLIGHT_KEY = "puzzlecrack.preflight";
 const PAYOUT_KEY = "puzzlecrack.payout";
@@ -450,6 +452,12 @@ const lifetime = createLifetimeCounter({ storage: lifetimeStore });
 const showLifetime = () => { const el = document.getElementById("m-total-all"); if (el) el.textContent = `all sessions: ${fmtBig(lifetime.value())}`; };
 addEventListener("pagehide", () => lifetime.flush());
 showLifetime();   // module scripts run after the DOM is parsed, so the tile exists; shown even if the GPU check fails
+// Which puzzle to search (the choice is read by config.js at load; switching reloads the page).
+const bundledUtxos = (a) => (PUZZLE_UTXOS.addresses && PUZZLE_UTXOS.addresses[a]) || [];
+try {
+  initPuzzlePicker({ storage: lifetimeStore, bundled: bundledUtxos, log: (l) => console.log(l),
+    isSearching: () => { const b = document.getElementById("stop-search"); return !!b && !b.disabled; } });
+} catch (e) { console.warn("puzzle picker:", e); }
 
 // Console calling card. The repo is closed, so the audit surface is the
 // unminified source shipped to the browser. Anyone who opens devtools gets
@@ -836,7 +844,9 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress }) => {
     `node, or any online service that broadcasts, or it will be front-run and stolen ` +
     `before it confirms.`;
 
-  const utxos = (PUZZLE_UTXOS.addresses && PUZZLE_UTXOS.addresses[addr]) || [];
+  // #71's prize outputs ship with the app; any other puzzle's were fetched, verified and kept when it was picked.
+  let utxos = bundledUtxos(addr);
+  if (utxos.length === 0) { try { utxos = cachedUtxos(addr, window.localStorage); } catch { utxos = []; } }
   if (utxos.length === 0) {
     setBanner(
       `HIT! priv=0x${hex} for ${addr}, but no UTXO snapshot was captured for this ` +
