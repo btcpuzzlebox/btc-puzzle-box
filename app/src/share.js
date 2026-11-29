@@ -1,7 +1,7 @@
 // Share-link parsing and generation.
 //
 // URL params recognised:
-//   pay        : the Bitcoin address that receives the 6 BTC user payout.
+//   pay        : the Bitcoin address that receives the prize.
 //   autostart  : "1" to auto-click Start after preflight passes.
 //
 // Target address and range are NOT URL-shareable — they live in src/config.js.

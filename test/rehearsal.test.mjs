@@ -48,7 +48,7 @@ test("a correct claim passes every check, with every network call forbidden", ()
   const sections = new Set(r.json.results.map((x) => x.section.slice(0, 2)));
   for (const s of ["1.", "2.", "3.", "4.", "5."]) assert.ok(sections.has(s), `section ${s} missing`);
   const names = r.json.results.map((x) => x.name).join("\n");
-  for (const kind of ["P2PKH", "P2SH", "P2WPKH", "P2WSH", "P2TR", "developer address"]) assert.ok(names.includes(kind), `no check for ${kind}`);
+  for (const kind of ["P2PKH", "P2SH", "P2WPKH", "P2WSH", "P2TR", "default payout address"]) assert.ok(names.includes(kind), `no check for ${kind}`);
 });
 
 test("broken signing is caught by the rehearsal, each by the right independent check", () => {

@@ -80,31 +80,32 @@ test("key: written once (0600 in a 0700 folder), reused after, and it is a compr
 test("build is a dry run: production builders, independent checks, a plan without the key, NOTHING submitted", async () => {
   const w = world(), dir = fs.mkdtempSync(path.join(os.tmpdir(), "kp-fr-"));
   const { r: k } = await run(w, dir, ["key"]);
-  await assert.rejects(run(w, dir, ["build", "--payout", "10000", "--txid", "a".repeat(64)]), /--dest/);
-  await assert.rejects(run(w, dir, ["build", "--dest", DEST, "--payout", "500", "--txid", "a".repeat(64)]), /--payout/);
-  await assert.rejects(run(w, dir, ["build", "--dest", DEST, "--payout", "10000"]), /--txid/);
-  await assert.rejects(run(w, dir, ["build", "--dest", DEST, "--payout", "10000", "--txid", "a".repeat(64)]), /404|no explorer/);
+  await assert.rejects(run(w, dir, ["build", "--txid", "a".repeat(64)]), /--dest/);
+  await assert.rejects(run(w, dir, ["build", "--dest", DEST, "--payout", "10000", "--txid", "a".repeat(64)]), /--payout is gone/);
+  await assert.rejects(run(w, dir, ["build", "--dest", DEST]), /--txid/);
+  await assert.rejects(run(w, dir, ["build", "--dest", DEST, "--txid", "a".repeat(64)]), /404|no explorer/);
   const txid = fund(w, k, 60000);
-  const { r: plan, text } = await run(w, dir, ["build", "--dest", DEST, "--payout", "10000", "--txid", txid]);
+  const { r: plan, text } = await run(w, dir, ["build", "--dest", DEST, "--txid", txid]);
   assert.match(text, /DRY RUN: nothing was sent/);
   assert.equal(plan.feeRate, 69, "fee quotes unavailable: the floor"); assert.match(plan.feeBasis, /floor/);
-  assert.equal(plan.payout, "10000"); assert.equal(plan.total, "60000");
-  assert.equal(plan.standard.userAmount, 10000);
-  assert.equal(plan.standard.fee + plan.standard.devAmount + 10000, 60000);
+  assert.equal(plan.payout, undefined); assert.equal(plan.total, "60000");
+  assert.equal(plan.standard.devAmount, undefined, "no developer output");
+  assert.equal(plan.standard.userAmount + plan.standard.fee, 60000, "everything but the fee to --dest");
+  assert.match(text, /sats to bc1q\S+ +\(everything minus the fee, one output\)/);
   assert.ok(plan.shield && plan.shield.address === SHIELD && plan.shield.fee > 0);
   const saved = fs.readFileSync(path.join(dir, "plan.json"), "utf8");
   assert.ok(!saved.includes(k.privHex) && !saved.includes(k.wif));
   assert.deepEqual([w.rec.slip.length, w.rec.shield.length, w.rec.published.length], [0, 0, 0]);
   // an output that is already spent is not used
   w.chain.spent.set(`${txid}:0`, "f".repeat(64));
-  await assert.rejects(run(w, dir, ["build", "--dest", DEST, "--payout", "10000", "--txid", txid]), /no unspent output/);
+  await assert.rejects(run(w, dir, ["build", "--dest", DEST, "--txid", txid]), /no unspent output/);
 });
 
 test("submit: refused without the explicit flag; with it, both pools get verified transactions and the relay copy says rehearsal", async () => {
   const w = world(), dir = fs.mkdtempSync(path.join(os.tmpdir(), "kp-fr-"));
   const { r: k } = await run(w, dir, ["key"]);
   const txid = fund(w, k, 60000);
-  const { r: plan } = await run(w, dir, ["build", "--dest", DEST, "--payout", "10000", "--txid", txid, "--fee", "80"]);
+  const { r: plan } = await run(w, dir, ["build", "--dest", DEST, "--txid", txid, "--fee", "80"]);
   assert.equal(plan.feeRate, 80);
   await assert.rejects(run(w, dir, ["submit"]), /--yes-spend-real-bitcoin/);
   assert.equal(w.rec.slip.length + w.rec.shield.length + w.rec.published.length, 0);
@@ -113,7 +114,10 @@ test("submit: refused without the explicit flag; with it, both pools get verifie
   assert.equal(w.rec.slip.length, 1); assert.equal(w.rec.shield.length, 1); assert.equal(w.rec.published.length, 1);
   const std = parseTx(w.rec.slip[0]), sh = parseTx(w.rec.shield[0]);
   assert.deepEqual(std.inputs.map((i) => i.txid), [txid]); assert.deepEqual(sh.inputs.map((i) => i.txid), [txid]);
-  assert.equal(std.outputs[0].value, 10000n); assert.equal(sh.outputs[0].value, 10000n);
+  // one transaction pays the whole UTXO, minus the fee, to --dest: one output (Shield: plus Shield's fee, nothing on chain)
+  assert.equal(std.outputs.length, 1); assert.equal(std.outputs[0].value, BigInt(plan.standard.userAmount));
+  assert.equal(std.outputs[0].value + BigInt(plan.standard.fee), 60000n);
+  assert.equal(sh.outputs.length, 2); assert.equal(sh.outputs[0].value + sh.outputs[1].value, 60000n);
   assert.equal(r.result.tier1.ok, true); assert.match(text, /Slipstream: accepted/); assert.match(text, /Shield: {5}accepted/);
   const p = w.rec.payloads[0];
   assert.equal(p.rehearsal, true); assert.match(p.note, /FUNDED REHEARSAL, NOT A PRIZE CLAIM/);
@@ -130,18 +134,18 @@ test("submit refuses what was not planned: a spent UTXO, or a tampered plan (not
   const w = world(), dir = fs.mkdtempSync(path.join(os.tmpdir(), "kp-fr-"));
   const { r: k } = await run(w, dir, ["key"]);
   const txid = fund(w, k, 60000);
-  await run(w, dir, ["build", "--dest", DEST, "--payout", "10000", "--txid", txid]);
+  await run(w, dir, ["build", "--dest", DEST, "--txid", txid]);
   const planPath = path.join(dir, "plan.json"), good = fs.readFileSync(planPath, "utf8");
 
-  const tampered = JSON.parse(good); tampered.payout = "20000"; fs.writeFileSync(planPath, JSON.stringify(tampered));
+  const tampered = JSON.parse(good); tampered.standard.userAmount += 1; fs.writeFileSync(planPath, JSON.stringify(tampered));
   await assert.rejects(run(w, dir, ["submit", "--yes-spend-real-bitcoin"]), /inconsistent/);
-  // consistent, but not what the production builder makes: Slipstream is refused, and the Shield variant (which pays the
-  // planned payout) is the only thing sent
-  const moved = JSON.parse(good); moved.standard.devAmount -= 100; moved.standard.fee += 100; fs.writeFileSync(planPath, JSON.stringify(moved));
+  // consistent, but not what the production builder makes: Slipstream is refused, and the Shield variant (which pays
+  // everything but Shield's fee to --dest) is the only thing sent
+  const moved = JSON.parse(good); moved.standard.userAmount -= 100; moved.standard.fee += 100; fs.writeFileSync(planPath, JSON.stringify(moved));
   const { r } = await run(w, dir, ["submit", "--yes-spend-real-bitcoin"]);
   assert.equal(w.rec.slip.length, 0, "a standard variant that differs from the plan never reaches Slipstream");
   assert.match(r.result.tier1.slipstream.error, /refused|FAILED/);
-  assert.equal(w.rec.shield.length, 1); assert.equal(parseTx(w.rec.shield[0]).outputs[0].value, 10000n);
+  assert.equal(w.rec.shield.length, 1); { const o = parseTx(w.rec.shield[0]).outputs; assert.equal(o.length, 2); assert.equal(o[0].value + o[1].value, 60000n); }
   w.rec.shield.length = 0; w.rec.published.length = 0;
   // and when neither variant passes, the relay copy is not published either
   const info = w.deps.getShieldInfo; w.deps.getShieldInfo = async () => ({ payment: { p2wpkh: SHIELD }, fees: [{ feerate: 150 }] });
@@ -161,19 +165,29 @@ test("submit stops a faulty builder before anything leaves, and refuses a plan w
   const w = world(), dir = fs.mkdtempSync(path.join(os.tmpdir(), "kp-fr-"));
   const { r: k } = await run(w, dir, ["key"]);
   const txid = fund(w, k, 60000);
-  await run(w, dir, ["build", "--dest", DEST, "--payout", "10000", "--txid", txid]);
+  await run(w, dir, ["build", "--dest", DEST, "--txid", txid]);
   const planPath = path.join(dir, "plan.json"), good = fs.readFileSync(planPath, "utf8");
-  const bad = JSON.parse(good); bad.standard.devAmount -= 100; fs.writeFileSync(planPath, JSON.stringify(bad));
+  const bad = JSON.parse(good); bad.standard.fee -= 100; fs.writeFileSync(planPath, JSON.stringify(bad));
   await assert.rejects(run(w, dir, ["submit", "--yes-spend-real-bitcoin"]), /inconsistent/);
+  const old = JSON.parse(good); delete old.version; fs.writeFileSync(planPath, JSON.stringify(old));
+  await assert.rejects(run(w, dir, ["submit", "--yes-spend-real-bitcoin"]), /older version/);
   fs.writeFileSync(planPath, good);
-  // builders that pay the finder one sat less (the difference going to the developer output)
-  const { buildSignedTx, buildShieldTx } = await import(pathToFileURL(path.join(tree, "app", "src", "prize-claim.js")).href);
-  w.deps.buildStandard = (o) => buildSignedTx({ ...o, userPayoutSats: BigInt(o.userPayoutSats) - 1n });
-  w.deps.buildShield = (o) => buildShieldTx({ ...o, userPayoutSats: BigInt(o.userPayoutSats) - 1n });
+  // faulty builders: a standard variant that pays a higher fee than planned (so the finder gets less), and a "Shield
+  // variant" with no Shield fee output at all
+  const { buildSignedTx } = await import(pathToFileURL(path.join(tree, "app", "src", "prize-claim.js")).href);
+  w.deps.buildStandard = (o) => buildSignedTx({ ...o, feeRateSatPerVb: Number(o.feeRateSatPerVb) + 5 });
+  w.deps.buildShield = (o) => buildSignedTx({ privBigInt: o.privBigInt, userAddress: o.userAddress, utxos: o.utxos });
   const { r } = await run(w, dir, ["submit", "--yes-spend-real-bitcoin"]);
   assert.deepEqual([w.rec.slip.length, w.rec.shield.length, w.rec.published.length], [0, 0, 0]);
   assert.match(r.result.tier1.slipstream.error, /FAILED independent verification/);
-  assert.match(r.result.tier1.shield.error, /FAILED independent verification/);
+  assert.match(r.result.tier1.shield.error, /exactly one Shield fee output/);
+  // a Shield variant that keeps 300 sats back as an on-chain fee (~1.3 sat/vB; the finder gets less) is refused too
+  const { buildShieldTx } = await import(pathToFileURL(path.join(tree, "app", "src", "prize-claim.js")).href);
+  w.deps.buildShield = (o) => buildShieldTx({ ...o, utxos: o.utxos.map((u) => ({ ...u, value: u.value - 300 })) });
+  w.deps.buildStandard = undefined;
+  const { r: r2 } = await run(w, dir, ["submit", "--yes-spend-real-bitcoin"]);
+  assert.equal(w.rec.shield.length, 0, "the leaking Shield variant never reaches Shield");
+  assert.match(r2.result.tier1.shield.error, /FAILED independent verification/);
 });
 
 
@@ -189,7 +203,7 @@ const submitted = async () => {
   const w = world(), dir = fs.mkdtempSync(path.join(os.tmpdir(), "kp-fr-"));
   const { r: k } = await run(w, dir, ["key"]);
   const txid = fund(w, k, 60000);
-  await run(w, dir, ["build", "--dest", DEST, "--payout", "10000", "--txid", txid, "--fee", "80"]);
+  await run(w, dir, ["build", "--dest", DEST, "--txid", txid, "--fee", "80"]);
   const { r } = await run(w, dir, ["submit", "--yes-spend-real-bitcoin"]);
   return { w, dir, txid, rec: r.record };
 };

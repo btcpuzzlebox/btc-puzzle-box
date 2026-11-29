@@ -98,8 +98,11 @@ test('any failure falls back to the snapshot untouched', async () => {
   assert.equal(r.source, 'snapshot');
   r = await mod.refreshUtxos(ADDR, snapshot, { fetchFn: mk([]) });                       // empty list
   assert.equal(r.source, 'snapshot');
-  r = await mod.refreshUtxos(ADDR, snapshot, { fetchFn: mk(live(snapshot.slice(2))) });   // total below the 6 BTC payout
+  r = await mod.refreshUtxos(ADDR, snapshot, { fetchFn: mk(live(snapshot.slice(3))) });   // ~0.001 BTC: below the 0.01 BTC minimum
   assert.equal(r.source, 'snapshot');
   r = await mod.refreshUtxos(ADDR, snapshot, { fetchFn: () => new Promise(() => {}), deadlineMs: 50 }); // hangs
   assert.equal(r.source, 'snapshot');
+  // the whole balance is claimed, so a smaller live set (here ~0.072 BTC) is used rather than a snapshot full of spent inputs
+  r = await mod.refreshUtxos(ADDR, snapshot, { fetchFn: mk(live(snapshot.slice(2))) });
+  assert.equal(r.source, 'live'); assert.equal(r.utxos.length, 4);
 });

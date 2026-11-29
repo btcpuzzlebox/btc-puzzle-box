@@ -1,7 +1,9 @@
-// Build and sign a Bitcoin transaction that pays the user a flat 6 BTC and
-// sends the remainder (after the network fee) to the developer's hardcoded
-// address. The dev output is dropped if it would land at or below standard
-// dust, in which case the leftover sats absorb into the fee.
+// Build and sign the claim transaction. The whole prize goes to ONE address, the target wallet (the payout address the
+// user entered, or the default payout address when none was entered): every input is spent to that single output, minus
+// the network fee. Nothing is split off.
+//
+// The Shield variant has one more output: Rebar Shield's fee, paid to Shield's own address (from its /info), which is how
+// Shield is paid to mine the transaction. That output is a fee, not a share of the prize, and its on-chain fee is zero.
 //
 // Uses @scure/btc-signer (pure JS, no Buffer dependency). Legacy P2PKH inputs
 // require the full previous transaction hex (PSBT non-witness UTXO rule),
@@ -16,10 +18,9 @@ import { normalizeFeeRate } from "./claim-fee.js";
 // CDN only if `npm run vendor:claim` has never been run.
 const { btc, hex } = await loadBtcSigner();
 
-export const USER_PAYOUT_SATS    = 600_000_000n;   // exactly 6 BTC to the cruncher
-export const DEV_DUST_LIMIT_SATS = 546n;           // standard P2WPKH dust threshold
+export const DUST_LIMIT_SATS     = 546n;           // the payout output must stay above standard dust
 export const FEE_RATE_SAT_PER_VB = 69n;
-export const DEV_ADDRESS = DEFAULT_PAYOUT_ADDRESS;
+export const FALLBACK_ADDRESS    = DEFAULT_PAYOUT_ADDRESS;   // the target wallet when no valid payout address was entered
 
 const P2PKH_INPUT_VBYTES = 148n;
 const OUTPUT_VBYTES      = 34n;
@@ -30,13 +31,15 @@ const estimateVbytes = (numInputs, numOutputs) =>
 
 export const estimateClaimVbytes = (numInputs, numOutputs) => estimateVbytes(numInputs, numOutputs);
 
-// The payout to the finder. Always 6 BTC in the app; only the funded rehearsal (scripts/funded-rehearsal.mjs) passes a
-// smaller one, so that the same code can be tried with a small real UTXO.
-const payoutOf = (v) => {
-  if (v === undefined) return USER_PAYOUT_SATS;
-  const n = BigInt(v);
-  if (n <= DEV_DUST_LIMIT_SATS) throw new Error(`payout ${n} sats is at or below the ${DEV_DUST_LIMIT_SATS} sat dust limit`);
-  return n;
+const checkInputs = (utxos) => {
+  if (!Array.isArray(utxos) || utxos.length === 0) throw new Error("no UTXOs supplied to spend");
+  for (const u of utxos) {
+    if (!u.prevTxHex) {
+      throw new Error(
+        `UTXO ${u.txid}:${u.vout} is missing prevTxHex — re-run scripts/capture-utxos.mjs to refresh the snapshot`
+      );
+    }
+  }
 };
 
 const bigIntToBytes32 = (n) => {
@@ -49,104 +52,14 @@ const bigIntToBytes32 = (n) => {
   return out;
 };
 
-export const buildSignedTx = ({ privBigInt, userAddress, utxos, feeRateSatPerVb, userPayoutSats }) => {
-  const userPayout = payoutOf(userPayoutSats);
+export const buildSignedTx = ({ privBigInt, userAddress, utxos, feeRateSatPerVb }) => {
   const rate = feeRateSatPerVb === undefined ? FEE_RATE_SAT_PER_VB : normalizeFeeRate(feeRateSatPerVb);
-  if (!Array.isArray(utxos) || utxos.length === 0) {
-    throw new Error("no UTXOs supplied to spend");
-  }
-  for (const u of utxos) {
-    if (!u.prevTxHex) {
-      throw new Error(
-        `UTXO ${u.txid}:${u.vout} is missing prevTxHex — re-run scripts/capture-utxos.mjs to refresh the snapshot`
-      );
-    }
-  }
-
+  checkInputs(utxos);
   const totalInput = utxos.reduce((acc, u) => acc + BigInt(u.value), 0n);
-  const feeTwoOut  = estimateVbytes(utxos.length, 2) * rate;
-  const feeOneOut  = estimateVbytes(utxos.length, 1) * rate;
-
-  if (totalInput < userPayout + feeOneOut) {
-    throw new Error(
-      `puzzle prize (${totalInput} sats) cannot cover the fixed ${userPayout} sat user payout plus fee`
-    );
-  }
-
-  const userAmount = userPayout;
-  let devAmount = totalInput - feeTwoOut - userAmount;
-  let fee = feeTwoOut;
-  let includeDev = true;
-  if (devAmount <= DEV_DUST_LIMIT_SATS) {
-    includeDev = false;
-    fee = totalInput - userAmount;
-    devAmount = 0n;
-  }
-
-  const tx = new btc.Transaction({ allowUnknownOutputs: false });
-  for (const u of utxos) {
-    tx.addInput({
-      txid: u.txid,
-      index: u.vout,
-      nonWitnessUtxo: hex.decode(u.prevTxHex),
-    });
-  }
-  tx.addOutputAddress(userAddress, userAmount);
-  if (includeDev) {
-    tx.addOutputAddress(DEFAULT_PAYOUT_ADDRESS, devAmount);
-  }
-
-  const privBytes = bigIntToBytes32(privBigInt);
-  tx.sign(privBytes);
-  tx.finalize();
-
-  const txBytes = tx.extract();
-  return {
-    hex: hex.encode(txBytes),
-    txid: tx.id,
-    totalInput: Number(totalInput),
-    fee:        Number(fee),
-    userAmount: Number(userAmount),
-    devAmount:  Number(devAmount),
-    feeRateSatPerVb: Number(rate),
-  };
-};
-
-export const buildShieldTx = ({ privBigInt, userAddress, utxos, shieldAddress, shieldFeerateSatPerVb, userPayoutSats }) => {
-  const userPayout = payoutOf(userPayoutSats);
-  if (!Array.isArray(utxos) || utxos.length === 0) {
-    throw new Error("no UTXOs supplied to spend");
-  }
-  if (!shieldAddress) throw new Error("buildShieldTx: missing shieldAddress (from /info)");
-  const feerate = BigInt(shieldFeerateSatPerVb);
-  if (feerate <= 0n) throw new Error("buildShieldTx: shieldFeerateSatPerVb must be > 0");
-  for (const u of utxos) {
-    if (!u.prevTxHex) {
-      throw new Error(
-        `UTXO ${u.txid}:${u.vout} is missing prevTxHex — re-run scripts/capture-utxos.mjs to refresh the snapshot`
-      );
-    }
-  }
-
-  const totalInput = utxos.reduce((acc, u) => acc + BigInt(u.value), 0n);
-  const userAmount = userPayout;
-
-  let shieldFee   = feerate * estimateVbytes(utxos.length, 3);
-  let devAmount   = totalInput - userAmount - shieldFee;
-  let includeDev  = true;
-  let onChainFee  = 0n;
-
-  if (devAmount <= DEV_DUST_LIMIT_SATS) {
-    includeDev = false;
-    shieldFee  = feerate * estimateVbytes(utxos.length, 2);
-    devAmount  = 0n;
-    onChainFee = totalInput - userAmount - shieldFee;
-  }
-
-  if (totalInput < userAmount + shieldFee || onChainFee < 0n) {
-    throw new Error(
-      `puzzle prize (${totalInput} sats) cannot cover the ${userAmount} sat user payout plus the Shield fee (${shieldFee} sats)`
-    );
+  const fee        = estimateVbytes(utxos.length, 1) * rate;
+  const userAmount = totalInput - fee;              // everything, minus the network fee, to the target wallet
+  if (userAmount <= DUST_LIMIT_SATS) {
+    throw new Error(`puzzle prize (${totalInput} sats) cannot cover the ${fee} sat network fee and still pay out`);
   }
 
   const tx = new btc.Transaction({ allowUnknownOutputs: false });
@@ -154,22 +67,48 @@ export const buildShieldTx = ({ privBigInt, userAddress, utxos, shieldAddress, s
     tx.addInput({ txid: u.txid, index: u.vout, nonWitnessUtxo: hex.decode(u.prevTxHex) });
   }
   tx.addOutputAddress(userAddress, userAmount);
-  if (includeDev) tx.addOutputAddress(DEFAULT_PAYOUT_ADDRESS, devAmount);
-  tx.addOutputAddress(shieldAddress, shieldFee);
 
-  const privBytes = bigIntToBytes32(privBigInt);
-  tx.sign(privBytes);
+  tx.sign(bigIntToBytes32(privBigInt));
   tx.finalize();
-
-  const txBytes = tx.extract();
   return {
-    hex: hex.encode(txBytes),
+    hex: hex.encode(tx.extract()),
     txid: tx.id,
     totalInput: Number(totalInput),
-    onChainFee: Number(onChainFee),
+    fee:        Number(fee),
+    userAmount: Number(userAmount),
+    feeRateSatPerVb: Number(rate),
+  };
+};
+
+export const buildShieldTx = ({ privBigInt, userAddress, utxos, shieldAddress, shieldFeerateSatPerVb }) => {
+  checkInputs(utxos);
+  if (!shieldAddress) throw new Error("buildShieldTx: missing shieldAddress (from /info)");
+  const feerate = BigInt(shieldFeerateSatPerVb);
+  if (feerate <= 0n) throw new Error("buildShieldTx: shieldFeerateSatPerVb must be > 0");
+
+  const totalInput = utxos.reduce((acc, u) => acc + BigInt(u.value), 0n);
+  const shieldFee  = feerate * estimateVbytes(utxos.length, 2);   // two outputs: the target wallet and Shield's fee
+  const userAmount = totalInput - shieldFee;                      // everything else to the target wallet
+  if (userAmount <= DUST_LIMIT_SATS) {
+    throw new Error(`puzzle prize (${totalInput} sats) cannot cover the Shield fee (${shieldFee} sats) and still pay out`);
+  }
+
+  const tx = new btc.Transaction({ allowUnknownOutputs: false });
+  for (const u of utxos) {
+    tx.addInput({ txid: u.txid, index: u.vout, nonWitnessUtxo: hex.decode(u.prevTxHex) });
+  }
+  tx.addOutputAddress(userAddress, userAmount);
+  tx.addOutputAddress(shieldAddress, shieldFee);
+
+  tx.sign(bigIntToBytes32(privBigInt));
+  tx.finalize();
+  return {
+    hex: hex.encode(tx.extract()),
+    txid: tx.id,
+    totalInput: Number(totalInput),
+    onChainFee: 0,
     shieldFee:  Number(shieldFee),
     shieldAddress,
     userAmount: Number(userAmount),
-    devAmount:  Number(devAmount),
   };
 };

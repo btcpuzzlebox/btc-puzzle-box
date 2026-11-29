@@ -40,7 +40,7 @@ export const SHIELD_RPC_URL  = "https://shield.rebarlabs.io/v1/rpc";
 // 2026-08-04), so the browser can post directly. It gets the STANDARD variant
 // because it enforces a real on-chain fee rate (floor 2 sat/vB) and the Shield
 // variant carries a deliberate zero on-chain fee. The two variants conflict by
-// design: at most one confirms, both pay the finder the same 6 BTC. Beta API at
+// design: at most one confirms, both pay the finder the same amount. Beta API at
 // 0.1.0-beta, so treat every call as best-effort. See src/slipstream.js.
 export const SLIPSTREAM_SUBMIT_URL = "https://slipstream.mara.com/api/transactions";
 export const SLIPSTREAM_TEST_URL   = "https://slipstream.mara.com/api/mempool/tests";

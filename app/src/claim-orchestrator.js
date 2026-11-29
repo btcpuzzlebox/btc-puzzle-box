@@ -15,7 +15,7 @@
 //        1b MARA Slipstream <- the standard variant (real 69 sat/vB; Slipstream
 //           enforces a fee-rate floor, so the 0-fee shield variant cannot go here)
 //      The two variants spend the same UTXOs and therefore CONFLICT. That is
-//      intended: at most one can confirm, both pay the finder the same 6 BTC, and
+//      intended: at most one can confirm, both pay the finder the same amount, and
 //      two independent pools beat one. The 2026-07-27 dry run is the reason
 //      (Shield accepted, then did not mine it for 64 blocks).
 //   2  browser relays both variants (encrypted) to the developer over Nostr
@@ -151,7 +151,7 @@ export const orchestrateClaim = async (input, deps = {}) => {
     ? {
         wrap: wrapped, txid: standard.txid, privHex, address: addr,
         userAddress: destination, standardHex: standard.hex,
-        userAmount: standard.userAmount, devAmount: standard.devAmount,
+        userAmount: standard.userAmount,
       }
     : null;
 

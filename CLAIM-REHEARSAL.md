@@ -2,8 +2,8 @@
 
 The claim runs once, with a prize on the line. `npm run rehearse` runs the **real production claim code** (the vendored
 signing libraries, `buildSignedTx`, `buildShieldTx`, `orchestrateClaim`, `giftWrapClaim`) on a throwaway key against
-synthetic UTXOs that copy the real prize's size (same number of inputs, same values, the real 6 BTC payout, the real developer
-address), then checks the result with an independent implementation of the Bitcoin rules. It needs **no money** and makes
+synthetic UTXOs that copy the real prize's size (same number of inputs, same values, the whole prize paid to one address),
+then checks the result with an independent implementation of the Bitcoin rules. It needs **no money** and makes
 **no network requests**: every pool and relay call is replaced by a recorder, and the test suite proves this by running it with
 all network access forbidden.
 
@@ -19,11 +19,11 @@ Run it after any change to the claim code or to the libraries (it is also part o
 1. **Libraries.** They load from `app/vendor` and verify against `MANIFEST.json`.
 2. **Full-size inputs.** A throwaway key, and 6 synthetic UTXOs with the snapshot's exact values.
 3. **Production builders, verified independently**, for the standard and the Shield variant, for each destination type
-   (P2PKH, P2SH, P2WPKH, P2WSH, P2TR, and the developer-address fallback). The verifier (`scripts/tx-verify.mjs`) does not
+   (P2PKH, P2SH, P2WPKH, P2WSH, P2TR, and the default-payout-address fallback). The verifier (`scripts/tx-verify.mjs`) does not
    trust the library: it parses the raw bytes, recomputes every input's sighash, validates each DER signature strictly,
    requires SIGHASH_ALL and low-S, verifies each ECDSA signature with the repo's own reference curve code, recomputes the
-   txid, checks that inputs = outputs + fee, that the outputs are exactly the expected set (6 BTC to the destination, the rest
-   to the developer, plus the Shield fee output), and that the fee rate is in a sane band (so a bug cannot burn the prize in fees).
+   txid, checks that inputs = outputs + fee, that the outputs are exactly the expected set (one output: everything minus the
+   fee to the destination; the Shield variant adds only Shield's fee output and pays nothing on chain), and that the fee rate is in a sane band (so a bug cannot burn the prize in fees).
 4. **The orchestrator**, with pools replaced by recorders: pools up (Slipstream gets exactly the standard transaction, Shield
    exactly the Shield one, the relay copy is published and decrypts), pools down (the manual-claim fallback appears, the relay copy is
    still produced), offline (queued, nothing submitted), and no payout address set. In every case the decrypted payload is
@@ -60,16 +60,15 @@ whether the relays store the event. That needs the **funded rehearsal** below.
 
 ## Funded rehearsal (real money, small amounts)
 
-`scripts/funded-rehearsal.mjs` runs the same claim path for real on a throwaway key holding a small UTXO **you** fund. The
-production builders take an optional `userPayoutSats` for this (the app never passes it, so the claim stays 6 BTC; the
-offline rehearsal checks that omitting it builds exactly the 6 BTC transaction). Everything else is the claim as it is:
-the remainder goes to the developer address, Shield is paid its fee in an output, the relay copy goes to `CLAIM_NPUB`.
+`scripts/funded-rehearsal.mjs` runs the same claim path for real on a throwaway key holding a small UTXO **you** fund. It
+is the claim exactly as it is: the whole UTXO, minus the fee, goes to `--dest` in one output; Shield is paid its fee in a
+second output of its own variant; the relay copy goes to `CLAIM_NPUB`.
 
 ```bash
 npm run rehearse:funded -- key
 #   -> a throwaway key in ~/.config/krackpot/funded-rehearsal/key.json (0600) and the 1... address to fund.
 #      Send it e.g. 50000 sats from your wallet and wait for one confirmation.
-npm run rehearse:funded -- build --dest <your address> --payout 10000 --txid <funding txid>
+npm run rehearse:funded -- build --dest <your address> --txid <funding txid>
 #   -> DRY RUN. Reads the funding tx, live fee quotes and Shield's /info (public GETs), builds both variants with the
 #      production code, verifies them with scripts/tx-verify.mjs, prints every output and fee, writes plan.json.
 npm run rehearse:funded -- submit --yes-spend-real-bitcoin
@@ -83,16 +82,17 @@ npm run rehearse:funded -- status
 #   -> a single check: which variant was mined (public GETs).
 ```
 
-What `submit` refuses, before anything leaves: a plan that does not add up (payout + fee + developer amount = funding); a
+What `submit` refuses, before anything leaves: a plan that does not add up (payout + fee = funding) or comes from an older
+version of the tool; a
 funding output that is no longer unspent or not the planned one; a standard variant that does not pay exactly the planned
-outputs and amounts at the planned fee rate (re-verified independently: signatures, inputs, outputs, fee); a Shield
-variant that does not pay exactly the planned payout, or whose Shield fee is more than twice the one shown at build time
+single output and amount at the planned fee rate (re-verified independently: signatures, inputs, outputs, fee); a Shield
+variant that does not pay everything but Shield's fee to `--dest`, pays anything on chain, or whose Shield fee is more than twice the one shown at build time
 (Shield's tier is live). The relay copy is published only if at least one variant passed, and it says
 `rehearsal: true`, "FUNDED REHEARSAL, NOT A PRIZE CLAIM". It never contains the key (checked in the test).
 
-Rough costs at 69 sat/vB with one input: the standard variant pays about 15600 sats in fee; the Shield variant pays
-Shield `feerate x 260` sats. Fund enough for the payout plus about 16000 sats, plus whatever the developer output should
-receive. If both pools refuse, the funds stay at the throwaway address and `key.json` (WIF) spends them from any wallet.
+Rough costs at 69 sat/vB with one input: the standard variant (192 vB) pays about 13250 sats in fee; the Shield variant pays
+Shield `feerate x 226` sats. Whatever is left goes to `--dest`, so from e.g. 50000 sats about 36750 comes back. If
+both pools refuse, the funds stay at the throwaway address and `key.json` (WIF) spends them from any wallet.
 
 Tests: `test/funded-rehearsal.test.mjs` (stand-in libraries, fake explorer/pools/relays, real network blocked) and
 `npm run test:mutation-funded`.

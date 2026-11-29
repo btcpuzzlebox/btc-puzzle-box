@@ -11,12 +11,13 @@ assert s.count(old) == 1, (s.count(old), old[:70]); open(p, 'w').write(s.replace
 PYEOF
   if timeout 60 node --test test/funded-rehearsal.test.mjs > /dev/null 2>&1; then echo "NOT CAUGHT  $name"; missed=$((missed+1)); else echo "CAUGHT      $name"; caught=$((caught+1)); fi; }
 mut "submit without the explicit flag"          'if (!args.yes) throw' 'if (false) throw'
-mut "plan consistency not checked"              'BigInt(st.userAmount) + BigInt(st.fee) + BigInt(st.devAmount) !== sum)' 'false)'
-mut "plan payout not checked against standard"  'BigInt(st.userAmount) !== BigInt(plan.payout) ||' ''
+mut "plan consistency not checked"              'BigInt(st.userAmount) + BigInt(st.fee) !== sum)' 'false)'
+mut "plan from an older version accepted"       'if (plan.version !== 2) throw' 'if (false) throw'
+mut "--payout silently accepted"                'if (args.payout !== undefined) throw' 'if (false) throw'
 mut "spent funding output not noticed"          '/outspend/${u.vout}`, "json")).spent) throw' '/outspend/${u.vout}`, "json")).spent && false) throw'
 mut "standard variant sent unchecked"           '        checkSpend("standard variant", { hex, txid: t.txid }, utxos, ex.standard,' '        void ("standard variant", { hex, txid: t.txid }, utxos, ex.standard,'
 mut "Shield fee cap dropped"                    'if (others[0].value > cap) throw' 'if (false) throw'
-mut "Shield payout not verified"                '[{ script: Buffer.from(destS, "hex"), value: payout },' '[{ script: Buffer.from(destS, "hex") },'
+mut "Shield variant may pay an on-chain fee"    '{ script: others[0].script, value: others[0].value }], 0, 0);' '{ script: others[0].script, value: others[0].value }], 0, 2);'
 mut "relay copy published after failed checks"  'if (!sent.slipstream && !sent.shield) throw' 'if (false) throw'
 mut "relay copy not marked as rehearsal"        'rehearsal: true,' 'rehearsal: false,'
 mut "build skips spent check"                   'if (sp.spent) { out(' 'if (false) { out('

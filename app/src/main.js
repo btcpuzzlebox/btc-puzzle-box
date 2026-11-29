@@ -834,8 +834,8 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress }) => {
     return;
   }
 
-  // Decide where the 6 BTC user output goes. Valid payout address -> pay it;
-  // otherwise fall back to the developer address rather than risk the prize
+  // Decide which wallet receives the whole prize (one output, minus the fee). Valid payout address -> pay it;
+  // otherwise fall back to the default payout address rather than risk the prize
   // vanishing. A hit is a once-in-the-universe event; never let the key slip.
   const fellBackToDev = !isLikelyBitcoinAddress(userPayoutAddress);
 
@@ -863,7 +863,7 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress }) => {
     // failure becomes the manual-claim banner below, which carries the key and the
     // do-not-broadcast warning. Generous, because this is the prize path.
     const CLAIM_IMPORT_DEADLINE_MS = 20000;
-    const [{ orchestrateClaim }, { DEV_ADDRESS, USER_PAYOUT_SATS, DEV_DUST_LIMIT_SATS, estimateClaimVbytes }] = await Promise.race([
+    const [{ orchestrateClaim }, { FALLBACK_ADDRESS, DUST_LIMIT_SATS, estimateClaimVbytes }] = await Promise.race([
       Promise.all([
         import("./claim-orchestrator.js"),
         import("./prize-claim.js"),
@@ -873,12 +873,12 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress }) => {
           `claim libraries did not load after ${CLAIM_IMPORT_DEADLINE_MS / 1000}s`)),
         CLAIM_IMPORT_DEADLINE_MS)),
     ]);
-    const destination = fellBackToDev ? DEV_ADDRESS : userPayoutAddress;
+    const destination = fellBackToDev ? FALLBACK_ADDRESS : userPayoutAddress;
     // Dynamic fee for the standard variant; never throws, falls back to the 69 sat/vB floor.
     const feeDecision = await decideClaimFee({
       tracker: feeTracker,
       totalInput: claimUtxos.reduce((a, u) => a + BigInt(u.value), 0n),
-      numInputs: claimUtxos.length, userPayout: USER_PAYOUT_SATS, dust: DEV_DUST_LIMIT_SATS,
+      numInputs: claimUtxos.length, userPayout: DUST_LIMIT_SATS + 1n, dust: DUST_LIMIT_SATS,   // the fee must leave the single payout output above dust
       vbytes: estimateClaimVbytes,
     });
     terminalLog(`claim ${feeDecision.reason}`);
@@ -927,7 +927,7 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress }) => {
   if (variants.shield) console.log("shield tx:", variants.shield.txid, variants.shield.hex);
 
   const payoutLine = fellBackToDev
-    ? `No payout address was set — the prize goes to the developer (${destination}).`
+    ? `No payout address was set — the whole prize goes to the default payout address (${destination}).`
     : `${variants.standard.userAmount.toLocaleString()} sats → ${destination}.`;
 
   // Offline: persist the queue entry; the auto-drain relays it on reconnect.
@@ -1555,7 +1555,7 @@ const main = async () => {
     }
   }).catch((e) => terminalLog(`ERROR claim libraries preflight: ${e.message}`));
 
-  // The disclosure must show the address the transaction really pays (single source of truth).
+  // The notice shows the address the transaction pays when no payout address is entered (single source of truth).
   const devEl = document.getElementById("dev-address");
   if (devEl) devEl.textContent = DEFAULT_PAYOUT_ADDRESS;
 

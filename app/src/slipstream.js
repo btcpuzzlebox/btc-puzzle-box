@@ -9,7 +9,7 @@
 //
 // Sent in PARALLEL with the Shield submission, not as a fallback. The two get
 // DIFFERENT variants and those variants conflict (same inputs), which is fine and
-// intended: at most one can confirm, both pay the finder the same 6 BTC, and two
+// intended: at most one can confirm, both pay the finder the same amount, and two
 // independent pools beat one. The 2026-07-27 dry run is why: Shield accepted a
 // transaction and then never mined it for 64 blocks.
 //

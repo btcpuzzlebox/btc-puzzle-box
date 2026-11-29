@@ -13,7 +13,7 @@
 //   * every candidate prev tx must hash to its txid, and its vout must pay the target
 //     P2PKH script with exactly the reported value, otherwise that UTXO is dropped;
 //   * unconfirmed and sub-dust UTXOs are ignored (same rule as capture-utxos.mjs);
-//   * if the verified live total cannot cover the payout, or anything throws or times
+//   * if the verified live total is below a small minimum, or anything throws or times
 //     out, the snapshot is returned unchanged. This function never throws.
 
 const API_BASE = "https://mempool.space/api";
@@ -88,7 +88,7 @@ export const refreshUtxos = async (addr, snapshot, opts = {}) => {
     base = API_BASE,
     deadlineMs = 8000,
     dustSats = 10212,          // 148 vB * 69 sat/vB: a UTXO below this costs more to spend than it holds
-    minTotalSats = 600_100_000n, // payout + a fee margin; below this the claim cannot be built anyway
+    minTotalSats = 1_000_000n,   // 0.01 BTC: enough to pay the fee and still pay out; the claim sends whatever there is
   } = opts;
 
   const fallback = (note) => ({ utxos: snapshot, source: "snapshot", added: [], removed: [], note });

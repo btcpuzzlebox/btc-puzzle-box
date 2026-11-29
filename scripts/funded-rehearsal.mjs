@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // FUNDED CLAIM REHEARSAL: the real claim path (production builders, orchestrateClaim, Rebar Shield, MARA Slipstream,
-// the encrypted Nostr copy) on a throwaway key holding a SMALL REAL UTXO, with the 6 BTC payout scaled down. It answers
+// the encrypted Nostr copy) on a throwaway key holding a SMALL REAL UTXO, paid out exactly like a real claim: everything,
+// minus the fee, to one address. It answers
 // what the offline rehearsal cannot: do the pools accept and mine it, and does the relay copy arrive.
 //
 //   node scripts/funded-rehearsal.mjs key
 //        makes (once) a throwaway key in ~/.config/krackpot/funded-rehearsal/ and prints the 1... address to fund.
-//   node scripts/funded-rehearsal.mjs build --dest <your address> --payout <sats> --txid <funding txid> [--txid ...] [--fee <sat/vB>]
+//   node scripts/funded-rehearsal.mjs build --dest <your address> --txid <funding txid> [--txid ...] [--fee <sat/vB>]
 //        DRY RUN, nothing is sent. Reads the funding transaction, the live fee quotes and Shield's /info (public GETs),
 //        builds both variants with the production code, verifies them independently and writes plan.json.
 //   node scripts/funded-rehearsal.mjs submit --yes-spend-real-bitcoin
@@ -18,8 +19,8 @@
 //        outpoint until one variant has 6 confirmations, or the outpoint is spent by something else. Ctrl-C is safe:
 //        the watch state is kept in watch.json and the next `watch` picks it up.
 //
-// The two variants spend the same UTXO, so at most one confirms. Money flow, as in a real claim: --payout sats to --dest,
-// the rest (minus the fee) to the developer address; the Shield variant also pays Shield its fee in an output.
+// The two variants spend the same UTXO, so at most one confirms. Money flow, as in a real claim: everything minus the
+// fee to --dest, in one output; the Shield variant also pays Shield its fee in a second output.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -28,7 +29,6 @@ import { containsKey, hexOf, p2pkhScriptFor, randomScalar, toWif } from "./rehea
 
 export const DEFAULT_DIR = path.join(os.homedir(), ".config", "krackpot", "funded-rehearsal");
 export const EXPLORERS = ["https://mempool.space/api", "https://blockstream.info/api"];
-const MIN_PAYOUT = 1000n;
 
 const loadApp = async () => {
   const [claim, orch, relay, fee, shield, slip, addr, cfg, watch] = await Promise.all([
@@ -71,17 +71,17 @@ export async function cmdKey({ dir, out, app }) {
   const k = loadKey(dir);
   out(`\nFund this address with a small amount (for example 50000 sats), from your own wallet:\n\n    ${k.address}\n`);
   out(`It is a compressed-key P2PKH address, the same kind as the puzzle's. Then wait for one confirmation and run:`);
-  out(`    node scripts/funded-rehearsal.mjs build --dest <your address> --payout 10000 --txid <the funding txid>`);
+  out(`    node scripts/funded-rehearsal.mjs build --dest <your address> --txid <the funding txid>`);
   out(`Keep key.json until the rehearsal is over: it is the only way back to the funds if both pools refuse.`);
   return k;
 }
 
-// The expected outputs of each variant, for the independent verifier.
-const expectations = (plan, app) => {
-  const dest = addressToScript(plan.dest), dev = addressToScript(app.claim.DEV_ADDRESS), P = BigInt(plan.payout);
+// The expected outputs of each variant, for the independent verifier: everything but the fee to --dest.
+const expectations = (plan) => {
+  const dest = addressToScript(plan.dest), total = BigInt(plan.total);
   return {
-    standard: [{ script: dest, value: P }, ...(plan.standard.devAmount > 0 ? [{ script: dev, value: BigInt(plan.standard.devAmount) }] : [])],
-    shield: (sh) => [{ script: dest, value: P }, ...(sh.devAmount > 0 ? [{ script: dev, value: BigInt(sh.devAmount) }] : []), { script: addressToScript(sh.shieldAddress), value: BigInt(sh.shieldFee) }],
+    standard: [{ script: dest, value: total - BigInt(plan.standard.fee) }],
+    shield: (sh) => [{ script: dest, value: total - BigInt(sh.shieldFee) }, { script: addressToScript(sh.shieldAddress), value: BigInt(sh.shieldFee) }],
   };
 };
 const checkSpend = (label, built, utxos, expectOutputs, minFeeRate, maxFeeRate) => {
@@ -93,10 +93,10 @@ const checkSpend = (label, built, utxos, expectOutputs, minFeeRate, maxFeeRate) 
 
 export async function cmdBuild({ dir, out, app, fetchFn, args, deps = {} }) {
   const k = loadKey(dir);
-  const dest = args.dest, payout = args.payout !== undefined ? BigInt(args.payout) : undefined;
-  if (!dest) throw new Error("--dest <your address> is required: the scaled payout goes there");
+  const dest = args.dest;
+  if (args.payout !== undefined) throw new Error("--payout is gone: a claim pays everything (minus the fee) to one address, so the whole UTXO goes to --dest");
+  if (!dest) throw new Error("--dest <your address> is required: the whole UTXO, minus the fee, goes there");
   try { addressToScript(dest); } catch (e) { throw new Error(`--dest is not an address this tool understands: ${e.message}`); }
-  if (payout === undefined || payout < MIN_PAYOUT) throw new Error(`--payout <sats> is required (at least ${MIN_PAYOUT})`);
   if (!args.txid.length) throw new Error("--txid <funding txid> is required (repeat it for several funding transactions)");
 
   // UTXOs: every output of the funding transactions that pays the throwaway key and is still unspent.
@@ -121,24 +121,24 @@ export async function cmdBuild({ dir, out, app, fetchFn, args, deps = {} }) {
   let feeRate, feeBasis;
   if (args.fee !== undefined) { feeRate = Number(args.fee); feeBasis = "given with --fee"; }
   else {
-    const d = await app.fee.decideClaimFee({ fetchFn, totalInput: total, numInputs: utxos.length, userPayout: payout, vbytes: app.claim.estimateClaimVbytes });
+    const d = await app.fee.decideClaimFee({ fetchFn, totalInput: total, numInputs: utxos.length, userPayout: app.claim.DUST_LIMIT_SATS + 1n, vbytes: app.claim.estimateClaimVbytes });
     feeRate = d.rate; feeBasis = d.reason;
   }
-  const standard = app.claim.buildSignedTx({ privBigInt: k.priv, userAddress: dest, utxos, feeRateSatPerVb: feeRate, userPayoutSats: payout });
-  const plan = { version: 1, created: new Date().toISOString(), address: k.address, dest, payout: payout.toString(), feeRate, feeBasis,
+  const standard = app.claim.buildSignedTx({ privBigInt: k.priv, userAddress: dest, utxos, feeRateSatPerVb: feeRate });
+  const plan = { version: 2, created: new Date().toISOString(), address: k.address, dest, feeRate, feeBasis,
                  utxos: utxos.map(({ txid, vout, value }) => ({ txid, vout, value })), total: total.toString(),
-                 standard: { txid: standard.txid, fee: standard.fee, devAmount: standard.devAmount, userAmount: standard.userAmount } };
-  const ex = expectations(plan, app);
+                 standard: { txid: standard.txid, fee: standard.fee, userAmount: standard.userAmount } };
+  const ex = expectations(plan);
   const vs = checkSpend("standard variant", standard, utxos, ex.standard, feeRate - 1, feeRate * 1.02 + 3);
 
   // The Shield variant depends on Shield's live fee tier; show what it would be now (submit builds it again).
   let shieldNote;
   try {
     const tier = app.shield.pickShieldTier(await (deps.getShieldInfo || app.shield.fetchShieldInfo)());
-    const sh = app.claim.buildShieldTx({ privBigInt: k.priv, userAddress: dest, utxos, shieldAddress: tier.address, shieldFeerateSatPerVb: tier.feerateSatPerVb, userPayoutSats: payout });
-    checkSpend("Shield variant", sh, utxos, ex.shield(sh), 0, 2);
-    plan.shield = { address: tier.address, feerate: Number(tier.feerateSatPerVb), fee: sh.shieldFee, devAmount: sh.devAmount, onChainFee: sh.onChainFee };
-    shieldNote = `Shield variant: ${payout} to you, ${sh.devAmount} to the developer address, ${sh.shieldFee} sats to Shield (${tier.address}) at ${tier.feerateSatPerVb} sat/vB, ${sh.onChainFee} on chain`;
+    const sh = app.claim.buildShieldTx({ privBigInt: k.priv, userAddress: dest, utxos, shieldAddress: tier.address, shieldFeerateSatPerVb: tier.feerateSatPerVb });
+    checkSpend("Shield variant", sh, utxos, ex.shield(sh), 0, 0);
+    plan.shield = { address: tier.address, feerate: Number(tier.feerateSatPerVb), fee: sh.shieldFee, onChainFee: sh.onChainFee };
+    shieldNote = `Shield variant: ${sh.userAmount} sats to ${dest}, ${sh.shieldFee} sats to Shield (${tier.address}) at ${tier.feerateSatPerVb} sat/vB, nothing on chain`;
   } catch (e) { shieldNote = `Shield variant: not available now (${e.message}); submit will try again and go on with Slipstream alone if it still fails`; plan.shield = null; }
 
   if (containsKey(JSON.stringify(plan), k.priv)) throw new Error("internal error: the plan would contain the key");
@@ -146,8 +146,7 @@ export async function cmdBuild({ dir, out, app, fetchFn, args, deps = {} }) {
   out(`\nDRY RUN: nothing was sent. Both variants were built by the production code and passed every independent check.\n`);
   out(`Spending ${utxos.length} UTXO(s) of ${k.address}: ${total} sats in total.`);
   out(`Standard variant (to Slipstream), txid ${standard.txid}:`);
-  out(`    ${payout} sats to ${dest}   (your payout)`);
-  out(`    ${standard.devAmount} sats to ${app.claim.DEV_ADDRESS}   (developer address)`);
+  out(`    ${standard.userAmount} sats to ${dest}   (everything minus the fee, one output)`);
   out(`    ${standard.fee} sats fee, ${vs.vsize} vB, ${vs.feeRate.toFixed(2)} sat/vB   (${feeBasis})`);
   out(shieldNote);
   out(`\nThe relay copy (encrypted, to CLAIM_NPUB) will be marked as a rehearsal.`);
@@ -162,8 +161,9 @@ export async function cmdSubmit({ dir, out, app, fetchFn, args, deps = {} }) {
   if (plan.address !== k.address) throw new Error("plan.json belongs to a different key");
   { // the plan must agree with itself (a hand-edited plan.json is refused before anything else happens)
     const sum = plan.utxos.reduce((x, u) => x + BigInt(u.value), 0n), st = plan.standard;
-    if (sum !== BigInt(plan.total) || BigInt(st.userAmount) !== BigInt(plan.payout) || BigInt(st.userAmount) + BigInt(st.fee) + BigInt(st.devAmount) !== sum)
-      throw new Error("plan.json is inconsistent (payout, fee, developer amount and UTXOs do not add up): run build again");
+    if (plan.version !== 2) throw new Error("plan.json is from an older version of this tool: run build again");
+    if (sum !== BigInt(plan.total) || BigInt(st.userAmount) + BigInt(st.fee) !== sum)
+      throw new Error("plan.json is inconsistent (payout, fee and UTXOs do not add up): run build again");
   }
   // the UTXOs must still be exactly the planned ones, unspent
   const utxos = [];
@@ -173,33 +173,34 @@ export async function cmdSubmit({ dir, out, app, fetchFn, args, deps = {} }) {
     if ((await explorerGet(fetchFn, `/tx/${u.txid}/outspend/${u.vout}`, "json")).spent) throw new Error(`funding output ${u.txid}:${u.vout} is already spent`);
     utxos.push({ ...u, prevTxHex: rawHex });
   }
-  const payout = BigInt(plan.payout), ex = expectations(plan, app);
+  const payout = BigInt(plan.standard.userAmount), total = BigInt(plan.total), ex = expectations(plan);
   const sent = { slipstream: null, shield: null };
   const real = { submitShield: app.shield.submitToShield, submitSlipstream: app.slip.submitToSlipstream, publish: app.relay.publishClaim, ...deps };
   const result = await app.orch.orchestrateClaim(
     { priv: k.priv, privHex: k.privHex, addr: k.address, destination: plan.dest, fellBackToDev: false, utxos, feeRateSatPerVb: plan.feeRate, online: true },
     {
       // (deps.buildStandard / deps.buildShield: tests only, to prove a faulty builder is stopped before anything is sent)
-      buildStandard: (o) => (deps.buildStandard || app.claim.buildSignedTx)({ ...o, userPayoutSats: payout }),
-      buildShield: (o) => (deps.buildShield || app.claim.buildShieldTx)({ ...o, userPayoutSats: payout }),
+      buildStandard: (o) => (deps.buildStandard || app.claim.buildSignedTx)(o),
+      buildShield: (o) => (deps.buildShield || app.claim.buildShieldTx)(o),
       ...(deps.getShieldInfo ? { getShieldInfo: deps.getShieldInfo } : {}),
-      // last check before anything leaves: a standard variant with exactly the planned outputs, amounts and fee, and a
-      // Shield variant that pays exactly the planned payout; both re-verified independently (signatures, inputs, fee)
+      // last check before anything leaves: a standard variant with exactly the planned single output, amount and fee, and
+      // a Shield variant that pays everything but Shield's fee to --dest; both re-verified independently
       submitSlipstream: async (hex) => {
         const t = parseTx(hex);
         checkSpend("standard variant", { hex, txid: t.txid }, utxos, ex.standard, plan.feeRate - 1, plan.feeRate * 1.02 + 3);   // inputs and outputs exact, so the fee is too
         sent.slipstream = t.txid; return real.submitSlipstream(hex);
       },
       submitShield: async (hex) => {
-        const t = parseTx(hex), destS = hexOf(addressToScript(plan.dest)), devS = hexOf(addressToScript(app.claim.DEV_ADDRESS));
-        const others = t.outputs.filter((o) => hexOf(o.script) !== destS && hexOf(o.script) !== devS);
+        const t = parseTx(hex), destS = hexOf(addressToScript(plan.dest));
+        const others = t.outputs.filter((o) => hexOf(o.script) !== destS);
         // Shield's fee tier is live, so it may have moved since build; never more than twice what was shown then
         const cap = 2n * BigInt(plan.shield ? plan.shield.fee : plan.standard.fee);
         if (others.length !== 1) throw new Error("refused: the Shield variant needs exactly one Shield fee output");
         if (others[0].value > cap) throw new Error(`refused: Shield now asks ${others[0].value} sats, more than twice the ${plan.shield ? plan.shield.fee : plan.standard.fee} shown at build time: run build again`);
-        const dev = t.outputs.find((o) => hexOf(o.script) === devS);
+        // nothing may be paid on chain: with these inputs and exactly one Shield output, that is the same as --dest getting
+        // everything but Shield's fee (one rule, checked once)
         checkSpend("Shield variant", { hex, txid: t.txid }, utxos,
-          [{ script: Buffer.from(destS, "hex"), value: payout }, ...(dev ? [{ script: Buffer.from(devS, "hex") }] : []), { script: others[0].script, value: others[0].value }], 0, 2);
+          [{ script: Buffer.from(destS, "hex") }, { script: others[0].script, value: others[0].value }], 0, 0);
         sent.shield = t.txid; return real.submitShield(hex);
       },
       buildPayload: (o) => ({ ...app.relay.buildClaimPayload(o), rehearsal: true,

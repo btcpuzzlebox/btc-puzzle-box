@@ -6,7 +6,7 @@ The standard claim transaction (the one sent to MARA Slipstream) used to pay a f
 - Sources: mempool.space `fees/recommended` (fastestFee) and blockstream.info `fee-estimates` (next block). Failed, hung (3.5 s) or absurd (>100000) quotes are dropped.
 - Rate = highest valid quote x 1.5 headroom, rounded up.
 - Never below 69 sat/vB (the previous fixed rate), never above 2000 sat/vB.
-- Never more than the prize can afford while still paying you 6 BTC (affordability bound).
+- Never more than the prize can afford while still leaving the single payout output above dust (affordability bound).
 - No usable quotes or any error: 69 sat/vB. Deciding the fee can never block or fail a claim.
 - The builder refuses any rate outside 1..5000 sat/vB regardless of the caller.
 - The Shield variant is unchanged (fee paid in its own output).
