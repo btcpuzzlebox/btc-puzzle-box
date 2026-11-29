@@ -1,14 +1,14 @@
 {
-  "name": "krackpot",
-  "productName": "Krackpot",
+  "name": "btc-puzzle-box",
+  "productName": "BTC Puzzle Box",
   "version": "4.7.0",
-  "description": "Krackpot puzzle search as a standalone Ubuntu tray app: native CUDA engine (or WebGPU), same claim pipeline",
-  "author": "Krackpot <noreply@krackpot.invalid>",
+  "description": "BTC Puzzle Box: Bitcoin puzzle and vanity address search as an Ubuntu tray app (native CUDA engine or WebGPU)",
+  "author": "BTC Puzzle Box <noreply@btc-puzzle-box.invalid>",
   "homepage": "localhost",
   "license": "UNLICENSED",
   "private": true,
   "main": "electron/main.js",
-  "desktopName": "krackpot",
+  "desktopName": "btc-puzzle-box",
   "scripts": {
     "start": "electron . --no-sandbox",
     "build:native": "make -C native",
@@ -33,9 +33,9 @@
     "electron-builder": "^26.0.12"
   },
   "build": {
-    "appId": "io.krackpot.desktop",
-    "productName": "Krackpot",
-    "executableName": "krackpot",
+    "appId": "io.btcpuzzlebox.desktop",
+    "productName": "BTC Puzzle Box",
+    "executableName": "btc-puzzle-box",
     "directories": {
       "app": ".",
       "output": "dist",
@@ -59,8 +59,8 @@
       ],
       "category": "Utility",
       "icon": "build/icon.png",
-      "maintainer": "Krackpot <noreply@krackpot.invalid>",
-      "synopsis": "Krackpot WebGPU puzzle search",
+      "maintainer": "BTC Puzzle Box <noreply@btc-puzzle-box.invalid>",
+      "synopsis": "Bitcoin puzzle and vanity address search on your GPU",
       "syncDesktopName": true
     },
     "extraResources": [
@@ -68,6 +68,13 @@
         "from": "native/build/krackpot-cuda",
         "to": "native/krackpot-cuda"
       }
-    ]
+    ],
+    "deb": {
+      "fpm": [
+        "--replaces=krackpot",
+        "--conflicts=krackpot",
+        "--provides=krackpot"
+      ]
+    }
   }
 }

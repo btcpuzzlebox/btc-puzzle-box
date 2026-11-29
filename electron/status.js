@@ -52,17 +52,17 @@ function parseClaimLine(rawLine) {
   return m ? { level: m[1], kind: m[2], msg: m[3] } : null;
 }
 const CLAIM_TITLES = {
-  'lost-race': 'Krackpot ALERT: the prize may have been taken',
-  confirmed: 'Krackpot: claim confirmed',
-  final: 'Krackpot: claim final',
-  stalled: 'Krackpot: claim not confirming yet',
-  unverifiable: 'Krackpot: cannot verify the claim',
-  reorg: 'Krackpot: claim block was reorganized',
+  'lost-race': 'BTC Puzzle Box ALERT: the prize may have been taken',
+  confirmed: 'BTC Puzzle Box: claim confirmed',
+  final: 'BTC Puzzle Box: claim final',
+  stalled: 'BTC Puzzle Box: claim not confirming yet',
+  unverifiable: 'BTC Puzzle Box: cannot verify the claim',
+  reorg: 'BTC Puzzle Box: claim block was reorganized',
 };
 function claimNotification(c) {
   if (!c || c.level === 'info') return null;                       // informational events stay in the log
   return {
-    title: CLAIM_TITLES[c.kind] || `Krackpot: claim ${c.kind}`,
+    title: CLAIM_TITLES[c.kind] || `BTC Puzzle Box: claim ${c.kind}`,
     body: c.msg.length > 230 ? `${c.msg.slice(0, 227)}...` : c.msg,
     urgency: c.level === 'critical' ? 'critical' : 'normal',
     raise: c.kind === 'lost-race',

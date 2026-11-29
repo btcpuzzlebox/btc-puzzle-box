@@ -17,7 +17,7 @@ puzzle page keeps running untouched. It needs the native CUDA engine.
 ## Where the keys are
 Each address is written to its own file the moment it is verified, **before** the page is told:
 
-    ~/.config/krackpot/vanity-keys/VANITY-<address>-<time>.txt      (folder 0700, file 0600, never overwritten)
+    ~/.config/Krackpot/vanity-keys/VANITY-<address>-<time>.txt      (folder 0700, file 0600, never overwritten)
 
 The file holds the address, the private key as **WIF** (compressed; any wallet's "import private key" takes it) and as hex.
 "Open keys folder" opens it. Back these files up: lose one and the address is gone. Anyone who can read one can spend from it.

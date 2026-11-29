@@ -1,4 +1,4 @@
-// Drop-in replacement for SearchCoordinator when the page runs inside the Krackpot tray app and the
+// Drop-in replacement for SearchCoordinator when the page runs inside the BTC Puzzle Box tray app and the
 // search is done by the native CUDA worker. The page keeps owning everything that matters: payout
 // handling, hit verification and the whole claim pipeline. This class only translates between the
 // SearchCoordinator contract (setup / start / stop, onProgress / onHit) and window.krackpotNative.

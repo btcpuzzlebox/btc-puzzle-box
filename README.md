@@ -1,4 +1,4 @@
-# Krackpot: Ubuntu desktop app (Electron, system tray)
+# BTC Puzzle Box: Ubuntu desktop app (Electron, system tray)
 
 Standalone app that wraps the existing WebGPU logic in `app/` (unchanged). It runs the
 search in a window, and **closing or minimizing hides it to the system tray** while the
@@ -20,11 +20,11 @@ search keeps running at full speed.
 ```bash
 sudo apt install nodejs npm        # Node 20+ is fine
 npm install
-npm run dist:deb                   # -> dist/krackpot_4.0.0_amd64.deb
-sudo apt install ./dist/krackpot_*.deb
+npm run dist:deb                   # -> dist/btc-puzzle-box_4.0.0_amd64.deb
+sudo apt install ./dist/btc-puzzle-box_*.deb
 ```
 
-Launch **Krackpot** from the app menu. The .deb installer sets the `chrome-sandbox` helper
+Launch **BTC Puzzle Box** from the app menu. The .deb installer sets the `chrome-sandbox` helper
 setuid root, which Ubuntu 24.04+/26.04 needs because AppArmor restricts unprivileged user
 namespaces. `npm run dist` also builds an AppImage (needs `libfuse2`, and on 26.04 it
 will only run with `--no-sandbox` for the same reason, so prefer the .deb).
@@ -46,11 +46,11 @@ keep system awake while searching, GPU load (10 to 100 %), GPU mode, `chrome://g
 - **Auto-start on launch** needs a saved valid payout address. The app re-syncs it from
   the page, so it can never use an outdated address; if the page address is cleared or
   invalid, auto-start turns itself off.
-- **Launch at login** writes `~/.config/autostart/krackpot.desktop` (starts hidden).
+- **Launch at login** writes `~/.config/autostart/btc-puzzle-box.desktop` (starts hidden).
 - **If a key is found** the window is raised and a critical notification is shown. Quit asks
   for confirmation in that case. The private key is never written to logs (redacted).
 - **No tray icon visible?** Ubuntu's AppIndicator extension must be enabled. Launching
-  Krackpot again always raises the existing window.
+  BTC Puzzle Box again always raises the existing window.
 
 ## GPU modes
 

@@ -31,7 +31,7 @@ const TAB_NOTICE_DISMISSED_KEY = "puzzlecrack.tabNoticeDismissed";
 // word. See docs/tab-visibility-notice.md for the measurement behind all of it:
 // a five-minute hidden tab produced zero dispatches, so "paused" is literal.
 const TAB_PAUSE_MIN_MS = 30_000;
-const PAUSED_TITLE = "Paused - Krackpot";
+const PAUSED_TITLE = "Paused - BTC Puzzle Box";
 
 const $ = (id) => document.getElementById(id);
 const setGpuInfo = (text) => { $("gpu-info").textContent = text; };
@@ -92,7 +92,7 @@ const GPU_STATUS_NO_WEBGPU = {
   lede: "The search runs on your GPU through WebGPU, and this browser or device can't get to it " +
         "right now. It's not you, and there's often a quick fix.",
   help: "Chrome or Edge on a desktop give the smoothest run. Either way, you can still read how " +
-        "Krackpot works while you're here.",
+        "BTC Puzzle Box works while you're here.",
 };
 
 // An adapter that WAS returned and then refused requestDevice is not "can't reach WebGPU": the
@@ -710,7 +710,7 @@ const preflightIsValid = (stored, fingerprint) =>
   && (stored.gateVersion === undefined || stored.gateVersion <= GATE_VERSION);
 
 let adapterRef = null;
-// Running inside the Krackpot tray app with the native CUDA engine: the search is done by a separate
+// Running inside the BTC Puzzle Box tray app with the native CUDA engine: the search is done by a separate
 // worker process (see native/), so the WebGPU adapter, WGSL capability check and shader setup are skipped.
 // The claim pipeline below is shared by both engines.
 const NATIVE_ENGINE = typeof window !== "undefined" && !!window.krackpotNative;

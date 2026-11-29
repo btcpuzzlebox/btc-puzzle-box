@@ -9,7 +9,7 @@ const assert = require('node:assert');
 
 const mode = process.argv[2] || 'native';
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'kp-smoke-'));
-const rec = { switches: [], hwAccelOff: false, windows: [], menus: [], notes: [], handlers: {}, appHandlers: {}, trayIcons: [], tips: [] };
+const rec = { paths: [], switches: [], hwAccelOff: false, windows: [], menus: [], notes: [], handlers: {}, appHandlers: {}, trayIcons: [], tips: [] };
 let readyResolve; const ready = new Promise((r) => { readyResolve = r; });
 
 class FakeWC { constructor() { this.sent = []; } send(...a) { this.sent.push(a); } setWindowOpenHandler() {} on() {} setBackgroundThrottling() {} isDestroyed() { return false; } async executeJavaScript() { return ''; } }
@@ -23,6 +23,7 @@ class FakeNotification { static isSupported() { return true; } constructor(o) { 
 const fakeElectron = {
   app: {
     requestSingleInstanceLock: () => true, exit() {}, quit() {}, relaunch() {}, getPath: () => userData,
+    setPath: (k, v) => { rec.paths.push([k, v]); },
     disableHardwareAcceleration() { rec.hwAccelOff = true; },
     commandLine: { appendSwitch: (k, v) => rec.switches.push([k, v]) },
     whenReady: () => ready, on: (ev, fn) => { rec.appHandlers[ev] = fn; },
@@ -41,6 +42,11 @@ Module._load = function (req, ...rest) { return req === 'electron' ? fakeElectro
 
 const ROOT = path.join(__dirname, '..');
 process.env.KRACKPOT_ENGINE = mode;
+// never touch the real ~/.config/autostart; plant an entry from before the rename to check it is moved over
+const xdg = fs.mkdtempSync(path.join(os.tmpdir(), 'kp-smoke-xdg-'));
+process.env.XDG_CONFIG_HOME = xdg;
+fs.mkdirSync(path.join(xdg, 'autostart'));
+fs.writeFileSync(path.join(xdg, 'autostart', 'krackpot.desktop'), '[Desktop Entry]\nName=Krackpot\nExec="/opt/Krackpot/krackpot" --hidden\n');
 if (mode === 'native') {
   process.env.KRACKPOT_NATIVE_BIN = path.join(ROOT, 'native', 'build', 'krackpot-cpu');
   process.env.KRACKPOT_NATIVE_ARGS = '--threads 8 --chunk-batches 2';
@@ -63,7 +69,12 @@ const flatten = (items) => items.flatMap((i) => (i.submenu ? [i, ...flatten(i.su
   assert.ok(menu && menu.length > 5, 'tray menu built');
   for (const it of flatten(menu)) assert.ok(it && (it.label || it.type === 'separator'), 'no empty/undefined menu items');
   const labels = flatten(menu).map((i) => i.label).filter(Boolean);
-  assert.ok(labels.includes('Quit Krackpot') && labels.some((l) => l.startsWith('Engine (restarts app)')));
+  // renamed app, same data folder: settings and saved keys from before the rename stay where they were
+  assert.deepEqual(rec.paths, [['userData', path.join(userData, 'Krackpot')]], 'data folder pinned to Krackpot');
+  assert.ok(!fs.existsSync(path.join(xdg, 'autostart', 'krackpot.desktop')), 'old autostart entry removed');
+  const auto = fs.readFileSync(path.join(xdg, 'autostart', 'btc-puzzle-box.desktop'), 'utf8');
+  assert.match(auto, /Name=BTC Puzzle Box/); assert.doesNotMatch(auto, /opt\/Krackpot/);
+  assert.ok(labels.includes('Quit BTC Puzzle Box') && labels.some((l) => l.startsWith('Engine (restarts app)')));
   const web = (n) => rec.switches.some(([k]) => k === n);
 
   if (mode === 'webgpu') {

@@ -11,7 +11,7 @@ function saveFoundKey(dir, privHex, now = new Date()) {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `FOUND-KEY-${now.toISOString().replace(/[:.]/g, '-')}.txt`);
   fs.writeFileSync(file,
-    `Krackpot found a key that matches the target address.\nprivate key (hex): ${privHex}\nfound: ${now.toISOString()}\n` +
+    `BTC Puzzle Box found a key that matches the target address.\nprivate key (hex): ${privHex}\nfound: ${now.toISOString()}\n` +
     'Keep this file private. The app also keeps the key in its own storage and uses it to build the claim.\n',
     { mode: 0o600, flag: 'wx' });
   return file;

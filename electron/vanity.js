@@ -40,7 +40,7 @@ function saveVanityKey(userDataDir, { addr, privHex, wif, prefix, suffix, ignore
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = path.join(dir, `VANITY-${addr}-${now.toISOString().replace(/[:.]/g, '-')}.txt`);
   fs.writeFileSync(file,
-    `Krackpot vanity address\n` +
+    `BTC Puzzle Box vanity address\n` +
     `address: ${addr}\n` +
     `private key (WIF, compressed): ${wif}\n` +
     `private key (hex): ${privHex}\n` +

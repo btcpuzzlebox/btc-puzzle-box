@@ -1,6 +1,6 @@
 {
-  "name": "Krackpot",
-  "short_name": "Krackpot",
+  "name": "BTC Puzzle Box",
+  "short_name": "BTC Puzzle Box",
   "description": "The world's worst lottery. Someone still wins. Your GPU searches the Bitcoin Puzzle 71 keyspace for 6 BTC.",
   "start_url": "./",
   "scope": "./",

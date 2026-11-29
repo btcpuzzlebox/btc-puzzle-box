@@ -14,6 +14,10 @@ const { NativeEngine } = require('./native');
 const { setupNative } = require('./native-glue');
 const { setupVanity } = require('./vanity');
 
+// Keep the data folder from before the rename (Krackpot -> BTC Puzzle Box): settings, saved keys and page state
+// live in ~/.config/Krackpot. Electron would otherwise derive a new, empty folder from the new product name.
+app.setPath('userData', path.join(app.getPath('appData'), 'Krackpot'));
+
 if (!app.requestSingleInstanceLock()) { app.exit(0); return; }
 
 const ROOT = path.join(__dirname, '..');
@@ -118,7 +122,7 @@ function onLogLine(raw) {
   }
   if (/HIT verified/.test(raw)) {
     showWindow();
-    notify('Krackpot: puzzle key found!',
+    notify('BTC Puzzle Box: puzzle key found!',
       'Open the window now. The private key and signed transaction are on screen. Save the key before closing anything.',
       'critical');
   }
@@ -150,7 +154,7 @@ function handleGpuFailure(raw) {
   gpuFatalShown = true;
   showWindow();
   dialog.showMessageBox(win, {
-    type: 'error', title: 'Krackpot: no usable GPU',
+    type: 'error', title: 'BTC Puzzle Box: no usable GPU',
     message: 'Chromium could not get a real WebGPU adapter with any GPU mode.',
     detail: `Tried: ${tried.join(', ')}.\nLast error: ${redact(raw).replace(/^\[Krackpot\]\s*/, '')}\n\n` +
       'Check that Vulkan works:  sudo apt install mesa-vulkan-drivers vulkan-tools && vulkaninfo --summary\n' +
@@ -175,7 +179,7 @@ async function syncPayout() {
     if (v !== cfg.pay) { cfg.pay = v; save(); }
   } else if (cfg.autoStartSearch) {
     cfg.autoStartSearch = false; save();
-    notify('Krackpot: auto-start turned off', 'The payout address in the app is empty or invalid.');
+    notify('BTC Puzzle Box: auto-start turned off', 'The payout address in the app is empty or invalid.');
     refresh();
   }
 }
@@ -185,7 +189,7 @@ async function setAutoStartSearch(on) {
   const v = await readPayoutFromPage();
   if (!isValidBitcoinAddress(v)) {
     showWindow();
-    notify('Krackpot', 'Enter a valid payout address in the app window first, then enable auto-start.');
+    notify('BTC Puzzle Box', 'Enter a valid payout address in the app window first, then enable auto-start.');
     refresh();
     return;
   }
@@ -195,7 +199,7 @@ async function setAutoStartSearch(on) {
 // ---------------------------------------------------------------- window
 function createWindow() {
   win = new BrowserWindow({
-    width: 1100, height: 820, show: false, title: 'Krackpot', icon: asset('icon.png'),
+    width: 1100, height: 820, show: false, title: 'BTC Puzzle Box', icon: asset('icon.png'),
     backgroundColor: '#0f1226', autoHideMenuBar: true,
     webPreferences: {
       preload: useNative ? path.join(__dirname, 'preload.js') : undefined,
@@ -233,12 +237,12 @@ function createWindow() {
 let vanityWin = null;
 function openVanityWindow() {
   if (!useNative || !native.engine) {
-    notify('Krackpot', 'Vanity address search needs the native CUDA engine. Choose "Native CUDA" under Engine in the tray menu.');
+    notify('BTC Puzzle Box', 'Vanity address search needs the native CUDA engine. Choose "Native CUDA" under Engine in the tray menu.');
     return;
   }
   if (vanityWin && !vanityWin.isDestroyed()) { if (vanityWin.isMinimized()) vanityWin.restore(); vanityWin.show(); vanityWin.focus(); return; }
   vanityWin = new BrowserWindow({
-    width: 980, height: 860, show: true, title: 'Krackpot: vanity addresses', icon: asset('icon.png'),
+    width: 980, height: 860, show: true, title: 'BTC Puzzle Box: vanity addresses', icon: asset('icon.png'),
     backgroundColor: '#0f1226', autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: false },
   });
@@ -255,7 +259,7 @@ function onHidden() {
   syncPayout();
   if (!cfg.trayHintShown) {
     cfg.trayHintShown = true; save();
-    notify('Krackpot is still running', 'It lives in the system tray. Use the tray icon to show the window or quit.');
+    notify('BTC Puzzle Box is still running', 'It lives in the system tray. Use the tray icon to show the window or quit.');
   }
   refresh();
 }
@@ -268,18 +272,27 @@ function showWindow() {
 }
 
 // ---------------------------------------------------------------- login autostart (.desktop file)
-const AUTOSTART_FILE = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'autostart', 'krackpot.desktop');
+const AUTOSTART_DIR = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'autostart');
+const AUTOSTART_FILE = path.join(AUTOSTART_DIR, 'btc-puzzle-box.desktop');
+const OLD_AUTOSTART_FILE = path.join(AUTOSTART_DIR, 'krackpot.desktop');   // from before the rename
 const loginAutostartOn = () => fs.existsSync(AUTOSTART_FILE);
+function writeAutostart() {
+  fs.mkdirSync(AUTOSTART_DIR, { recursive: true });
+  const exe = process.env.APPIMAGE || process.execPath;
+  fs.writeFileSync(AUTOSTART_FILE,
+    `[Desktop Entry]\nType=Application\nName=BTC Puzzle Box\nComment=BTC Puzzle Box: Bitcoin puzzle and vanity search (tray)\n` +
+    `Exec="${exe}" --hidden\nIcon=btc-puzzle-box\nTerminal=false\nX-GNOME-Autostart-enabled=true\n`);
+}
+// An autostart entry made before the rename points at the old program path: replace it with one for this app.
+function migrateAutostart() {
+  try { if (fs.existsSync(OLD_AUTOSTART_FILE)) { writeAutostart(); fs.rmSync(OLD_AUTOSTART_FILE, { force: true }); } }
+  catch (e) { console.error('[Krackpot] could not move the login autostart entry:', e.message); }
+}
 function setLoginAutostart(on) {
   try {
-    if (on) {
-      fs.mkdirSync(path.dirname(AUTOSTART_FILE), { recursive: true });
-      const exe = process.env.APPIMAGE || process.execPath;
-      fs.writeFileSync(AUTOSTART_FILE,
-        `[Desktop Entry]\nType=Application\nName=Krackpot\nComment=Krackpot WebGPU puzzle search (tray)\n` +
-        `Exec="${exe}" --hidden\nIcon=krackpot\nTerminal=false\nX-GNOME-Autostart-enabled=true\n`);
-    } else fs.rmSync(AUTOSTART_FILE, { force: true });
-  } catch (e) { notify('Krackpot', `Could not change login autostart: ${e.message}`); }
+    if (on) writeAutostart();
+    else { fs.rmSync(AUTOSTART_FILE, { force: true }); fs.rmSync(OLD_AUTOSTART_FILE, { force: true }); }
+  } catch (e) { notify('BTC Puzzle Box', `Could not change login autostart: ${e.message}`); }
   refresh();
 }
 
@@ -288,13 +301,13 @@ function onNativeFatal(msg) {
   console.error('[Krackpot] native engine unavailable:', msg);
   if (engineCfg === 'auto') {
     cfg.nativeFallback = true; save();
-    notify('Krackpot: native CUDA engine unavailable', `${msg}. Using the WebGPU engine for this session.`);
+    notify('BTC Puzzle Box: native CUDA engine unavailable', `${msg}. Using the WebGPU engine for this session.`);
     relaunch();
     return;
   }
   showWindow();
   dialog.showMessageBox(win, {
-    type: 'error', title: 'Krackpot: native CUDA engine failed', message: msg,
+    type: 'error', title: 'BTC Puzzle Box: native CUDA engine failed', message: msg,
     detail: 'Choose Engine > WebGPU in the tray menu to use the browser engine, or fix the problem and restart.',
   }).catch(() => {});
 }
@@ -313,7 +326,7 @@ function startNativeEngine() {
     userDataDir: app.getPath('userData'),
     onHit: () => {
       showWindow();
-      notify('Krackpot: puzzle key found!', 'Open the window now. A private copy of the key was also saved in the app data folder.', 'critical');
+      notify('BTC Puzzle Box: puzzle key found!', 'Open the window now. A private copy of the key was also saved in the app data folder.', 'critical');
     },
     log: (l) => console.log(redact(l)),
   });
@@ -357,10 +370,10 @@ function refresh() {
   if (!tray) return;
   const searching = status.phase === 'searching';
   tray.setImage(icon(status.hit || (status.claim && status.claim.level === 'critical') ? 'alert' : searching ? 'running' : status.phase === 'error' ? 'alert' : status.phase === 'ready' ? 'ready' : 'idle'));
-  tray.setToolTip(`Krackpot: ${statusText()}`);
+  tray.setToolTip(`BTC Puzzle Box: ${statusText()}`);
   const visible = !!win && win.isVisible();
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: visible ? 'Hide to tray' : 'Show Krackpot', click: () => (visible ? win.hide() : showWindow()) },
+    { label: visible ? 'Hide to tray' : 'Show BTC Puzzle Box', click: () => (visible ? win.hide() : showWindow()) },
     { type: 'separator' },
     { label: statusText(), enabled: false },
     ...(status.claim && status.claim.level !== 'info' ? [{ label: `Claim: ${status.claim.msg.slice(0, 70)}`, enabled: false }] : []),
@@ -403,7 +416,7 @@ function refresh() {
       { label: 'GPU diagnostics (chrome://gpu)', click: () => new BrowserWindow({ width: 1000, height: 800, title: 'chrome://gpu' }).loadURL('chrome://gpu') },
     ]),
     { type: 'separator' },
-    { label: 'Quit Krackpot', click: () => app.quit() },
+    { label: 'Quit BTC Puzzle Box', click: () => app.quit() },
   ]));
 
   const wantBlock = searching && cfg.keepAwake;
@@ -432,6 +445,7 @@ app.on('will-quit', (e) => {
 });
 
 app.whenReady().then(async () => {
+  migrateAutostart();
   // Desktop app: no analytics beacon, no permission prompts, no external navigation.
   session.defaultSession.webRequest.onBeforeRequest(
     { urls: ['https://static.cloudflareinsights.com/*', 'https://cloudflareinsights.com/*'] },
@@ -447,7 +461,7 @@ app.whenReady().then(async () => {
   console.log(`[Krackpot] app served at ${web.origin} (GPU profile: ${profile}${profileLocked ? ', locked' : ''})`);
 
   if (useNative) startNativeEngine();
-  if (engineCfg === 'native' && !nativeBin) notify('Krackpot', 'Native engine binary not found (build it with: make -C native). Using WebGPU.');
+  if (engineCfg === 'native' && !nativeBin) notify('BTC Puzzle Box', 'Native engine binary not found (build it with: make -C native). Using WebGPU.');
   tray = new Tray(icon('idle'));
   createWindow();
   refresh();

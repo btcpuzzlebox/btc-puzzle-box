@@ -207,7 +207,7 @@ async function boot() {
   $("stop").addEventListener("click", stop);
   $("open-folder").addEventListener("click", () => { api.openFolder().catch(() => {}); });
   renderWish();
-  if (!api) { $("no-api").hidden = false; $("engine-line").textContent = "not connected to the app"; $("open-folder").disabled = true; $("found-empty").textContent = "Open this page from the Krackpot app."; return; }
+  if (!api) { $("no-api").hidden = false; $("engine-line").textContent = "not connected to the app"; $("open-folder").disabled = true; $("found-empty").textContent = "Open this page from the BTC Puzzle Box app."; return; }
   api.on(onEvent);
   loadSaved();
   try {

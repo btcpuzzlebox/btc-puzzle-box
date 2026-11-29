@@ -205,7 +205,7 @@ export const formatDiagnostics = (d) => {
   const L = [];
   const row = (k, v) => L.push(`${k.padEnd(22)} ${val(v)}`);
 
-  L.push("Krackpot diagnostics");
+  L.push("BTC Puzzle Box diagnostics");
   L.push("=".repeat(60));
   row("collected", d.collectedAt);
   // First, because it qualifies everything below it. A report from a stale cache describes a build
