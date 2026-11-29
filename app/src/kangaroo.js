@@ -43,7 +43,8 @@ export const kangarooParams = ({ start, end, kangaroos = 1 << 17, dpBits } = {})
   if (mean > w / 4n) mean = w / 4n > 0n ? w / 4n : 1n;
   // jump sizes spread linearly over [1, 2*mean]: mean ~ m, and they share no common factor (size 1 is in the set)
   const jumps = Array.from({ length: K_JUMPS }, (_, i) => (i === 0 ? 1n : 1n + ((2n * mean - 1n) * BigInt(i)) / BigInt(K_JUMPS - 1)));
-  const dp = dpBits !== undefined ? dpBits : Math.max(0, Math.min(40, log2(sqrtW) - log2(BigInt(kangaroos)) - 3));
+  // capped at 32: at ~2.5e8 jumps/s that is a few DPs a minute (visible progress, ~150 MB a year of store)
+  const dp = dpBits !== undefined ? dpBits : Math.max(0, Math.min(32, log2(sqrtW) - log2(BigInt(kangaroos)) - 3));
   const id = `k${K_JUMPS}-m${mean.toString(16)}-dp${dp}-n${kangaroos}`;
   return { start, end, w, sqrtW, kangaroos, mean, jumps, dpBits: dp, paramsId: id, expectedJumps: 2n * sqrtW };
 };

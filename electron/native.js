@@ -17,7 +17,7 @@ class NativeEngine extends EventEmitter {
     Object.assign(this, { bin, args, spawnFn, maxRestarts, backoffBase: backoffMs, readyTimeoutMs, log });
     this.proc = null; this.info = null; this.permanentError = null; this.closing = false;
     this.desired = null; this.restarts = []; this.buf = ''; this.waiters = [];
-    this.kind = null;           // 'puzzle' | 'vanity' | null: the worker runs one session at a time
+    this.kind = null;           // 'puzzle' | 'vanity' | 'kangaroo' | null: the worker runs one session at a time
     this.vanity = null;         // the running vanity request, kept so a resume after a crash asks only for what is left
   }
 
@@ -120,6 +120,26 @@ class NativeEngine extends EventEmitter {
   }
   stopSearch() { this.desired = null; this._write('stop'); }
 
+  // Kangaroo (public-key puzzles). k = { qx, qy (64 hex), start, width (hex), dpBits, jumps: [32 hex] }. A restarted worker
+  // resumes with fresh kangaroos (the stored distinguished points keep all earlier work).
+  startKangaroo(k, throttle = 100) {
+    if (this.kind === 'vanity') throw new Error('A vanity address search is running. Stop it first: the GPU runs one search at a time.');
+    const H64 = /^[0-9a-f]{64}$/i, HX = /^[0-9a-f]{1,64}$/i, J = /^[0-9a-f]{1,32}$/i;
+    const ok = k && H64.test(k.qx) && H64.test(k.qy) && HX.test(k.start) && HX.test(k.width) && Number.isInteger(k.dpBits) && k.dpBits >= 0 && k.dpBits <= 40 &&
+      Array.isArray(k.jumps) && k.jumps.length === 32 && k.jumps.every((j) => J.test(j) && /[1-9a-f]/i.test(j));
+    if (!ok) throw new Error('invalid kangaroo parameters');
+    const duty = Number.isInteger(throttle) && throttle >= 1 && throttle <= 100 ? throttle : 100;
+    this.kind = 'kangaroo'; this.kangaroo = k; this.desiredDuty = duty;
+    this.desired = this._kangarooLine();
+    if (this.info) this._write(this.desired);
+  }
+  _kangarooLine() { const k = this.kangaroo; return ['kangaroo', k.qx, k.qy, k.start, k.width, k.dpBits, this.desiredDuty || 100, ...k.jumps].join(' '); }
+  // kangaroos that merged with one of their own kind: start them again
+  reseed(indices) {
+    const ok = (Array.isArray(indices) ? indices : [indices]).filter((i) => Number.isInteger(i) && i >= 0 && i < 2 ** 31);
+    if (ok.length && this.kind === 'kangaroo') this._write(`kreseed ${ok.join(' ')}`);
+  }
+
   // Vanity address search. plan = { mode 1|2, plo, phi (40 hex or '-'), sufMod, sufRes (decimal strings), want }.
   startVanity(plan, throttle = 100) {
     if (this.kind === 'puzzle') throw new Error('The puzzle search is running. Stop it first: the GPU runs one search at a time.');
@@ -167,7 +187,7 @@ class NativeEngine extends EventEmitter {
     // a resume after a restart keeps the new duty. Only the puzzle line ends with its duty; a vanity line is rebuilt
     // (its last field is a remainder or a window, which must never be overwritten)
     this.desiredDuty = n;
-    if (this.desired) this.desired = this.vanity && this.kind === 'vanity' ? this._vanityLine() : this.desired.replace(/\d+$/, String(n));
+    if (this.desired) this.desired = this.vanity && this.kind === 'vanity' ? this._vanityLine() : this.kind === 'kangaroo' && this.kangaroo ? this._kangarooLine() : this.desired.replace(/\d+$/, String(n));
     this._write(`throttle ${n}`);
   }
 

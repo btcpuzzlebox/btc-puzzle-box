@@ -178,6 +178,22 @@ class EnginePool extends EventEmitter {
     this._ensureStats();
   }
 
+  // Kangaroo: every enabled GPU walks its own kangaroos with the same parameters; the KangarooRunner (main process)
+  // collects every GPU's distinguished points in one store. k = NativeEngine.startKangaroo parameters.
+  startKangaroo(k) {
+    if (this.kind === 'vanity') throw new Error('A vanity address search is running. Stop it first: the GPU runs one search at a time.');
+    const probe = new NativeEngine({ bin: 'x', log: () => {} }); probe.startKangaroo(k, 100);   // validates; throws on bad input
+    this.kind = 'kangaroo'; this.session = { kind: 'kangaroo', k }; this._resetSession();
+    const active = this._active();
+    if (!active.length && this.gpus.every((g) => !g.enabled || g.state === 'failed')) throw new Error('No GPU is available.');
+    for (const g of active) this._startOn(g);
+    this._ensureStats();
+  }
+  // kangaroos `indices` of GPU `gpu` merged with their own kind: start them again
+  reseed(gpu, indices) { const g = this.gpus.find((x) => x.index === gpu); if (g && g.engine && g.running) g.engine.reseed(indices); }
+  // kangaroos per GPU, once a GPU is ready (threads * 32): the runner sizes the walk from the total
+  kangaroosPerGpu() { return this.gpus.filter((g) => g.enabled && g.state === 'ready' && g.info).map((g) => ({ index: g.index, kangaroos: (g.info.threads || 0) * 32 })); }
+
   startVanity(plan, throttle) {
     if (this.kind === 'puzzle') throw new Error('The puzzle search is running. Stop it first: the GPU runs one search at a time.');
     if (this.kind === 'vanity') throw new Error('A vanity search is already running.');
@@ -198,6 +214,7 @@ class EnginePool extends EventEmitter {
     g.last = 0n; g.running = true;
     try {
       if (s.kind === 'puzzle') g.engine.startSearch({ ...s.params, throttle: this._duty(g) });
+      else if (s.kind === 'kangaroo') g.engine.startKangaroo(s.k, this._duty(g));
       else g.engine.startVanity({ ...s.plan, want: Math.max(1, s.plan.want - this.vanityFound) }, this._duty(g));
     } catch (e) { g.running = false; this.log(`[gpu ${g.index}] could not start: ${e.message}`); }
   }
@@ -231,6 +248,21 @@ class EnginePool extends EventEmitter {
         const out = { ...m, total: this.sessionTotal.toString(), rate, gpu: g.index };
         if (m.kind === 'vanity') out.found = this.vanityFound;
         this.emit('event', out, kind);
+        this._emitStats(false);
+        return;
+      }
+      case 'dp': case 'kready':
+        if (!g.running) return;
+        this.emit('event', { ...m, gpu: g.index }, kind);
+        return;
+      case 'kprogress': {
+        const t = (() => { try { return BigInt(m.jumps); } catch { return null; } })();
+        if (t === null || !g.running) return;
+        const delta = t >= g.last ? t - g.last : t;
+        g.last = t; g.total += delta; this.sessionTotal += delta;
+        g.rate = Number(m.rate) > 0 ? Number(m.rate) : 0;
+        const rate = this._active().filter((x) => x.running).reduce((a, x) => a + x.rate, 0);
+        this.emit('event', { ...m, gpu: g.index, gpuJumps: g.total.toString(), jumps: this.sessionTotal.toString(), rate }, kind);
         this._emitStats(false);
         return;
       }
@@ -306,7 +338,7 @@ class EnginePool extends EventEmitter {
     const st = this._stopping; this._stopping = null;
     const k = st ? st.kind : this.kind;
     this.kind = null;
-    this.emit('event', { ev: 'stopped', reason: st && st.done ? 'done' : 'stop', ...(k === 'vanity' ? { kind: 'vanity', found: this.vanityFound } : {}),
+    this.emit('event', { ev: 'stopped', reason: st && st.done ? 'done' : 'stop', ...(k === 'vanity' ? { kind: 'vanity', found: this.vanityFound } : {}), ...(k === 'kangaroo' ? { kind: 'kangaroo' } : {}),
                          total: this.sessionTotal.toString() }, k);
     this._emitStats(true);
   }

@@ -20,6 +20,7 @@ function saveFoundKey(dir, privHex, now = new Date()) {
 function setupNative({ ipcMain, engine, getWebContents, isTrustedUrl, userDataDir, onHit = () => {}, log = () => {} }) {
   engine.on('event', (m, kind) => {
     if (m.ev === 'vhit' || m.kind === 'vanity' || kind === 'vanity') return;   // vanity traffic goes to the vanity window only
+    if (m.ev === 'dp' || m.ev === 'kready') return;   // kangaroo internals: the runner handles them; the page gets 'kstats'
     if (m.ev === 'hit') {
       try { const f = saveFoundKey(userDataDir, String(m.priv)); log(`key safety copy written: ${f}`); }
       catch (e) { log(`could not write key safety copy: ${e.message}`); }

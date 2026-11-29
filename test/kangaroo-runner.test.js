@@ -1,0 +1,86 @@
+'use strict';
+// electron/kangaroo-runner.js with an EnginePool of two REAL CPU workers (as two GPUs): finds a planted key, keeps
+// the distinguished points on disk, resumes from them, and never mixes a store made with other parameters.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { EnginePool } = require('../electron/engine-pool');
+const { KangarooRunner } = require('../electron/kangaroo-runner');
+
+const BIN = path.join(__dirname, '..', 'native', 'build', 'krackpot-cpu');
+const have = fs.existsSync(BIN);
+const secp = () => import(pathToFileURL(path.join(__dirname, '..', 'app', 'src', 'reference', 'secp.js')).href);
+const compressed = (s, P) => (P[1] & 1n ? '03' : '02') + P[0].toString(16).padStart(64, '0');
+const pool2 = () => new EnginePool({ bin: BIN, args: ['--threads', '16'], devices: [{ index: 0, name: 'cpu A' }, { index: 1, name: 'cpu B' }], log: () => {}, statsEveryMs: 0 });
+const ready = async (pool) => { await pool.start(); for (let i = 0; i < 600 && !pool.gpuList().every((g) => g.state === 'ready'); i++) await new Promise((r) => setTimeout(r, 100)); };
+const waitFor = (pool, pred, ms = 90000) => new Promise((res, rej) => { const t = setTimeout(() => { pool.off('event', h); rej(new Error('timeout')); }, ms); const h = (m) => { if (pred(m)) { clearTimeout(t); pool.off('event', h); res(m); } }; pool.on('event', h); });
+
+test('two workers find a planted key; the store is on disk; a stored collision is found on resume', { skip: !have && 'build first', timeout: 240000 }, async (t) => {
+  const s = await secp();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kp-kang-'));
+  const start = 1n << 35n, end = (1n << 36n) - 1n, k = start + 0x2468ace13n, pubkey = compressed(s, s.scalarMul(k));
+  const pool = pool2(); t.after(() => pool.shutdown());
+  await ready(pool);
+  assert.deepEqual(pool.kangaroosPerGpu().map((g) => g.kangaroos), [512, 512]);
+  const runner = new KangarooRunner({ pool, dir, flushMs: 0, statsMs: 200, checkEvery: 16 });
+  const stats = waitFor(pool, (m) => m.ev === 'kstats' && m.dps > 0);
+  const hit = waitFor(pool, (m) => m.ev === 'hit');
+  const st0 = await runner.start({ puzzle: 36, pubkey, start, end });
+  assert.equal(st0.kangaroos, 1024, 'the walk is sized for both GPUs');
+  const lib = await import(pathToFileURL(path.join(__dirname, '..', 'app', 'src', 'kangaroo.js')).href);
+  const st = await stats; assert.ok(st.rate >= 0); assert.equal(st.expected, (2n * lib.bigSqrt(end - start + 1n)).toString());
+  const h = await hit;
+  assert.equal(BigInt('0x' + h.priv), k, 'the planted key');
+  const meta = JSON.parse(fs.readFileSync(path.join(dir, 'puzzle-36.json'), 'utf8'));
+  assert.ok(meta.found); assert.equal(meta.kangaroos, 1024); assert.equal(meta.jumps.length, 32);
+  const lines = fs.readFileSync(path.join(dir, 'puzzle-36.dps'), 'utf8').trim().split('\n');
+  assert.ok(lines.length > 10 && lines.every((l) => /^[tw] [0-9a-f]+ [0-9a-f]+$/.test(l)), 'DPs stored');
+  assert.equal(fs.statSync(path.join(dir, 'puzzle-36.dps')).mode & 0o777, 0o600);
+
+  // resume: the store already holds the colliding pair, so the key is found on load, without any GPU work
+  const x = s.scalarMul(k + 7n)[0].toString(16);   // a hand-made tame/wild pair that meets: s = k + 7, e = 7
+  fs.appendFileSync(path.join(dir, 'puzzle-36.dps'), `t ${x} ${(k + 7n).toString(16)}\nw ${x} 7\n`);
+  const r2 = new KangarooRunner({ pool, dir });
+  const hit2 = waitFor(pool, (m) => m.ev === 'hit', 10000);
+  await r2.start({ puzzle: 36, pubkey, start, end });
+  assert.equal(BigInt('0x' + (await hit2).priv), k);
+});
+
+test('a store made with other parameters (another key or range) is set aside, never mixed in', { skip: !have && 'build first', timeout: 120000 }, async (t) => {
+  const s = await secp();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kp-kang-'));
+  const start = 1n << 35n, end = (1n << 36n) - 1n;
+  fs.writeFileSync(path.join(dir, 'puzzle-36.json'), JSON.stringify({ v: 1, puzzle: 36, pubkey: compressed(s, s.scalarMul(5n)), start: start.toString(16), end: end.toString(16), jumps: Array(32).fill('1'), dpBits: 1, kangaroos: 1, paramsId: 'other' }));
+  fs.writeFileSync(path.join(dir, 'puzzle-36.dps'), 't abc 1\n');
+  const pool = pool2(); t.after(() => pool.shutdown());
+  await ready(pool);
+  const runner = new KangarooRunner({ pool, dir });
+  const st = await runner.start({ puzzle: 36, pubkey: compressed(s, s.scalarMul(start + 99n)), start, end });
+  assert.equal(st.dps, 0, 'the old DPs were not loaded');
+  assert.ok(fs.readdirSync(dir).some((f) => f.startsWith('puzzle-36.dps.old-')), 'they were kept aside');
+  runner.stop();
+});
+
+test('a distinguished point that does not match its distance stops the search (kernel fault)', async () => {
+  const s = await secp();
+  const { EventEmitter } = require('node:events');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kp-kang-'));
+  const pool = new EventEmitter(); const calls = [];
+  Object.assign(pool, { kind: null, kangaroosPerGpu: () => [{ index: 0, kangaroos: 1024 }], startKangaroo: (k) => { pool.kind = 'kangaroo'; calls.push(['start', k]); },
+    stopSearch: () => { calls.push(['stop']); pool.kind = null; }, reseed: (g, i) => calls.push(['reseed', g, i]) });
+  const events = []; pool.on('event', (m) => events.push(m));
+  const runner = new KangarooRunner({ pool, dir, checkEvery: 1, flushMs: 0 });
+  const start = 1n << 35n, end = (1n << 36n) - 1n;
+  await runner.start({ puzzle: 36, pubkey: compressed(s, s.scalarMul(start + 3n)), start, end });
+  assert.equal(calls[0][0], 'start'); assert.equal(calls[0][1].jumps.length, 32);
+  const d = 12345n, good = s.scalarMul(d)[0].toString(16);
+  pool.emit('event', { ev: 'dp', x: good, d: d.toString(16), t: 0, i: 2, gpu: 0 });   // correct tame DP
+  assert.equal(events.filter((m) => m.ev === 'fatal').length, 0);
+  pool.emit('event', { ev: 'dp', x: 'abcdef', d: d.toString(16), t: 0, i: 4, gpu: 0 });   // x does not belong to that distance
+  assert.match(events.find((m) => m.ev === 'fatal').msg, /does not match its distance/);
+  assert.deepEqual(calls.at(-1), ['stop']);
+  assert.ok(!fs.readFileSync(path.join(dir, 'puzzle-36.dps'), 'utf8').includes('abcdef'), 'the bad point was not stored');
+});
