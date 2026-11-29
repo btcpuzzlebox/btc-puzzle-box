@@ -26,7 +26,8 @@ import { initGpuPanel } from "./gpu-panel.js";
 import { initPuzzlePicker } from "./puzzle-picker.js";
 import { cachedUtxos } from "./puzzle-select.js";
 import { createCoverage, describeChance, COVERAGE_BUCKETS } from "./coverage.js";
-import { PUZZLE_NUMBER } from "./config.js";
+import { PUZZLE_NUMBER, SEARCH_METHOD } from "./config.js";
+import { initKangarooPanel } from "./kangaroo-panel.js";
 
 const PREFLIGHT_KEY = "puzzlecrack.preflight";
 const PAYOUT_KEY = "puzzlecrack.payout";
@@ -482,6 +483,10 @@ const showCoverage = (force = false) => {
   });
 };
 showCoverage(true);
+// Public-key puzzles run Pollard's kangaroo: its own panel instead of the search record (jumps are not keys checked).
+const KANGAROO = SEARCH_METHOD === "kangaroo";
+const kangarooPanel = KANGAROO ? initKangarooPanel({ puzzle: PUZZLE_NUMBER, rangeStart: RANGE_START, rangeEnd: RANGE_END }) : null;
+if (KANGAROO) { const c = document.getElementById("coverage"); if (c) c.hidden = true; }
 
 // Which puzzle to search (the choice is read by config.js at load; switching reloads the page).
 const bundledUtxos = (a) => (PUZZLE_UTXOS.addresses && PUZZLE_UTXOS.addresses[a]) || [];
@@ -1293,6 +1298,11 @@ const wireSearch = () => {
     startBtn.disabled = true;
     stopBtn.disabled  = true;     // re-enabled after preflight finishes
 
+    if (KANGAROO && !NATIVE_ENGINE) {
+      setBanner(`Puzzle #${PUZZLE_NUMBER} is searched with the kangaroo method, which needs the desktop app's native CUDA engine. Pick a puzzle up to #120 to search in the browser.`, true);
+      startBtn.disabled = false;
+      return;
+    }
     // Preflight: silent if fingerprint matches; visible run otherwise.
     const ok = await ensurePreflightPassed();
     if (!ok) {
@@ -1342,14 +1352,17 @@ const wireSearch = () => {
     try {
       await coordinator.start({
         rangeStart, rangeEnd, targetAddress,
+        ...(KANGAROO ? { kangarooPuzzle: PUZZLE_NUMBER, onKangaroo: (st) => { kangarooPanel?.update(st); if (st.rate > 0) $("m-eta").textContent = document.getElementById("kg-eta")?.textContent || "—"; } } : {}),
         onProgress: ({ totalChecked, rate, dispatchKeys, chunkPriv, chunkSpan }) => {
           // rate is null until the first dispatch lands in the rolling window.
           $("m-rate").textContent = rate === null ? "—" : fmtBig(Math.floor(rate));
           $("m-total").textContent = fmtBig(totalChecked);
-          lifetime.observe(totalChecked); showLifetime();
-          coverage.observe({ sessionTotal: totalChecked, chunkStart: chunkPriv }); showCoverage();
+          if (!KANGAROO) {
+            lifetime.observe(totalChecked); showLifetime();
+            coverage.observe({ sessionTotal: totalChecked, chunkStart: chunkPriv }); showCoverage();
+          }
           $("m-range").textContent = "0x" + chunkPriv.toString(16) + "  +" + chunkSpan;
-          $("m-eta").textContent = formatEta(rangeEnd - rangeStart, rate);
+          if (!KANGAROO) $("m-eta").textContent = formatEta(rangeEnd - rangeStart, rate);
           liveRung.update({ rate, rangeBig: rangeEnd - rangeStart });
           $("m-dispatch").textContent = fmt(dispatchKeys);
           revealReportRow(rate);

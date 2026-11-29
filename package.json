@@ -30,7 +30,8 @@
     "capture:puzzles": "node scripts/capture-puzzles.mjs",
     "check:puzzles": "node scripts/capture-puzzles.mjs --check",
     "capture:pubkeys": "node scripts/capture-pubkeys.mjs",
-    "check:pubkeys": "node scripts/capture-pubkeys.mjs --check"
+    "check:pubkeys": "node scripts/capture-pubkeys.mjs --check",
+    "kangaroo:proof": "node scripts/kangaroo-proof.mjs"
   },
   "devDependencies": {
     "electron": "^44.8.0",
@@ -54,7 +55,11 @@
     "asar": true,
     "asarUnpack": [
       "app/src/vanity-pattern.js",
-      "app/src/reference/**/*"
+      "app/src/reference/**/*",
+      "app/src/kangaroo.js",
+      "app/src/puzzle-table.js",
+      "app/src/puzzles.js",
+      "app/src/puzzle-pubkeys.js"
     ],
     "linux": {
       "target": [

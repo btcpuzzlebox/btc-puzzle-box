@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { PUZZLE_ADDRESSES, PUZZLE_TXID, DEFAULT_PUZZLE, puzzleRange } from "../app/src/puzzles.js";
 import { selectedPuzzle, SELECTED_PUZZLE_KEY, TARGET_ADDRESS, RANGE_START, RANGE_END } from "../app/src/config.js";
 import { fetchBalance, loadBalances, cachedUtxos, captureUtxos, choosePuzzle } from "../app/src/puzzle-select.js";
+import { PUZZLES } from "../app/src/puzzle-table.js";
 import { verifyFundingTx, render } from "../scripts/capture-puzzles.mjs";
 import { decodeP2PKH } from "../app/src/reference/base58.js";
 
@@ -57,11 +58,11 @@ test("balances: confirmed funded minus spent, first explorer that answers, cache
   assert.equal(await fetchBalance(PUZZLE_ADDRESSES.get(72), { fetchFn }), 720000000n);
   const st = mem(); let t = 0; const seen = [];
   const b = await loadBalances({ storage: st, fetchFn, now: () => t, onEach: (n, s) => seen.push([n, s]) });
-  assert.equal(b.size, 50); assert.equal(b.get(75), 0n); assert.equal(seen.length, 50);
+  assert.equal(b.size, PUZZLES.size); assert.equal(b.get(75), 0n); assert.equal(seen.length, PUZZLES.size);
   calls = 0; await loadBalances({ storage: st, fetchFn, now: () => t + 60000 });
   assert.equal(calls, 0, "served from the cache");
   await loadBalances({ storage: st, fetchFn, now: () => t + 11 * 60000 });
-  assert.ok(calls >= 50, "refreshed after 10 minutes");
+  assert.ok(calls >= PUZZLES.size, "refreshed after 10 minutes");
   const failing = await loadBalances({ storage: mem(), fetchFn: async () => { throw new Error("offline"); }, onEach: (n, s) => assert.equal(s, null) });
   assert.equal(failing.size, 0);
 });
@@ -109,4 +110,13 @@ test("choosing a puzzle fetches and verifies its prize outputs and keeps them; f
 test("captureUtxos never throws and reports why", async () => {
   const r = await captureUtxos(PUZZLE_ADDRESSES.get(80), { storage: mem(), fetchFn: async () => ({ ok: true, status: 200, json: async () => [] }) });
   assert.equal(r.ok, false); assert.ok(r.note);
+});
+
+test("the table: #71-#120 by scan, #135-#160 by kangaroo with their on-chain public keys", () => {
+  assert.equal(PUZZLES.size, 56);
+  assert.equal(PUZZLES.get(71).method, "scan"); assert.equal(PUZZLES.get(120).method, "scan");
+  assert.equal(PUZZLES.get(75).method, "scan", "#75 stays a scan puzzle (it is in the 71-120 list)");
+  for (const n of [135, 140, 145, 150, 155, 160]) { const p = PUZZLES.get(n); assert.equal(p.method, "kangaroo"); assert.match(p.pubkey, /^0[23][0-9a-f]{64}$/); }
+  assert.equal(selectedPuzzle(mem({ [SELECTED_PUZZLE_KEY]: "140" })), 140);
+  assert.equal(selectedPuzzle(mem({ [SELECTED_PUZZLE_KEY]: "130" })), 71, "#130 is in neither list");
 });

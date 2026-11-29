@@ -31,9 +31,11 @@ export class NativeCoordinator {
     const api = this.api;
     const pkh = toHex(await decodeP2PKH(opts.targetAddress));
     const duty = Math.min(100, Math.max(1, Math.round(this.throttlePct || 100)));
-    const begin = () => api.start({
-      rangeStart: opts.rangeStart.toString(16), rangeEnd: opts.rangeEnd.toString(16), pkh, throttle: duty,
-    });
+    // a public-key puzzle runs Pollard's kangaroo in the main process (the page names the puzzle; the key and range come
+    // from the main process's own on-chain data); every other puzzle scans its range
+    const begin = opts.kangarooPuzzle
+      ? () => api.startKangaroo(opts.kangarooPuzzle)
+      : () => api.start({ rangeStart: opts.rangeStart.toString(16), rangeEnd: opts.rangeEnd.toString(16), pkh, throttle: duty });
     this.running = true;
 
     return new Promise((resolve) => {
@@ -56,6 +58,13 @@ export class NativeCoordinator {
                 dispatchKeys: m.launch,
                 chunkPriv: BigInt("0x" + m.chunk),
                 chunkSpan: BigInt(m.span),
+              });
+              break;
+            case "kstats":
+              opts.onKangaroo?.(m);
+              opts.onProgress?.({
+                totalChecked: BigInt(m.jumpsSession || "0"), rate: m.rate > 0 ? m.rate : null,
+                dispatchKeys: 0, chunkPriv: opts.rangeStart, chunkSpan: 0n, kangaroo: true,
               });
               break;
             case "hit": {

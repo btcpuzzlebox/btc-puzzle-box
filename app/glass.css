@@ -201,3 +201,6 @@ button:disabled, .btn-primary:disabled {
 #cov-map { display: block; width: 100%; height: 44px; border-radius: 10px; background: rgba(0, 0, 0, 0.25); }
 .cov-axis { display: flex; justify-content: space-between; margin-top: 6px; font: 500 11px/1.3 var(--font-mono); color: var(--muted); }
 @media (max-width: 640px) { .cov-stats { grid-template-columns: 1fr; } }
+#kangaroo-panel { margin-top: 18px; }
+.kg-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 16px; }
+#kg-eta { background: var(--grad-text); -webkit-background-clip: text; background-clip: text; color: transparent; }

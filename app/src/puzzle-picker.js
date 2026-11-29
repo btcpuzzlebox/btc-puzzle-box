@@ -1,7 +1,7 @@
 // The puzzle picker on the main page, and everything on the page that depends on which puzzle is searched
 // (headline amount, labels, odds, the odds race). Switching reloads the page: config.js reads the choice at load,
 // so every module (search, claim, claim watch) sees one consistent target.
-import { PUZZLE_ADDRESSES } from "./puzzles.js";
+import { PUZZLES } from "./puzzle-table.js";
 import { PUZZLE_NUMBER, TARGET_ADDRESS } from "./config.js";
 import { loadBalances, choosePuzzle, captureUtxos } from "./puzzle-select.js";
 
@@ -40,8 +40,11 @@ export const applyPuzzleText = (n = PUZZLE_NUMBER, sats = null) => {
   setText("brand-puzzle", `PUZZLE ${n}`);
   setText("puzzle-eyebrow", `PUZZLE ${n} · FUNDED 2015 · ${sats === 0n ? "EMPTY OR SOLVED" : "STILL UNSOLVED"}`);
   if (amount) { setText("prize-amount", amount); setText("stat-pool", `~${amount}`); }
-  setText("stat-odds", `1 in 2${sup(n - 1)}`);
-  setText("odds-note", `keyspace ${keyspaceWords(n)} · 2${sup(n - 1)} · median, random sampling with replacement`);
+  const kangaroo = PUZZLES.has(n) && PUZZLES.get(n).method === "kangaroo";
+  setText("stat-odds", kangaroo ? `~2${sup(Math.round((n - 1) / 2 + 1))} jumps` : `1 in 2${sup(n - 1)}`);
+  setText("odds-note", kangaroo
+    ? `keyspace ${keyspaceWords(n)} · 2${sup(n - 1)} · the race below is for trying keys one by one; with the public key, kangaroo needs ~2${sup(Math.round((n - 1) / 2 + 1))} jumps`
+    : `keyspace ${keyspaceWords(n)} · 2${sup(n - 1)} · median, random sampling with replacement`);
   setText("faq-puzzle-h", `What's Puzzle ${n}?`);
   setText("faq-puzzle-p", `A wallet the Bitcoin Puzzle creator funded on purpose in 2015 as a public, solvable challenge (puzzle ${n} of 256). ` +
     `Its key is somewhere between 2${sup(n - 1)} and 2${sup(n)}. Verify the address on-chain anytime: ${TARGET_ADDRESS}.`);
@@ -65,13 +68,15 @@ export const initPuzzlePicker = ({ storage = window.localStorage, isSearching = 
   const balances = new Map();
   const label = (n) => {
     const b = balances.get(n);
-    return `#${n} · ${b === undefined ? "…" : b === null ? "balance unknown" : b === 0n ? "solved / empty" : `${btc(b)} BTC`}${n === PUZZLE_NUMBER ? "  (searching this)" : ""}`;
+    const how = PUZZLES.get(n).method === "kangaroo" ? " · kangaroo" : "";
+    return `#${n} · ${b === undefined ? "…" : b === null ? "balance unknown" : b === 0n ? "solved / empty" : `${btc(b)} BTC`}${how}${n === PUZZLE_NUMBER ? "  (searching this)" : ""}`;
   };
-  for (const n of PUZZLE_ADDRESSES.keys()) {
+  for (const n of PUZZLES.keys()) {
     const o = document.createElement("option"); o.value = String(n); o.textContent = label(n); sel.append(o);
   }
   sel.value = String(PUZZLE_NUMBER);
   applyPuzzleText(PUZZLE_NUMBER);
+  if (PUZZLE_NUMBER !== 71) { setText("prize-amount", "… BTC"); setText("stat-pool", "…"); }   // the page's built-in figures are #71's: wait for the live balance
 
   loadBalances({ storage, onEach: (n, sats) => {
     balances.set(n, sats);

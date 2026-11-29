@@ -5,7 +5,7 @@
 // (puzzle-utxos.js); for any other puzzle they are fetched, verified (utxo-refresh.js: each previous transaction must hash
 // to its txid and pay the target script with exactly that value) and kept here when the puzzle is chosen, so a claim can
 // still be built if the explorer is unreachable at the moment of a hit. At hit time the live set is fetched again anyway.
-import { PUZZLE_ADDRESSES } from "./puzzles.js";
+import { PUZZLES } from "./puzzle-table.js";
 import { SELECTED_PUZZLE_KEY } from "./config.js";
 import { refreshUtxos } from "./utxo-refresh.js";
 
@@ -37,7 +37,7 @@ export const loadBalances = async ({ storage, fetchFn, now = () => Date.now(), o
   const cache = readJson(storage, BAL_KEY) || {};
   const out = new Map();
   const todo = [];
-  for (const [n, a] of PUZZLE_ADDRESSES) {
+  for (const [n, { address: a }] of PUZZLES) {
     const c = cache[n];
     if (c && c.address === a && now() - c.at < BALANCE_TTL_MS && /^\d+$/.test(c.sats)) { out.set(n, BigInt(c.sats)); onEach(n, BigInt(c.sats)); }
     else todo.push([n, a]);
@@ -78,7 +78,7 @@ export const captureUtxos = async (address, { storage, fetchFn, now = () => Date
 // Switch the target. Refuses a puzzle that is not listed or has nothing to claim, and one whose UTXOs cannot be fetched
 // and verified now (otherwise a hit could not be claimed). #71 needs no fetch: its UTXOs ship with the app.
 export const choosePuzzle = async (n, { storage, fetchFn, bundled = () => [] } = {}) => {
-  const address = PUZZLE_ADDRESSES.get(n);
+  const address = PUZZLES.has(n) ? PUZZLES.get(n).address : undefined;
   if (!address) return { ok: false, why: `Puzzle #${n} is not in the list.` };
   if (!bundled(address).length) {
     const cap = await captureUtxos(address, { storage, fetchFn });

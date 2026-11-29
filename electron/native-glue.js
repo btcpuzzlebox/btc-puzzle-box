@@ -17,7 +17,7 @@ function saveFoundKey(dir, privHex, now = new Date()) {
   return file;
 }
 
-function setupNative({ ipcMain, engine, getWebContents, isTrustedUrl, userDataDir, onHit = () => {}, log = () => {} }) {
+function setupNative({ ipcMain, engine, getWebContents, isTrustedUrl, userDataDir, runner = null, kangarooTarget = null, onHit = () => {}, log = () => {} }) {
   engine.on('event', (m, kind) => {
     if (m.ev === 'vhit' || m.kind === 'vanity' || kind === 'vanity') return;   // vanity traffic goes to the vanity window only
     if (m.ev === 'dp' || m.ev === 'kready') return;   // kangaroo internals: the runner handles them; the page gets 'kstats'
@@ -39,7 +39,21 @@ function setupNative({ ipcMain, engine, getWebContents, isTrustedUrl, userDataDi
     engine.startSearch({ rangeStart: o.rangeStart, rangeEnd: o.rangeEnd, pkh: o.pkh, throttle: o.throttle });
     return true;
   }));
-  ipcMain.handle('native:stop', guard(() => { if (engine.kind !== 'vanity') engine.stopSearch(); return true; }));   // the puzzle page must not end a vanity search
+  ipcMain.handle('native:stop', guard(() => {
+    if (runner && runner.run) runner.stop();
+    else if (engine.kind !== 'vanity') engine.stopSearch();   // the puzzle page must not end a vanity search
+    return true;
+  }));
+  // Kangaroo for a public-key puzzle. The page names the puzzle only; the key and range come from the main process's own
+  // copy of the on-chain data (kangarooTarget), never from the page.
+  ipcMain.handle('native:start-kangaroo', guard(async (o) => {
+    if (!runner || !kangarooTarget) throw new Error('kangaroo search is not available');
+    if (!o || !Number.isInteger(o.puzzle)) throw new Error('invalid parameters');
+    const t = await kangarooTarget(o.puzzle);
+    if (!t) throw new Error(`puzzle #${o.puzzle} is not a public-key puzzle`);
+    return runner.start(t);
+  }));
+  ipcMain.handle('native:kangaroo-stats', guard(() => (runner ? runner.stats() : null)));
   ipcMain.handle('native:throttle', guard((n) => { engine.setThrottle(n); return true; }));
   // multi-GPU: the list with live stats, and per-GPU settings (enabled, duty; duty null = follow the global throttle)
   ipcMain.handle('native:gpus', guard(() => (typeof engine.gpuList === 'function' ? engine.gpuList() : [])));

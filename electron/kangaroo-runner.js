@@ -16,8 +16,10 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { pathToFileURL } = require('node:url');
 
-const LIB = path.join(__dirname, '..', 'app', 'src', 'kangaroo.js');
-const SECP = path.join(__dirname, '..', 'app', 'src', 'reference', 'secp.js');
+// inside a packaged app, import() of an ES module needs the unpacked copy next to app.asar (package.json asarUnpack)
+const SRC = path.join(__dirname, '..', 'app', 'src').replace(/app\.asar(?=$|[\\/])/, 'app.asar.unpacked');
+const LIB = path.join(SRC, 'kangaroo.js');
+const SECP = path.join(SRC, 'reference', 'secp.js');
 const hex = (v) => v.toString(16);
 
 class KangarooRunner extends EventEmitter {

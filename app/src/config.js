@@ -1,19 +1,21 @@
 // The puzzle to search: chosen in the app (puzzle picker), stored in this browser's localStorage, #71 by default.
-// Every address comes from app/src/puzzles.js, which is generated from the 2015 puzzle transaction on chain
-// (scripts/capture-puzzles.mjs), never typed in. Outside a browser (Node scripts, tests) it is always #71.
-import { PUZZLE_ADDRESSES, DEFAULT_PUZZLE, puzzleRange } from "./puzzles.js";
+// Every address comes from the blockchain (app/src/puzzles.js and puzzle-pubkeys.js, see puzzle-table.js), never typed
+// in. Outside a browser (Node scripts, tests) it is always #71.
+import { DEFAULT_PUZZLE, puzzleRange } from "./puzzles.js";
+import { PUZZLES } from "./puzzle-table.js";
 
 export const SELECTED_PUZZLE_KEY = "puzzlebox.puzzle";
 export const selectedPuzzle = (storage = typeof window !== "undefined" ? window.localStorage : null) => {
   try {
     const n = Number(storage && storage.getItem(SELECTED_PUZZLE_KEY));
-    if (PUZZLE_ADDRESSES.has(n)) return n;
+    if (PUZZLES.has(n)) return n;
   } catch { /* storage off: the default */ }
   return DEFAULT_PUZZLE;
 };
 
 export const PUZZLE_NUMBER = selectedPuzzle();
-export const TARGET_ADDRESS = PUZZLE_ADDRESSES.get(PUZZLE_NUMBER);
+export const TARGET_ADDRESS = PUZZLES.get(PUZZLE_NUMBER).address;
+export const SEARCH_METHOD = PUZZLES.get(PUZZLE_NUMBER).method;   // "scan" | "kangaroo"
 export const [RANGE_START, RANGE_END] = puzzleRange(PUZZLE_NUMBER);
 export const DEFAULT_PAYOUT_ADDRESS = "bc1qwertyu2y7g965wa83k7frlttghauu8esjk8taa";
 

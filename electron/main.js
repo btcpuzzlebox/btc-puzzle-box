@@ -11,8 +11,10 @@ const { startServer } = require('./server');
 const { initialStatus, reduceStatus, redact, formatRate, GPU_FAILURE_RE, parseClaimLine, claimNotification } = require('./status');
 const { isValidBitcoinAddress } = require('./address');
 const { EnginePool, listDevices, readGpuSensors } = require('./engine-pool');
+const { KangarooRunner } = require('./kangaroo-runner');
+const { pathToFileURL } = require('node:url');
 const { setupNative } = require('./native-glue');
-const { setupVanity } = require('./vanity');
+const { setupVanity, unpackedDir } = require('./vanity');
 
 // Keep the data folder from before the rename (Krackpot -> BTC Puzzle Box): settings, saved keys and page state
 // live in ~/.config/Krackpot. Electron would otherwise derive a new, empty folder from the new product name.
@@ -325,8 +327,18 @@ async function startNativeEngine() {
   native.engine.setThrottle(cfg.throttle);
   const pollSensors = () => readGpuSensors().then((s) => native.engine && native.engine.setSensors(s));
   pollSensors(); setInterval(pollSensors, 3000).unref();
+  native.runner = new KangarooRunner({ pool: native.engine, dir: path.join(app.getPath('userData'), 'kangaroo'), log: (l) => console.log(redact(l)) });
+  // public-key puzzles: the main process's own copy of the on-chain data (app/src/puzzle-table.js), never the page's
+  const kangarooTarget = async (n) => {
+    const [{ PUZZLES }, { puzzleRange }] = await Promise.all([
+      import(pathToFileURL(path.join(unpackedDir(WEB_ROOT), 'src', 'puzzle-table.js')).href), import(pathToFileURL(path.join(unpackedDir(WEB_ROOT), 'src', 'puzzles.js')).href)]);
+    const p = PUZZLES.get(n);
+    if (!p || p.method !== 'kangaroo') return null;
+    const [start, end] = puzzleRange(n);
+    return { puzzle: n, pubkey: p.pubkey, start, end };
+  };
   setupNative({
-    ipcMain, engine: native.engine,
+    ipcMain, engine: native.engine, runner: native.runner, kangarooTarget,
     getWebContents: () => (win && !win.isDestroyed() ? win.webContents : null),
     isTrustedUrl: (u) => u.startsWith(`${web.origin}/`),
     userDataDir: app.getPath('userData'),

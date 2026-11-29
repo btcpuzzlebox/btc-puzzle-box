@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('krackpotNative', {
   stop: () => ipcRenderer.invoke('native:stop'),
   throttle: (n) => ipcRenderer.invoke('native:throttle', Number(n) | 0),
   gpus: () => ipcRenderer.invoke('native:gpus'),
+  startKangaroo: (puzzle) => ipcRenderer.invoke('native:start-kangaroo', { puzzle: Number(puzzle) | 0 }),
+  kangarooStats: () => ipcRenderer.invoke('native:kangaroo-stats'),
   setGpu: (o) => ipcRenderer.invoke('native:gpu-set', { index: Number(o.index) | 0,
     ...(typeof o.enabled === 'boolean' ? { enabled: o.enabled } : {}), ...(o.duty === null || Number.isInteger(o.duty) ? { duty: o.duty } : {}) }),
   // cb receives every worker event ({ev:'progress'|'hit'|'stopped'|'status'|...}); returns an unsubscribe function.

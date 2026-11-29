@@ -202,6 +202,22 @@
       <div class="metric data"><span class="label">GPU / BROWSER</span><span class="val" id="m-gpu">—</span></div>
     </div>
 
+    <!-- Kangaroo panel: public-key puzzles (#135-#160) only. -->
+    <section id="kangaroo-panel" aria-labelledby="kg-title" hidden>
+      <div class="telemetry-title"><span id="kg-title">KANGAROO</span><span id="kg-puzzle" class="tt-brand"></span></div>
+      <div class="cov-card">
+        <div class="cov-stats kg-stats">
+          <div><span class="label">EXPECTED WORK</span><span class="cov-v" id="kg-expected">—</span></div>
+          <div><span class="label">DONE (ALL SESSIONS)</span><span class="cov-v" id="kg-done">0</span></div>
+          <div><span class="label">AT THIS SPEED, THE REST</span><span class="cov-v" id="kg-eta">—</span></div>
+          <div><span class="label">THIS SESSION</span><span class="cov-v" id="kg-session">—</span></div>
+          <div><span class="label">SPEED</span><span class="cov-v" id="kg-rate">—</span></div>
+          <div><span class="label">DISTINGUISHED POINTS STORED</span><span class="cov-v" id="kg-dps">—</span></div>
+        </div>
+        <p class="field-help" id="kg-note"></p>
+      </div>
+    </section>
+
     <!-- Search record for the chosen puzzle (this computer, all sessions): keys checked, the chance it would have turned up,
          and where in the range the searched chunks landed. -->
     <section id="coverage" aria-labelledby="coverage-title">
