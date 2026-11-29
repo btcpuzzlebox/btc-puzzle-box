@@ -42,7 +42,7 @@ body {
 }
 
 /* ---- Top bar ---- */
-.topbar::after, #share::before, #odds::before, #faq::before, .footer::before { background: var(--line); height: 1px; }
+.topbar::after, #odds::before, #faq::before, .footer::before { background: var(--line); height: 1px; }
 .topbar::after { display: none; }
 .brand-name { font-weight: 700; font-size: 18px; letter-spacing: -0.01em; }
 .brand-mark { color: var(--accent); width: 32px; height: 32px; }
@@ -98,7 +98,6 @@ th { background: rgba(255, 255, 255, 0.04); }
 .input-wrap { background: var(--field); border: 1px solid var(--line); border-radius: var(--r-ctl); }
 .input-wrap:focus-within { border-color: rgba(167, 139, 250, 0.7); box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.2); }
 .input-wrap:has(input[aria-invalid="true"]) { border-color: var(--fail); box-shadow: 0 0 0 3px rgba(251, 113, 133, 0.2); }
-.share-url-row input { background: var(--field); border: 1px solid var(--line); border-radius: var(--r-ctl); }
 .inline-check input { accent-color: #8b5cf6; }
 .safe-note { border-left-color: var(--pass); }
 
@@ -109,12 +108,11 @@ button { border-radius: var(--r-ctl); font-family: var(--font-body); }
   box-shadow: 0 10px 30px -10px #7c3aed;
 }
 .btn-primary:hover:not(:disabled) { filter: brightness(1.1); }
-.btn-secondary, .btn-ghost, #share-link, #copy-diagnostics, #cancel-tests {
+.btn-secondary, .btn-ghost, #copy-diagnostics, #cancel-tests {
   background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line); color: var(--text);
 }
-.btn-secondary:hover:not(:disabled), .btn-ghost:hover:not(:disabled), #share-link:hover:not(:disabled),
+.btn-secondary:hover:not(:disabled), .btn-ghost:hover:not(:disabled),
 #cancel-tests:hover:not(:disabled) { background: rgba(255, 255, 255, 0.11); }
-#copy-share-url { background: var(--grad); color: #fff; border: 0; }
 button:disabled, .btn-primary:disabled {
   background: rgba(255, 255, 255, 0.04); color: var(--muted); border: 1px solid var(--line); box-shadow: none; filter: none;
 }
@@ -122,7 +120,7 @@ button:disabled, .btn-primary:disabled {
 :focus-visible { outline-color: var(--accent); }
 
 /* ---- Odds race ---- */
-.odds-head h2, .share-copy h2, .faq-inner h2 { font-weight: 700; letter-spacing: -0.02em; }
+.odds-head h2, .faq-inner h2 { font-weight: 700; letter-spacing: -0.02em; }
 .race-track { background: rgba(255, 255, 255, 0.06); border: 0; border-radius: 999px; height: 14px; }
 .race-fill { border-radius: 999px; }
 .race-fill[data-years="358726"] { background: var(--grad) !important; }

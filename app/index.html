@@ -56,7 +56,7 @@
     {
       "@type": "Question",
       "name": "How does this compare to real solving tools?",
-      "acceptedAnswer": { "@type": "Answer", "text": "BTC Puzzle Box is the easy way in, not the fast way. Dedicated GPU solvers run thousands of times faster, but they need a real rig, CUDA drivers, and the command line. BTC Puzzle Box's trade is different: no install, no signup, just a browser tab and a crowd of free tickets that grows every time someone shares their link. Slower per machine, zero effort to join. None of them beats the math anyway." }
+      "acceptedAnswer": { "@type": "Answer", "text": "BTC Puzzle Box is the easy way in, not the fast way. Dedicated GPU solvers run thousands of times faster, but they need a real rig, CUDA drivers, and the command line. BTC Puzzle Box's trade is different: no command line and no setup, just press Start and your GPU joins the draw. Slower per machine, zero effort to begin. None of them beats the math anyway." }
     },
     {
       "@type": "Question",
@@ -290,27 +290,6 @@
 </section>
 
 <!-- SHARE -->
-<section id="share">
-  <div class="share-inner">
-    <div class="share-copy">
-      <h2>Put more GPUs to work</h2>
-      <p class="sub">Every machine runs its own search, so more GPUs means more tickets drawn. Your link carries your payout address, so anyone who opens it is searching on your behalf: if their machine cracks the pool, the 6 BTC lands in your wallet.</p>
-    </div>
-    <div class="share-controls">
-      <label class="inline-check">
-        <input id="share-autostart" type="checkbox" />
-        Auto-start the search when someone opens this link
-      </label>
-      <div class="share-url-row">
-        <input id="share-url" type="text" readonly aria-label="Your shareable link" />
-        <button id="copy-share-url" type="button">Copy link</button>
-        <button id="share-link" type="button" hidden>Share</button>
-      </div>
-      <p id="share-feedback" role="status" aria-live="polite"></p>
-    </div>
-  </div>
-</section>
-
 <!-- FAQ -->
 <section id="faq">
   <div class="faq-inner">
@@ -334,7 +313,7 @@
       </div>
       <div class="faq-item">
         <h3>How does this compare to real solving tools?</h3>
-        <p>BTC Puzzle Box is the easy way in, not the fast way. Dedicated GPU solvers run thousands of times faster, but they need a real rig, CUDA drivers, and the command line. BTC Puzzle Box's trade is different: no install, no signup, just a browser tab and a crowd of free tickets that grows every time someone shares their link. Slower per machine, zero effort to join. None of them beats the math anyway.</p>
+        <p>BTC Puzzle Box is the easy way in, not the fast way. Dedicated GPU solvers run thousands of times faster, but they need a real rig, CUDA drivers, and the command line. BTC Puzzle Box's trade is different: no command line and no setup, just press Start and your GPU joins the draw. Slower per machine, zero effort to begin. None of them beats the math anyway.</p>
       </div>
       <div class="faq-item">
         <h3>Do I need to keep the tab open?</h3>
@@ -358,7 +337,6 @@
   <span><a href="/privacy">Privacy</a></span>
   <span><span id="build-version"></span> · <button type="button" id="recheck-capability" class="linklike">Re-check GPU</button></span>
   <span class="note">Keep this tab visible. Browsers throttle backgrounded GPU work. The Bitcoin Puzzle is a public 2015 challenge, funded on purpose. Verify the address on-chain yourself.</span>
-  <span class="byline">Built by a human (<a href="https://sime.net.au" target="_blank" rel="me noopener">Simon Males</a>) and some robots · <a href="https://twitter.com/simonmales" target="_blank" rel="me noopener">@simonmales</a></span>
 </footer>
 
 <script type="module" src="src/main.js"></script>

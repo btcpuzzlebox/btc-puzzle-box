@@ -435,29 +435,6 @@ td.status-info { color: var(--second); font-weight: 700; }
 .gpu-help a:hover { filter: brightness(1.1); }
 @media (prefers-reduced-motion: reduce) { .gpu-sad-lost { animation: none; } }
 
-/* Share */
-#share { position: relative; }
-#share::before {
-  content: ""; position: absolute; left: 28px; right: 28px; top: 0;
-  height: 1.5px; background: var(--line);
-}
-.share-inner { max-width: 1120px; margin: 0 auto; padding: 32px 28px; display: flex; flex-wrap: wrap; gap: 34px; align-items: flex-start; }
-.share-copy { flex: 1 1 300px; min-width: 0; }
-.share-copy h2 { margin: 0; font: 800 22px/1.2 var(--font-head); letter-spacing: -0.01em; }
-.share-copy .sub { margin: 10px 0 0; font-size: 13px; line-height: 1.6; color: var(--soft); max-width: 420px; }
-.share-controls { flex: 1 1 380px; min-width: 0; }
-.inline-check { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--soft); cursor: pointer; }
-.inline-check input { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
-.share-url-row { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
-.share-url-row input {
-  flex: 1 1 240px; min-width: 0; background: var(--panel2); border: 1.5px solid var(--line);
-  border-radius: 11px; padding: 13px 14px; color: var(--soft); font-family: var(--font-mono); font-size: 12px; outline: none;
-}
-.share-url-row button { flex: 0 0 auto; padding: 0 22px; font-size: 14px; }
-#copy-share-url { color: var(--ink); background: var(--accent-ink); }
-#share-link { background: transparent; border: 1.5px solid var(--line); color: var(--text); }
-#share-feedback { margin: 10px 0 0; min-height: 1.2em; font: 500 12px/1.4 var(--font-mono); color: var(--muted); }
-
 /* Odds race */
 #odds { position: relative; }
 #odds::before {
@@ -537,7 +514,6 @@ td.status-info { color: var(--second); font-weight: 700; }
 }
 .footer code { color: var(--soft); }
 .footer .note { flex: 1 1 100%; }
-.footer .byline { flex: 1 1 100%; color: var(--muted); }
 .footer a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; font-weight: 500; }
 .footer a:hover { filter: brightness(1.1); }
 .linklike {
@@ -573,15 +549,11 @@ input::placeholder { color: var(--muted); opacity: 1; }
 button:active:not(:disabled) { transform: translateY(1px); }
 
 /* Hover for the id-only buttons that had none */
-#copy-share-url:hover:not(:disabled) { filter: brightness(1.06); }
-#share-link:hover:not(:disabled) { background: var(--panel2); }
 #cancel-tests:hover:not(:disabled) { background: var(--panel2); }
 
 /* Match the button family: animate the brightness hover on plain text links too */
 .footer a, .faq-item a, .gpu-help a { transition: filter 0.15s ease; }
 
-/* Keyboard focus for the readonly share link (outline was suppressed) */
-.share-url-row input:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 #diag-report:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 
 /* Invalid payout: red border on the wrap, not just red text (not color-only) */
@@ -591,10 +563,6 @@ button:active:not(:disabled) { transform: translateY(1px); }
 
 /* Failure table -> stacked cards on mobile (avoids cramped columns + letter-wrapped headers) */
 @media (max-width: 640px) {
-  /* Field on its own row; the buttons split the row beneath as equal halves
-     (Copy link + native Share). With only one button it grows to full width. */
-  .share-url-row input { flex: 1 1 100%; }
-  .share-url-row button { flex: 1 1 0; padding: 14px 18px; }
   #test-results { border: 0; }
   #test-results thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
   #test-results tr { display: block; border: 1.5px solid var(--line); border-radius: 11px; padding: 12px 14px; margin: 0 0 10px; }

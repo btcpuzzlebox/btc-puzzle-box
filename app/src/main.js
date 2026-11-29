@@ -12,7 +12,7 @@ import { enqueue as enqueueClaim, wireAutoDrain, saveRecoveredKey } from "./clai
 import { claimLibsPreflight } from "./claim-libs.js";
 import { createClaimWatch } from "./claim-watch.js";
 import { createFeeTracker, decideClaimFee } from "./claim-fee.js";
-import { parseShareParams, buildShareURL, isLikelyBitcoinAddress } from "./share.js";
+import { parseShareParams, isLikelyBitcoinAddress } from "./share.js";
 import { TARGET_ADDRESS, RANGE_START, RANGE_END, DEFAULT_PAYOUT_ADDRESS } from "./config.js";
 
 import { testBigintWGSL }    from "./shaders/test_bigint.js";
@@ -457,19 +457,6 @@ const fmtBig = (n) => Number(n).toLocaleString();
   console.log("%cHow it works: https://krackpot.io/blog/how-it-works", note);
   console.groupEnd();
 })();
-
-// Rebuild the always-visible, copy-ready share link from the current form
-// state. buildShareURL omits an invalid/empty `pay` on its own, so a partial
-// address just yields a link without the pay param rather than a broken one.
-const refreshShareURL = () => {
-  const field = $("share-url");
-  if (!field) return;
-  const pay = $("user-payout-address").value.trim();
-  field.value = buildShareURL({
-    pay: pay || undefined,
-    autostart: $("share-autostart").checked,
-  });
-};
 
 // Surface which cached build is live. The service-worker cache name embeds
 // sw.js's VERSION (`puzzlecrack-<VERSION>`) and `activate` deletes all others,
@@ -1400,75 +1387,18 @@ const wireSearch = () => {
   startBtn.addEventListener("click", start);
   stopBtn.addEventListener("click", () => coordinator?.stop());
 
-  // Share section: an always-visible "Copy link" (universal, clipboard) plus a
-  // native "Share" button shown only where navigator.share exists. Both build
-  // the same live link and validate the payout first; feedback is inline (the
-  // result banner is reserved for hits/errors). The link updates live as the
-  // payout address or autostart toggle change.
-  const shareUrlField = $("share-url");
-  const setShareFeedback = (msg) => { const el = $("share-feedback"); if (el) el.textContent = msg; };
-  // Validate the payout + refresh the link; returns the URL, or null if invalid.
-  const shareURLOrWarn = () => {
-    const payInput = $("user-payout-address");
-    const pay = payInput.value.trim();
-    if (pay && !isLikelyBitcoinAddress(pay)) {
-      payInput.setAttribute("aria-invalid", "true");
-      payInput.focus();
-      setShareFeedback("That payout address looks invalid. Fix it before sharing.");
-      return null;
-    }
-    payInput.removeAttribute("aria-invalid");
-    refreshShareURL();
-    return shareUrlField.value;
-  };
-
   $("user-payout-address").addEventListener("input", () => {
     // Clear a stale invalid flag as soon as the user edits, so the red
     // border/text doesn't stick after they start fixing the address.
     $("user-payout-address").removeAttribute("aria-invalid");
-    // Persist what the user types (share-link prefills assign .value and so
+    // Persist what the user types (link-param prefills assign .value and so
     // never fire this — only the device owner's own typing updates storage).
     const typed = $("user-payout-address").value.trim();
     try {
       if (typed) localStorage.setItem(PAYOUT_KEY, typed);
       else localStorage.removeItem(PAYOUT_KEY);
     } catch { /* storage unavailable (private mode) — field still works */ }
-    refreshShareURL();
   });
-  $("share-autostart").addEventListener("change", refreshShareURL);
-  shareUrlField.addEventListener("focus", () => shareUrlField.select());
-  shareUrlField.addEventListener("click", () => shareUrlField.select());
-
-  // Copy link — universal, always shown.
-  $("copy-share-url").addEventListener("click", async () => {
-    const url = shareURLOrWarn();
-    if (url == null) return;
-    try {
-      await navigator.clipboard.writeText(url);
-      setShareFeedback("Link copied to clipboard.");
-    } catch {
-      shareUrlField.focus();
-      shareUrlField.select();
-      setShareFeedback("Press Ctrl/Cmd+C to copy the selected link.");
-    }
-  });
-
-  // Native Share — only wired and revealed where the share sheet exists.
-  const shareBtn = $("share-link");
-  if (navigator.share) {
-    shareBtn.hidden = false;
-    shareBtn.addEventListener("click", async () => {
-      const url = shareURLOrWarn();
-      if (url == null) return;
-      try {
-        await navigator.share({ url, title: "WebGPU Bitcoin Puzzle Solver" });
-        setShareFeedback("Shared.");
-      } catch (e) {
-        if (e?.name !== "AbortError") setShareFeedback("Share failed. Use Copy link instead.");
-      }
-    });
-  }
-
   // Returns the start handler so the autostart path can fire it.
   return start;
 };
@@ -1735,9 +1665,8 @@ const main = async () => {
   wireReportButton();   // the button stays hidden until a rate exists; this only attaches it
   $("start-search").disabled = true;     // re-enabled after capability check passes
 
-  // Pre-fill the form from share params and populate the copyable link NOW —
-  // before the (possibly multi-second) capability check — so the share UI is
-  // usable immediately. All share values were strictly validated by
+  // Pre-fill the form from link params NOW, before the (possibly multi-second) capability check.
+  // All share values were strictly validated by
   // parseShareParams (regex character-class + length), so we only see safe
   // strings; we assign via .value/.checked, never .innerHTML.
   // Restore the last-typed payout address so a returning visitor can press
@@ -1749,8 +1678,6 @@ const main = async () => {
   } catch { /* storage unavailable — start with an empty field */ }
   const share = parseShareParams();
   if (share.pay) $("user-payout-address").value = share.pay;
-  if (share.autostart) $("share-autostart").checked = true;
-  refreshShareURL();
 
   // Capability check: auto-run inline on first visit (or after code/driver
   // change). When cached for this (adapter, shader-source) combo, the section
