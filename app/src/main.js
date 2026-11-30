@@ -369,7 +369,7 @@ const fmtBig = (n) => Number(n).toLocaleString();
 let lifetimeStore = null;
 try { lifetimeStore = window.localStorage; } catch { /* storage off: counted for this session only */ }
 const lifetime = createLifetimeCounter({ storage: lifetimeStore });
-const showLifetime = () => { const el = document.getElementById("m-total-all"); if (el) el.textContent = `all sessions: ${fmtBig(lifetime.value())}`; };
+const showLifetime = () => { const el = document.getElementById("m-total-all"); if (el) el.textContent = `all puzzles, all sessions: ${fmtBig(lifetime.value())}`; };   // every puzzle, since this counter began (4.9.1)
 addEventListener("pagehide", () => { lifetime.flush(); coverage.flush(); });
 showLifetime();   // module scripts run after the DOM is parsed, so the tile exists; shown even if the GPU check fails
 // Search record for the chosen puzzle: keys checked across sessions and where the chunks landed (app/src/coverage.js).
@@ -382,7 +382,9 @@ const showCoverage = (force = false) => {
   coverageDrawnAt = t;
   const s = coverage.stats(), ch = describeChance(s.fraction);
   const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
-  set("coverage-puzzle", `Puzzle ${PUZZLE_NUMBER}, every session on this computer`);
+  // this puzzle only, since its record began (the "all puzzles" total under the session counter includes other puzzles)
+  const since = new Date(s.since).toLocaleDateString(undefined, { day: "numeric", month: "short", year: new Date(s.since).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+  set("coverage-puzzle", `Puzzle ${PUZZLE_NUMBER} only, since ${since}, every session on this computer`);
   set("cov-keys", fmtBig(s.keys));
   set("cov-frac", ch.percent);
   set("cov-chance", ch.oneIn);
