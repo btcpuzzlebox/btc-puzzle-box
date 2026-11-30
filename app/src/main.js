@@ -30,6 +30,7 @@ import { cachedUtxos } from "./puzzle-select.js";
 import { createCoverage, describeChance, COVERAGE_BUCKETS } from "./coverage.js";
 import { PUZZLE_NUMBER, SEARCH_METHOD } from "./config.js";
 import { initKangarooPanel } from "./kangaroo-panel.js";
+import { createOdometer } from "./odometer.js";
 
 const PREFLIGHT_KEY = "puzzlecrack.preflight";
 const PAYOUT_KEY = "puzzlecrack.payout";
@@ -459,6 +460,7 @@ addEventListener("pagehide", () => { lifetime.flush(); coverage.flush(); });
 showLifetime();   // module scripts run after the DOM is parsed, so the tile exists; shown even if the GPU check fails
 // Search record for the chosen puzzle: keys checked across sessions and where the chunks landed (app/src/coverage.js).
 const coverage = createCoverage({ storage: lifetimeStore, puzzle: PUZZLE_NUMBER, address: TARGET_ADDRESS, rangeStart: RANGE_START, rangeEnd: RANGE_END });
+const odometer = createOdometer(document.getElementById("odo-wheels"), { label: (n) => `Keys checked for puzzle ${PUZZLE_NUMBER}, every session on this computer: ${n}` });
 let coverageDrawnAt = 0;
 const showCoverage = (force = false) => {
   const t = performance.now();
@@ -468,6 +470,8 @@ const showCoverage = (force = false) => {
   const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
   set("coverage-puzzle", `Puzzle ${PUZZLE_NUMBER}`);
   set("cov-keys", fmtBig(s.keys));
+  set("odo-puzzle", String(PUZZLE_NUMBER));
+  odometer.set(s.keys);
   set("cov-frac", ch.percent);
   set("cov-chance", ch.oneIn);
   set("cov-axis-lo", "0x" + RANGE_START.toString(16));
@@ -477,7 +481,7 @@ const showCoverage = (force = false) => {
   if (!g) return;
   g.clearRect(0, 0, cv.width, cv.height);
   const max = Math.max(1, ...s.buckets), w = cv.width / COVERAGE_BUCKETS;
-  const rgb = (getComputedStyle(cv).getPropertyValue("--map-rgb") || "").trim() || "244, 197, 66";   // theme colour (blueprint.css)
+  const rgb = (getComputedStyle(cv).getPropertyValue("--map-rgb") || "").trim() || "200, 162, 74";   // theme colour (odometer.css)
   s.buckets.forEach((n, i) => {
     if (!n) return;
     const a = 0.25 + 0.75 * Math.log(1 + n) / Math.log(1 + max);   // log scale: one chunk is already visible
@@ -489,7 +493,7 @@ showCoverage(true);
 // Public-key puzzles run Pollard's kangaroo: its own panel instead of the search record (jumps are not keys checked).
 const KANGAROO = SEARCH_METHOD === "kangaroo";
 const kangarooPanel = KANGAROO ? initKangarooPanel({ puzzle: PUZZLE_NUMBER, rangeStart: RANGE_START, rangeEnd: RANGE_END }) : null;
-if (KANGAROO) { const c = document.getElementById("coverage"); if (c) c.hidden = true; }
+if (KANGAROO) { for (const id of ["coverage", "odometer"]) { const c = document.getElementById(id); if (c) c.hidden = true; } }
 
 // Which puzzle to search (the choice is read by config.js at load; switching reloads the page).
 const bundledUtxos = (a) => (PUZZLE_UTXOS.addresses && PUZZLE_UTXOS.addresses[a]) || [];
@@ -503,7 +507,7 @@ try {
 // pointed straight at it. (Console styling ignores page @font-face, so the
 // brand line falls back to a condensed sans; size and colour still land.)
 (() => {
-  const brand = "font:800 46px/1.1 'Anton','Arial Narrow',sans-serif;color:#f4c542;letter-spacing:1px";
+  const brand = "font:800 46px/1.1 'Anton','Arial Narrow',sans-serif;color:#c8a24a;letter-spacing:1px";
   // Group the card under the KRACKPOT header so it reads as one block, indented
   // and set apart from the normal-weight runtime logs. Body lines keep the
   // console's default colour (theme-safe) but go bold.
