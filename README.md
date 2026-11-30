@@ -15,7 +15,39 @@ search keeps running at full speed.
 > **Claim rehearsal.** `npm run rehearse` runs the real claim code on a throwaway key and verifies it independently, offline and free; `npm run rehearse:funded` does it for real with a small UTXO of your own; see [CLAIM-REHEARSAL.md](CLAIM-REHEARSAL.md).
 > **Claim libraries.** Run `npm run vendor:claim` once so no third-party code is fetched when a key is found; see [CLAIM-LIBS.md](CLAIM-LIBS.md).
 
-## Build and install (Ubuntu 26.04)
+## For users
+
+BTC Puzzle Box lets your NVIDIA graphics card search for the private key of one of the
+[Bitcoin puzzles](https://privatekeys.pw/puzzles/bitcoin-puzzle-tx): addresses funded in 2015 whose keys lie in
+known, ever larger ranges. If it ever finds a key, it builds the claim on your computer and submits it privately,
+paying the whole prize, minus the network fee, to **your own** address. Read *License and disclaimer* below first:
+the odds are tiny.
+
+**What you need**
+- Ubuntu 24.04 or newer (64-bit).
+- An NVIDIA graphics card, RTX 20 series or newer, with the NVIDIA driver installed (`nvidia-smi` should list it).
+  Without one the app can still search through WebGPU, much more slowly.
+- A Bitcoin address of your own for the payout (`1…`, `3…`, `bc1q…` or `bc1p…`).
+
+**Install**
+1. Download `btc-puzzle-box_<version>_amd64.deb` and `SHA256SUMS` from the Releases page.
+2. Check the download is intact (and, if `SHA256SUMS.asc` is there, that it was signed by the project key):
+   ```bash
+   sha256sum --check --ignore-missing SHA256SUMS
+   gpg --verify SHA256SUMS.asc SHA256SUMS
+   ```
+3. Install it: `sudo apt install ./btc-puzzle-box_<version>_amd64.deb`, then start **BTC Puzzle Box** from the app menu.
+
+**First start**
+1. Enter your payout address. Start refuses to run without a valid one and says why, right under the field.
+2. Save a copy of your claim key ("Save a copy…" in the *Where the prize goes* box) to a USB stick or a password
+   manager. It is the only way to open the encrypted backup copy of a claim if this computer dies.
+3. Press Start. Closing the window hides it to the tray; the search keeps going. Optionally run the claim drill
+   (tray menu) to check the claim code on your computer, offline and with no money involved.
+
+Your data (settings, claim key, search records, any key found) stays in `~/.config/BTC Puzzle Box/`.
+
+## Build from source (Ubuntu 26.04)
 
 ```bash
 sudo apt install nodejs npm        # Node 20+ is fine

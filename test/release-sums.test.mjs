@@ -1,0 +1,37 @@
+// scripts/release-sums.mjs: SHA256SUMS for the current version's packages, in the format sha256sum --check reads,
+// and a GPG detached signature only when asked (gpg is faked here).
+import test from "node:test";
+import assert from "node:assert";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { writeSums, releaseFiles } from "../scripts/release-sums.mjs";
+
+const dist = () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "kp-dist-"));
+  fs.writeFileSync(path.join(d, "btc-puzzle-box_9.1.0_amd64.deb"), "deb bytes");
+  fs.writeFileSync(path.join(d, "BTC Puzzle Box-9.1.0.AppImage"), "appimage bytes");
+  fs.writeFileSync(path.join(d, "btc-puzzle-box_9.0.0_amd64.deb"), "old");
+  fs.writeFileSync(path.join(d, "builder-debug.yml"), "x");
+  return d;
+};
+
+test("checksums cover exactly this version's packages and pass sha256sum --check", () => {
+  const d = dist();
+  assert.deepEqual(releaseFiles(d, "9.1.0"), ["BTC Puzzle Box-9.1.0.AppImage", "btc-puzzle-box_9.1.0_amd64.deb"]);
+  writeSums({ dir: d, version: "9.1.0", out: () => {} });
+  const text = fs.readFileSync(path.join(d, "SHA256SUMS"), "utf8");
+  assert.equal(text.trim().split("\n").length, 2); assert.ok(!text.includes("9.0.0"));
+  assert.match(execFileSync("sha256sum", ["--check", "SHA256SUMS"], { cwd: d, encoding: "utf8" }), /OK\n.*OK/);
+  fs.writeFileSync(path.join(d, "btc-puzzle-box_9.1.0_amd64.deb"), "tampered");
+  assert.throws(() => execFileSync("sha256sum", ["--check", "SHA256SUMS"], { cwd: d, stdio: "pipe" }));
+  assert.throws(() => writeSums({ dir: d, version: "1.2.3", out: () => {} }), /build them first/);
+});
+
+test("--sign: gpg makes an armored detached signature with the release key; a failure is reported", () => {
+  const d = dist(), calls = [];
+  writeSums({ dir: d, version: "9.1.0", sign: true, key: "btcpuzzlebox@proton.me", out: () => {}, run: (cmd, args) => { calls.push([cmd, ...args]); return { status: 0 }; } });
+  assert.deepEqual(calls[0], ["gpg", "--armor", "--detach-sign", "--local-user", "btcpuzzlebox@proton.me", "--output", path.join(d, "SHA256SUMS.asc"), path.join(d, "SHA256SUMS")]);
+  assert.throws(() => writeSums({ dir: d, version: "9.1.0", sign: true, key: "nobody", out: () => {}, run: () => ({ status: 2 }) }), /could not sign with "nobody"/);
+});
