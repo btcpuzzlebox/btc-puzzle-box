@@ -37,8 +37,8 @@ const setText = (id, t) => { const e = document.getElementById(id); if (e) e.tex
 
 export const applyPuzzleText = (n = PUZZLE_NUMBER, sats = null) => {
   const amount = sats === null ? null : `${btc(sats)} BTC`;
-  setText("brand-puzzle", `PUZZLE ${n}`);
-  setText("puzzle-eyebrow", `PUZZLE ${n} · FUNDED 2015 · ${sats === 0n ? "EMPTY OR SOLVED" : "STILL UNSOLVED"}`);
+  setText("brand-puzzle", `Puzzle ${n}`);
+  setText("puzzle-eyebrow", `Puzzle ${n}, funded in 2015, ${sats === 0n ? "empty or already solved" : "still unsolved"}`);
   if (amount) { setText("prize-amount", amount); setText("stat-pool", `~${amount}`); }
   const kangaroo = PUZZLES.has(n) && PUZZLES.get(n).method === "kangaroo";
   setText("stat-odds", kangaroo ? `~2${sup(Math.round((n - 1) / 2 + 1))} jumps` : `1 in 2${sup(n - 1)}`);

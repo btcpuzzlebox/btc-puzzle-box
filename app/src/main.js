@@ -466,7 +466,7 @@ const showCoverage = (force = false) => {
   coverageDrawnAt = t;
   const s = coverage.stats(), ch = describeChance(s.fraction);
   const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
-  set("coverage-puzzle", `PUZZLE ${PUZZLE_NUMBER}`);
+  set("coverage-puzzle", `Puzzle ${PUZZLE_NUMBER}`);
   set("cov-keys", fmtBig(s.keys));
   set("cov-frac", ch.percent);
   set("cov-chance", ch.oneIn);
@@ -477,10 +477,11 @@ const showCoverage = (force = false) => {
   if (!g) return;
   g.clearRect(0, 0, cv.width, cv.height);
   const max = Math.max(1, ...s.buckets), w = cv.width / COVERAGE_BUCKETS;
+  const rgb = (getComputedStyle(cv).getPropertyValue("--map-rgb") || "").trim() || "244, 197, 66";   // theme colour (blueprint.css)
   s.buckets.forEach((n, i) => {
     if (!n) return;
     const a = 0.25 + 0.75 * Math.log(1 + n) / Math.log(1 + max);   // log scale: one chunk is already visible
-    g.fillStyle = `rgba(${Math.round(167 - 73 * a)}, ${Math.round(139 + 95 * a)}, ${Math.round(250 - 38 * a)}, ${a.toFixed(3)})`;
+    g.fillStyle = `rgba(${rgb}, ${a.toFixed(3)})`;
     g.fillRect(Math.floor(i * w), 0, Math.max(1, Math.ceil(w)), cv.height);
   });
 };
@@ -502,7 +503,7 @@ try {
 // pointed straight at it. (Console styling ignores page @font-face, so the
 // brand line falls back to a condensed sans; size and colour still land.)
 (() => {
-  const brand = "font:800 46px/1.1 'Anton','Arial Narrow',sans-serif;color:#a78bfa;letter-spacing:1px";
+  const brand = "font:800 46px/1.1 'Anton','Arial Narrow',sans-serif;color:#f4c542;letter-spacing:1px";
   // Group the card under the KRACKPOT header so it reads as one block, indented
   // and set apart from the normal-weight runtime logs. Body lines keep the
   // console's default colour (theme-safe) but go bold.

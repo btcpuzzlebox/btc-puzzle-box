@@ -3,14 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#0f1226">
+<meta name="theme-color" content="#123b66">
 <title>BTC Puzzle Box: crack Bitcoin Puzzle 71 for 7.1 BTC</title>
 <meta name="description" content="7.1 BTC sits in a wallet built to be cracked. Point your GPU at Bitcoin Puzzle 71, right in your browser. Terrible odds, real Bitcoin, someone still wins.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cdefs%3E%3CradialGradient id='glow1' cx='0.2' cy='0' r='0.9'%3E%3Cstop offset='0' stop-color='%233b3f8f'/%3E%3Cstop offset='1' stop-color='%233b3f8f' stop-opacity='0'/%3E%3C/radialGradient%3E%3CradialGradient id='glow2' cx='1' cy='0.85' r='0.8'%3E%3Cstop offset='0' stop-color='%235b2a8c'/%3E%3Cstop offset='1' stop-color='%235b2a8c' stop-opacity='0'/%3E%3C/radialGradient%3E%3CradialGradient id='core' cx='0.5' cy='0.5' r='0.5'%3E%3Cstop offset='0' stop-color='%23a78bfa' stop-opacity='0.55'/%3E%3Cstop offset='1' stop-color='%23a78bfa' stop-opacity='0'/%3E%3C/radialGradient%3E%3ClinearGradient id='hero' gradientUnits='userSpaceOnUse' x1='200' y1='190' x2='312' y2='372'%3E%3Cstop offset='0' stop-color='%23ddd6fe'/%3E%3Cstop offset='0.55' stop-color='%23a5b4fc'/%3E%3Cstop offset='1' stop-color='%235eead4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='512' height='512' rx='112' fill='%230f1226'/%3E%3Crect width='512' height='512' rx='112' fill='url(%23glow1)'/%3E%3Crect width='512' height='512' rx='112' fill='url(%23glow2)'/%3E%3Crect x='1.5' y='1.5' width='509' height='509' rx='110.5' fill='none' stroke='%23fff' stroke-opacity='0.08' stroke-width='3'/%3E%3Cellipse cx='256' cy='426' rx='128' ry='15' fill='%23000' opacity='0.4'/%3E%3Cg fill='none' stroke='%23c4b5fd' stroke-opacity='0.3' stroke-width='4'%3E%3Cpolyline points='126,345 256,270 386,345'/%3E%3Cline x1='256' y1='120' x2='256' y2='270'/%3E%3C/g%3E%3Ccircle cx='256' cy='282' r='112' fill='url(%23core)'/%3E%3Cg fill='url(%23hero)' transform='translate(256 282) scale(0.7) translate(-266 -276)'%3E%3Cpath fill-rule='evenodd' d='M196 196H284A37 37 0 0 1 284 270H196ZM236 220H280A16 16 0 0 1 280 252H236Z M196 270H292A43 43 0 0 1 292 356H196ZM236 290H292A21 21 0 0 1 292 332H236Z'/%3E%3Crect x='212' y='170' width='16' height='30'/%3E%3Crect x='250' y='170' width='16' height='30'/%3E%3Crect x='212' y='352' width='16' height='30'/%3E%3Crect x='250' y='352' width='16' height='30'/%3E%3C/g%3E%3Cpolygon points='126,195 256,270 256,420 126,345' fill='%238b5cf6' fill-opacity='0.16'/%3E%3Cpolygon points='256,270 386,195 386,345 256,420' fill='%236366f1' fill-opacity='0.12'/%3E%3Cpolygon points='256,120 386,195 256,270 126,195' fill='%23ddd6fe' fill-opacity='0.22'/%3E%3Cg fill='none' stroke='%23e9e5ff' stroke-width='7' stroke-linejoin='round'%3E%3Cpolygon points='256,120 386,195 386,345 256,420 126,345 126,195'/%3E%3Cpolyline points='126,195 256,270 386,195'/%3E%3Cline x1='256' y1='270' x2='256' y2='420'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="icon" sizes="any" href="/favicon.ico">
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="glass.css">
+<link rel="stylesheet" href="blueprint.css">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -64,7 +64,7 @@
   
 </svg>
     <span class="brand-name">BTC Puzzle Box</span>
-    <span class="brand-puzzle" id="brand-puzzle">PUZZLE 71</span>
+    <span class="brand-puzzle" id="brand-puzzle">Puzzle 71</span>
   </a>
   <!-- Shown by main.js only inside the desktop app with the native CUDA engine (the vanity search needs it). -->
   <a id="vanity-link" class="vanity-link" href="vanity.html" target="_blank" rel="noopener" hidden>Vanity addresses</a>
@@ -77,10 +77,10 @@
 
   <!-- LEFT: prize identity -->
   <div class="pane-left">
-    <div class="eyebrow" id="puzzle-eyebrow">PUZZLE 71 · FUNDED 2015 · STILL UNSOLVED</div>
+    <div class="eyebrow" id="puzzle-eyebrow">Puzzle 71, funded in 2015, still unsolved</div>
     <!-- Puzzle picker: which puzzle to search. Addresses come from the 2015 puzzle transaction (app/src/puzzles.js). -->
     <div class="puzzle-pick">
-      <label for="puzzle-select" class="field-label">PUZZLE</label>
+      <label for="puzzle-select" class="field-label">Puzzle to search</label>
       <select id="puzzle-select" aria-describedby="puzzle-pick-note"></select>
       <p id="puzzle-pick-note" class="field-help" role="status" aria-live="polite"></p>
     </div>
@@ -89,14 +89,14 @@
     <p class="lede">The world's worst lottery. Someone still wins. Your GPU buys the tickets. No signup, no deposit, no pool.</p>
 
     <div class="stats">
-      <div><div class="stat-k">POOL</div><div class="stat-v" id="stat-pool">~7.1 BTC</div></div>
-      <div><div class="stat-k">ODDS</div><div class="stat-v" id="stat-odds">1 in 2⁷⁰</div></div>
+      <div><div class="stat-k">Prize</div><div class="stat-v" id="stat-pool">~7.1 BTC</div></div>
+      <div><div class="stat-k">Odds per key</div><div class="stat-v" id="stat-odds">1 in 2⁷⁰</div></div>
     </div>
 
     <div class="steps">
-      <div class="step"><span class="step-n">01</span><span><strong>Paste your address.</strong> It receives the whole prize if you win.</span></div>
-      <div class="step"><span class="step-n">02</span><span><strong>Press start.</strong> Runs in your browser through WebGPU.</span></div>
-      <div class="step"><span class="step-n">03</span><span><strong>Win or don't.</strong> Odds are astronomical. The pot is real.</span></div>
+      <div class="step"><span class="step-n">1</span><span><strong>Paste your address.</strong> It receives the whole prize if you win.</span></div>
+      <div class="step"><span class="step-n">2</span><span><strong>Press start.</strong> Runs in your browser through WebGPU.</span></div>
+      <div class="step"><span class="step-n">3</span><span><strong>Win or don't.</strong> Odds are astronomical. The pot is real.</span></div>
     </div>
 
     <details class="explainer">
@@ -148,7 +148,7 @@
       </div>
     </section>
 
-    <label class="field-label" for="user-payout-address">YOUR PAYOUT ADDRESS</label>
+    <label class="field-label" for="user-payout-address">Your payout address</label>
     <div class="input-wrap">
       <input id="user-payout-address" type="text" placeholder="bc1q… / 1… / 3…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="payout-help" />
     </div>
@@ -157,7 +157,7 @@
     <!-- Payout notice. Shown before Start so where the prize goes is clear up front. -->
     <section id="disclosure">
       <div id="disclosure-block">
-        <h2 class="disc-title">PAYOUT</h2>
+        <h2 class="disc-title">Where the prize goes</h2>
         <div class="disc-row"><span>You get</span><strong>the whole prize, minus the network fee</strong></div>
         <p class="disc-fine">On a hit, one signed transaction is built locally and <strong>automatically submitted through a private channel</strong> (never the public mempool). It sends everything to your payout address in a single output. Searching needs a valid payout address: there is no other destination. An encrypted backup copy of the signed transaction (never the key) goes to this install's own claim key.</p>
         <!-- This install's claim key: where the encrypted backup copy of a claim goes (app/src/claim-setup.js). -->
@@ -206,29 +206,29 @@
       <button id="run-tests" class="btn-ghost" type="button" hidden>Run the check again</button>
     </section>
 
-    <div class="telemetry-title"><span>LIVE TELEMETRY</span><span class="tt-brand">BTC PUZZLE BOX</span></div>
+    <div class="telemetry-title"><span>Live</span></div>
     <div id="telemetry" aria-label="Search telemetry">
-      <div class="metric accent"><span class="label">KEYS / SEC</span><span class="val" id="m-rate">—</span></div>
-      <div class="metric"><span class="label">TOTAL CHECKED</span><span class="val" id="m-total">0</span><span class="sub" id="m-total-all" title="Keys checked in every session on this computer">all sessions: 0</span></div>
-      <div class="metric"><span class="label">RANGE ETA (MEDIAN)</span><span class="val small" id="m-eta">—</span></div>
-      <div class="metric"><span class="label">DISPATCH SIZE</span><span class="val" id="m-dispatch">—</span></div>
-      <div class="metric data"><span class="label">CURRENT RANGE</span><span class="val" id="m-range">—</span></div>
+      <div class="metric accent"><span class="label">Keys per second</span><span class="val" id="m-rate">—</span></div>
+      <div class="metric"><span class="label">Checked this session</span><span class="val" id="m-total">0</span><span class="sub" id="m-total-all" title="Keys checked in every session on this computer">all sessions: 0</span></div>
+      <div class="metric"><span class="label">Time to search the range (median)</span><span class="val small" id="m-eta">—</span></div>
+      <div class="metric"><span class="label">Keys per dispatch</span><span class="val" id="m-dispatch">—</span></div>
+      <div class="metric data"><span class="label">Current chunk</span><span class="val" id="m-range">—</span></div>
       <!-- "GPU / BROWSER", not "GPU ADAPTER": the tile carries both now, and
            "firefox" under a GPU heading reads as though the GPU is called firefox. -->
-      <div class="metric data"><span class="label">GPU / BROWSER</span><span class="val" id="m-gpu">—</span></div>
+      <div class="metric data"><span class="label">GPU and browser</span><span class="val" id="m-gpu">—</span></div>
     </div>
 
     <!-- Kangaroo panel: public-key puzzles (#135-#160) only. -->
     <section id="kangaroo-panel" aria-labelledby="kg-title" hidden>
-      <div class="telemetry-title"><span id="kg-title">KANGAROO</span><span id="kg-puzzle" class="tt-brand"></span></div>
+      <div class="telemetry-title"><span id="kg-title">Kangaroo search</span><span id="kg-puzzle" class="tt-brand"></span></div>
       <div class="cov-card">
         <div class="cov-stats kg-stats">
-          <div><span class="label">EXPECTED WORK</span><span class="cov-v" id="kg-expected">—</span></div>
-          <div><span class="label">DONE (ALL SESSIONS)</span><span class="cov-v" id="kg-done">0</span></div>
-          <div><span class="label">AT THIS SPEED, THE REST</span><span class="cov-v" id="kg-eta">—</span></div>
-          <div><span class="label">THIS SESSION</span><span class="cov-v" id="kg-session">—</span></div>
-          <div><span class="label">SPEED</span><span class="cov-v" id="kg-rate">—</span></div>
-          <div><span class="label">DISTINGUISHED POINTS STORED</span><span class="cov-v" id="kg-dps">—</span></div>
+          <div><span class="label">Expected work</span><span class="cov-v" id="kg-expected">—</span></div>
+          <div><span class="label">Done, all sessions</span><span class="cov-v" id="kg-done">0</span></div>
+          <div><span class="label">The rest, at this speed</span><span class="cov-v" id="kg-eta">—</span></div>
+          <div><span class="label">This session</span><span class="cov-v" id="kg-session">—</span></div>
+          <div><span class="label">Speed</span><span class="cov-v" id="kg-rate">—</span></div>
+          <div><span class="label">Distinguished points stored</span><span class="cov-v" id="kg-dps">—</span></div>
         </div>
         <p class="field-help" id="kg-note"></p>
       </div>
@@ -237,12 +237,12 @@
     <!-- Search record for the chosen puzzle (this computer, all sessions): keys checked, the chance it would have turned up,
          and where in the range the searched chunks landed. -->
     <section id="coverage" aria-labelledby="coverage-title">
-      <div class="telemetry-title"><span id="coverage-title">SEARCH RECORD</span><span id="coverage-puzzle" class="tt-brand"></span></div>
+      <div class="telemetry-title"><span id="coverage-title">Search record</span><span id="coverage-puzzle" class="tt-brand"></span></div>
       <div class="cov-card">
         <div class="cov-stats">
-          <div><span class="label">KEYS CHECKED</span><span class="cov-v" id="cov-keys">0</span></div>
-          <div><span class="label">OF THE RANGE</span><span class="cov-v" id="cov-frac">0%</span></div>
-          <div><span class="label">CHANCE IT WOULD HAVE TURNED UP</span><span class="cov-v" id="cov-chance">none yet</span></div>
+          <div><span class="label">Keys checked</span><span class="cov-v" id="cov-keys">0</span></div>
+          <div><span class="label">Of the range</span><span class="cov-v" id="cov-frac">0%</span></div>
+          <div><span class="label">Chance it would have turned up</span><span class="cov-v" id="cov-chance">none yet</span></div>
         </div>
         <canvas id="cov-map" width="800" height="44" role="img" aria-label="Where in the range the searched chunks landed"></canvas>
         <div class="cov-axis"><span id="cov-axis-lo"></span><span id="cov-axis-hi"></span></div>
@@ -252,7 +252,7 @@
 
     <!-- GPU panel (desktop app with the native engine only): every GPU searches; switch each on or off and set its duty. -->
     <section id="gpu-panel" aria-labelledby="gpu-panel-title" hidden>
-      <div class="telemetry-title"><span id="gpu-panel-title">GPUS</span><span id="gpu-count" class="tt-brand"></span></div>
+      <div class="telemetry-title"><span id="gpu-panel-title">GPUs</span><span id="gpu-count" class="tt-brand"></span></div>
       <ul id="gpu-list"></ul>
       <p id="gpu-note" class="field-help" role="status" aria-live="polite"></p>
     </section>
@@ -275,7 +275,7 @@
          Deliberately not #result-banner: that stays reserved for found keys and
          hard errors, and must not be diluted by informational messages. -->
     <div id="tab-pause-notice" role="status" aria-live="polite" hidden>
-      <span class="tp-label">WHILE YOU WERE AWAY</span>
+      <span class="tp-label">While you were away</span>
       <p id="tab-pause-text">Running again. The search paused while this tab was in the background. Nothing was lost.</p>
       <button type="button" id="tab-pause-dismiss" class="linklike">Don't show again</button>
     </div>
@@ -284,7 +284,7 @@
     <!-- Claim progress and claim-library notices. Deliberately NOT #result-banner: that stays reserved for found keys
          and hard errors, because it is the one place the private key and the signed transaction are shown. -->
     <div id="claim-status" role="status" aria-live="polite" hidden>
-      <span class="tp-label">CLAIM STATUS</span>
+      <span class="tp-label">Claim status</span>
       <p id="claim-status-text"></p>
     </div>
 

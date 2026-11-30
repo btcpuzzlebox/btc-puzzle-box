@@ -32,7 +32,7 @@ export const initKangarooPanel = ({ puzzle, rangeStart, rangeEnd, root = documen
   root.hidden = false;
   const w = rangeEnd - rangeStart + 1n, expected = 2n * bigSqrt(w);
   const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
-  set("kg-puzzle", `PUZZLE ${puzzle}`);
+  set("kg-puzzle", `Puzzle ${puzzle}`);
   set("kg-expected", `${big(expected)} jumps (~${pow2(Math.round(Math.log2(Number(expected))))})`);
   set("kg-note", `The public key of puzzle ${puzzle} is known (it was revealed on chain), so instead of trying all ${pow2(puzzle - 1)} keys ` +
     `the kangaroo method needs about 2·√range ≈ ${pow2(Math.round(Math.log2(Number(expected))))} jumps. Distinguished points are kept on this computer, ` +
