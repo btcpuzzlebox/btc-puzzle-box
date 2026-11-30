@@ -328,3 +328,29 @@ test('a kangaroo search holds the GPU too: the vanity tab sees it as busy and ca
   await ipc.call('vanity:start', { prefix: 'Bit', suffix: '', want: 1, type: 'p2pkh' });
   assert.equal(started.length, 1);
 });
+
+test('a found key can be deleted: asked first, moved to the trash, only files of the keys folder', async () => {
+  const { deleteVanityKey, saveVanityKey, keysDir } = require('../electron/vanity');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kp-vdel-'));
+  const f = saveVanityKey(dir, { addr: '1BoatSLRHtKNngkdXEeobR76b53LETtpyT', privHex: '1'.padStart(64, '0'), wif: 'KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn', prefix: '1Boat' });
+  const trashed = [], asked = [];
+  const deps = (answer) => ({ trashItem: async (x) => { trashed.push(x); fs.unlinkSync(x); }, confirmDelete: async (a) => { asked.push(a); return answer; } });
+  assert.equal(await deleteVanityKey(dir, f, deps(false)), false, 'the user said no');
+  assert.ok(fs.existsSync(f)); assert.deepEqual(asked, ['1BoatSLRHtKNngkdXEeobR76b53LETtpyT']);
+  assert.equal(await deleteVanityKey(dir, f, deps(true)), true);
+  assert.deepEqual(trashed, [f]); assert.ok(!fs.existsSync(f));
+  // never anything outside the keys folder, nor a file that is not a vanity key
+  const other = path.join(dir, 'FOUND-KEY-x.txt'); fs.writeFileSync(other, 'x');
+  const odd = path.join(keysDir(dir), 'notes.txt'); fs.writeFileSync(odd, 'x');
+  for (const bad of [other, odd, path.join(keysDir(dir), '..', 'claim-key', 'claim-key.json'), '', null])
+    await assert.rejects(deleteVanityKey(dir, bad, deps(true)), /not a vanity key file/, String(bad));
+  assert.ok(fs.existsSync(other) && fs.existsSync(odd));
+});
+
+test('the delete channel is guarded and wired to a confirmation and the trash', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', 'electron', 'main.js'), 'utf8'), pre = fs.readFileSync(path.join(__dirname, '..', 'electron', 'preload.js'), 'utf8');
+  const vjs = fs.readFileSync(path.join(__dirname, '..', 'electron', 'vanity.js'), 'utf8');
+  assert.match(vjs, /ipcMain\.handle\('vanity:delete', guard\(/);
+  assert.match(main, /trashItem: \(f\) => shell\.trashItem\(f\)/); assert.match(main, /buttons: \['Cancel', 'Move to trash'\], defaultId: 0, cancelId: 0/);
+  assert.match(pre, /remove: \(file\) => ipcRenderer\.invoke\('vanity:delete'/);
+});

@@ -127,6 +127,18 @@ function renderEntry(e, isNew) {
   copyAddr.onclick = () => copy(e.addr, copyAddr, "Copy address");
   copyKey.onclick = () => copy(e.wif, copyKey, "Copy key");
   row.append(key, reveal, copyKey, copyAddr);
+  if (e.file && api && typeof api.remove === "function") {
+    // the app asks first (it shows the address and what losing the key means) and moves the file to the trash
+    const del = el("button", "btn-ghost v-del", "Delete"); del.type = "button";
+    del.onclick = async () => {
+      del.disabled = true;
+      try {
+        if (await api.remove(e.file)) { li.remove(); $("found-empty").hidden = listEl.childElementCount > 0; }
+        else del.disabled = false;
+      } catch (err) { del.disabled = false; li.append(el("div", "v-file bad", `Not deleted: ${String(err && err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, "")}`)); }
+    };
+    row.append(del);
+  }
   li.append(row);
   if (e.fileError) li.append(el("div", "v-file bad", `COULD NOT SAVE A FILE (${e.fileError}). Copy the key now.`));
   else if (e.file) li.append(el("div", "v-file", `Saved: ${e.file}`));

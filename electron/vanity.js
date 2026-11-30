@@ -71,6 +71,19 @@ function listVanityKeys(userDataDir, limit = 500) {
   return out.sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, limit);
 }
 
+// A found key the user no longer wants: only a VANITY-*.txt file directly in the keys folder (never anything else),
+// after the user confirms (confirmDelete shows the address), moved to the trash (trashItem), never erased outright.
+// Returns true when it was moved, false when the user said no.
+const VANITY_FILE = /^VANITY-(?:[1-9A-HJ-NP-Za-km-z]+|bc1q[02-9ac-hj-np-z]+)-.+\.txt$/;
+async function deleteVanityKey(userDataDir, file, { trashItem, confirmDelete }) {
+  const dir = keysDir(userDataDir), f = path.resolve(String(file || ''));
+  if (path.dirname(f) !== dir || !VANITY_FILE.test(path.basename(f))) throw new Error('not a vanity key file');
+  const addr = ((fs.readFileSync(f, 'utf8').match(/^address: (\S+)$/m)) || [])[1] || path.basename(f);
+  if (!(await confirmDelete(addr))) return false;
+  await trashItem(f);
+  return true;
+}
+
 // Verify a worker-reported key independently. Returns { ok, addr, wif, privHex } or { ok:false, why }.
 async function verifyVanityHit(msg, plan, { privToAddress, privToP2wpkhAddress, addressMatches }) {
   const privHex = String(msg.priv || '').toLowerCase();
@@ -86,7 +99,7 @@ async function verifyVanityHit(msg, plan, { privToAddress, privToP2wpkhAddress, 
 }
 
 function setupVanity({ ipcMain, engine, appDir, getVanityWebContents, isTrustedUrl, userDataDir, openFolder = () => {}, getThrottle = () => 100, log = () => {},
-                       loadPattern, loadAddress }) {
+                       loadPattern, loadAddress, trashItem = async () => { throw new Error('deleting is not available'); }, confirmDelete = async () => false }) {
   const patternUrl = pathToFileURL(path.join(unpackedDir(appDir), 'app', 'src', 'vanity-pattern.js')).href;
   const addressUrl = pathToFileURL(path.join(unpackedDir(appDir), 'app', 'src', 'reference', 'address.js')).href;
   const pattern = loadPattern || (() => import(patternUrl));
@@ -146,7 +159,12 @@ function setupVanity({ ipcMain, engine, appDir, getVanityWebContents, isTrustedU
   }));
   ipcMain.handle('vanity:stop', guard(() => { if (engine.kind === 'vanity') engine.stopSearch(); return true; }));
   ipcMain.handle('vanity:list', guard(() => listVanityKeys(userDataDir)));
+  ipcMain.handle('vanity:delete', guard(async (file) => {
+    const done = await deleteVanityKey(userDataDir, file, { trashItem, confirmDelete });
+    if (done) log(`vanity key file moved to the trash: ${path.basename(String(file))}`);
+    return done;
+  }));
   ipcMain.handle('vanity:open-folder', guard(() => { fs.mkdirSync(keysDir(userDataDir), { recursive: true, mode: 0o700 }); openFolder(keysDir(userDataDir)); return true; }));
 }
 
-module.exports = { unpackedDir, setupVanity, saveVanityKey, listVanityKeys, verifyVanityHit, toWif, keysDir };
+module.exports = { unpackedDir, setupVanity, saveVanityKey, listVanityKeys, deleteVanityKey, verifyVanityHit, toWif, keysDir };

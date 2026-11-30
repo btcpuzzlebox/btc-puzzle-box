@@ -28,7 +28,8 @@ import { initGpuPanel } from "./gpu-panel.js";
 import { initPuzzlePicker } from "./puzzle-picker.js";
 import { createSolvedWatch } from "./solved-watch.js";
 import { cachedUtxos } from "./puzzle-select.js";
-import { createCoverage, describeChance, chanceWithin, DAY_S, YEAR_S, COVERAGE_BUCKETS } from "./coverage.js";
+import { createCoverage, describeChance, chanceWithin, DAY_S, YEAR_S } from "./coverage.js";
+import { renderLadder } from "./zoom-ladder.js";
 import { PUZZLE_NUMBER, SEARCH_METHOD } from "./config.js";
 import { initKangarooPanel } from "./kangaroo-panel.js";
 
@@ -430,25 +431,9 @@ const showCoverage = (force = false) => {
   set("cov-axis-lo", "0x" + RANGE_START.toString(16));
   set("cov-target", TARGET_ADDRESS);
   set("cov-axis-hi", "0x" + RANGE_END.toString(16));
-  const cv = document.getElementById("cov-map");
-  const g = cv && cv.getContext && cv.getContext("2d");
-  if (!g) return;
-  // Draw at the screen's real pixel size so each searched slot is a crisp hairline, not a stretched column.
-  const dpr = window.devicePixelRatio || 1;
-  const W = Math.max(1, Math.round((cv.clientWidth || cv.width) * dpr)), H = Math.max(1, Math.round((cv.clientHeight || cv.height) * dpr));
-  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
-  g.clearRect(0, 0, W, H);
-  const max = Math.max(1, ...s.buckets), w = W / COVERAGE_BUCKETS, line = Math.max(1, Math.round(dpr));
-  const rgb = (getComputedStyle(cv).getPropertyValue("--map-rgb") || "").trim() || "240, 180, 60";   // theme colour (plum.css)
-  s.buckets.forEach((n, i) => {
-    if (!n) return;
-    const a = 0.35 + 0.65 * Math.log(1 + n) / Math.log(1 + max);   // log scale: one chunk is already visible
-    g.fillStyle = `rgba(${rgb}, ${a.toFixed(3)})`;
-    g.fillRect(Math.floor(i * w + w / 2), 0, line, H);
-  });
+  renderLadder(document.getElementById("cov-ladder"), s.keys, s.size);   // to scale, zooming in until it shows (zoom-ladder.js)
 };
 showCoverage(true);
-addEventListener("resize", () => showCoverage(true));   // redraw the map at the new width
 // Public-key puzzles run Pollard's kangaroo: its own panel instead of the search record (jumps are not keys checked).
 const KANGAROO = SEARCH_METHOD === "kangaroo";
 const kangarooPanel = KANGAROO ? initKangarooPanel({ puzzle: PUZZLE_NUMBER, rangeStart: RANGE_START, rangeEnd: RANGE_END }) : null;

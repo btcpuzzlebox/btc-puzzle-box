@@ -57,7 +57,17 @@ body { min-height: 100vh; background: var(--bg); }
 .hero-map #coverage-title { font: 700 30px/1.15 var(--font-head); letter-spacing: -0.02em; color: var(--text); }
 .hero-map .tt-brand { font: 500 14px/1.3 var(--font-body); color: var(--muted); }
 .hero-map .cov-card { display: flex; flex-direction: column; background: none; border: 0; padding: 0; }
-.hero-map #cov-map { order: 1; display: block; width: 100%; height: 150px; border-radius: var(--r-card); background: var(--sunk); }
+.hero-map .cov-ladder { order: 1; }
+/* the zoom ladder (app/src/zoom-ladder.js): each bar 1,000x into the one above, the last one readable */
+.cov-ladder { display: flex; flex-direction: column; gap: 9px; padding: 14px 16px; border-radius: var(--r-card); background: var(--sunk); }
+.zl-row { display: grid; grid-template-columns: 14ch 1fr 12ch; align-items: center; gap: 14px; font: 500 12px/1.2 var(--font-mono); color: var(--muted); }
+.zl-bar { position: relative; height: 8px; border-radius: 4px; background: var(--deep); overflow: hidden; }
+.zl-fill { display: block; height: 100%; width: 0; border-radius: 4px; background: rgb(var(--map-rgb)); transition: width .6s ease; }
+.zl-fill.zl-speck { width: 2px !important; }
+.zl-val { text-align: right; font-variant-numeric: tabular-nums; }
+.zl-last .zl-bar { height: 14px; border-radius: 7px; }
+.zl-last .zl-label, .zl-last .zl-val { color: var(--text); }
+.zl-last .zl-val { color: var(--accent); font-weight: 700; }
 .hero-map .cov-axis { order: 2; display: flex; justify-content: space-between; margin-top: 8px; font: 500 11px/1.3 var(--font-mono); color: var(--muted); }
 .hero-map .cov-stats { order: 4; display: flex; flex-wrap: wrap; gap: 8px 34px; margin: 18px 0 0; }
 .hero-map .cov-stats > div { display: flex; align-items: baseline; gap: 8px; }
@@ -68,7 +78,6 @@ body { min-height: 100vh; background: var(--bg); }
 @media (max-width: 640px) {
   .hero-map { padding: 22px 16px 0; }
   .hero-map #coverage-title { font-size: 24px; }
-  .hero-map #cov-map { height: 96px; }
   .hero-map .cov-stats { flex-direction: column; gap: 6px; }
   .hero-map .cov-stats > div { flex-wrap: wrap; column-gap: 8px; row-gap: 0; }
   .body { padding-left: 16px; padding-right: 16px; }
@@ -266,7 +275,6 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .hero-map { max-width: 1240px; padding: 18px 20px 0; }
 .hero-map .cov-head { margin-bottom: 10px; }
 .hero-map #coverage-title { font-size: 24px; }
-.hero-map #cov-map { height: 96px; }
 .hero-map .cov-axis { margin-top: 4px; }
 .hero-map .cov-stats { margin-top: 10px; gap: 4px 24px; }
 .hero-map .cov-v { font-size: 20px; }
@@ -305,7 +313,7 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 @media (max-width: 640px) {
   .topbar { padding: 10px 16px; }
   .hero-map { padding: 14px 16px 0; }
-  .hero-map #cov-map { height: 72px; }
+  .zl-row { grid-template-columns: 11ch 1fr 9ch; gap: 8px; font-size: 11px; }
   .body { padding: 14px 16px 20px; }
   .prize { font-size: 64px; }
   .odds-inner, .faq-inner { --gut: 16px; }

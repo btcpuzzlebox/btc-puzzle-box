@@ -57,6 +57,7 @@ if (native) contextBridge.exposeInMainWorld('puzzleboxVanity', {
   stop: () => ipcRenderer.invoke('vanity:stop'),
   list: () => ipcRenderer.invoke('vanity:list'),
   openFolder: () => ipcRenderer.invoke('vanity:open-folder'),
+  remove: (file) => ipcRenderer.invoke('vanity:delete', String(file || '')),   // asks the user first; to the trash
   on: (cb) => {
     const h = (_e, m) => { try { cb(m); } catch { /* page handler errors must not break the channel */ } };
     ipcRenderer.on('vanity:event', h);

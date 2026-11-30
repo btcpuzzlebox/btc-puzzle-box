@@ -87,9 +87,9 @@
       <div><span class="label">Chance per day, at this speed</span><span class="cov-v" id="cov-day">—</span></div>
       <div><span class="label">Chance per year, at this speed</span><span class="cov-v" id="cov-year">—</span></div>
     </div>
-    <canvas id="cov-map" width="800" height="150" role="img" aria-label="Where in the range the searched chunks landed"></canvas>
+    <div id="cov-ladder" class="cov-ladder" role="img" aria-label="Nothing checked yet"></div>
     <div class="cov-axis"><span id="cov-axis-lo"></span><span class="cov-target">Target address <code id="cov-target"></code></span><span id="cov-axis-hi"></span></div>
-    <p class="field-help" id="cov-note">Each line is 1/2,000 of the range; brighter means more chunks searched there. The search picks chunks at random, so the map fills evenly; the range is so large that searching any chunk twice is practically impossible.</p>
+    <p class="field-help" id="cov-note">Each bar is a smaller slice of the range: a thousandth of the bar above, then a millionth, until the keys checked so far, laid end to end, fill a good part of one. The search picks its chunks at random across the whole range.</p>
   </div>
 </section>
 

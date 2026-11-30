@@ -367,6 +367,13 @@ async function startNativeEngine() {
     isTrustedUrl: (u) => u.startsWith(`${web.origin}/`),
     userDataDir: app.getPath('userData'),
     openFolder: (dir) => shell.openPath(dir),
+    trashItem: (f) => shell.trashItem(f),
+    confirmDelete: async (addr) => (await dialog.showMessageBox(win && !win.isDestroyed() ? win : undefined, {
+      type: 'warning', buttons: ['Cancel', 'Move to trash'], defaultId: 0, cancelId: 0,
+      title: 'BTC Puzzle Box: delete a found key', message: `Delete the key for ${addr}?`,
+      detail: 'The key file goes to the trash, so you can still restore it from there for now. Without this key nobody, you included, ' +
+        'can spend coins sent to this address: delete it only if it holds no coins, or you have a copy of the key elsewhere.',
+    })).response === 1,
     getThrottle: () => cfg.throttle,
     log: (l) => console.log(redact(l)),
   });

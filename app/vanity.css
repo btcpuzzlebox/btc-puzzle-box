@@ -35,3 +35,4 @@
 .v-file.bad { color: var(--fail); font-weight: 700; }
 .v-item button { padding: 6px 12px; font-size: 12px; }
 @media (max-width: 640px) { .v-grid { grid-template-columns: 1fr; } .engine-line { display: none; } }
+.v-row .v-del { margin-left: auto; color: var(--fail); border-color: color-mix(in srgb, var(--fail) 45%, transparent); }
