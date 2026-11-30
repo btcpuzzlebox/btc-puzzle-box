@@ -3,7 +3,7 @@
   "productName": "BTC Puzzle Box",
   "version": "4.24.1",
   "description": "BTC Puzzle Box: Bitcoin puzzle and vanity address search as an Ubuntu tray app (native CUDA engine or WebGPU)",
-  "author": "BTC Puzzle Box <noreply@btc-puzzle-box.invalid>",
+  "author": "BTC Puzzle Box <btcpuzzlebox@proton.me>",
   "homepage": "localhost",
   "license": "UNLICENSED",
   "private": true,
@@ -72,7 +72,7 @@
       ],
       "category": "Utility",
       "icon": "build/icon.png",
-      "maintainer": "BTC Puzzle Box <noreply@btc-puzzle-box.invalid>",
+      "maintainer": "BTC Puzzle Box <btcpuzzlebox@proton.me>",
       "synopsis": "Bitcoin puzzle and vanity address search on your GPU",
       "syncDesktopName": true
     },
