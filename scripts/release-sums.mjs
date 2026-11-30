@@ -32,9 +32,12 @@ export function writeSums({ dir = path.join(ROOT, "dist"), version, sign = false
   const sums = path.join(dir, "SHA256SUMS");
   fs.writeFileSync(sums, sumsText(dir, names));
   out(`${sums}:\n${fs.readFileSync(sums, "utf8")}`);
+  const asc = `${sums}.asc`;
+  // a signature from an earlier run signs the old list: it would fail gpg --verify, so it never outlives a new list
+  let stale = false;
+  try { fs.unlinkSync(asc); stale = true; } catch { /* none */ }
+  if (!sign && stale) out(`removed ${path.basename(asc)}: it signed the previous list (run with --sign to sign this one)`);
   if (sign) {
-    const asc = `${sums}.asc`;
-    try { fs.unlinkSync(asc); } catch { /* none */ }
     const r = run("gpg", ["--armor", "--detach-sign", "--local-user", key, "--output", asc, sums], { stdio: "inherit" });
     if (!r || r.status !== 0) throw new Error(`gpg could not sign with "${key}" (is the key in your keyring? gpg --list-secret-keys)`);
     out(`signed: ${asc} (check: gpg --verify ${path.basename(asc)} SHA256SUMS)`);

@@ -531,6 +531,10 @@
           <div class="opt-radio"><input type="radio" name="engine" id="opt-engine-webgpu" value="webgpu"><label for="opt-engine-webgpu">WebGPU</label>
             <p class="opt-help">Works on more graphics cards, much more slowly.</p></div>
           <p class="opt-now" id="opt-engine-now"></p>
+          <p class="opt-now" id="opt-gpu-now" hidden></p>
+          <p class="opt-help opt-gpu-tip" id="opt-gpu-tip" hidden>On a laptop with two GPUs, Windows may give the app the slower one.
+            To use the faster one: Windows Settings, System, Display, Graphics; add BTC Puzzle Box, choose High performance,
+            then restart the app.</p>
         </fieldset>
         <div class="opt-webgpu" id="opt-webgpu" hidden>
           <div class="opt-webgpu" id="opt-gpuMode-box" hidden><!-- Linux only: Windows has no GPU modes -->

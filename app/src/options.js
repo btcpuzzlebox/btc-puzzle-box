@@ -69,6 +69,10 @@ async function render(s) {
     + (!s.nativeAvailable ? " Native CUDA is not part of this build." : "")
     + (s.engineFixed ? " Set by PUZZLEBOX_ENGINE, so it cannot be changed here." : "");
 
+  // which GPU the search runs on; on Windows, how to move it to the faster GPU of a laptop with two
+  $("opt-gpu-now").hidden = !s.gpuName;
+  $("opt-gpu-now").textContent = s.gpuName ? `GPU in use: ${s.gpuName}` : "";
+  $("opt-gpu-tip").hidden = !(s.platform === "win32" && s.engineRunning === "webgpu");
   $("opt-webgpu").hidden = s.engineRunning !== "webgpu";
   $("opt-gpuMode-box").hidden = !s.gpuModes.length;
   if (s.gpuModes.length) { $("opt-gpuMode").value = s.gpuMode; $("opt-gpuMode").disabled = busy || s.gpuModeFixed; }

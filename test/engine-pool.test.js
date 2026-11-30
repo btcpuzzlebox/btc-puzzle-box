@@ -119,6 +119,8 @@ test('duty: per GPU, or following the global throttle', async () => {
   assert.deepEqual(engines.map((e) => e.duty), [25, 90, 40]);
   pool.configure(0, { duty: null });   // back to following the global throttle
   assert.equal(engines[0].duty, 90);
+  // every row carries the default GPU load, so a GPU with its own load can still show it ("Default (90%)")
+  assert.deepEqual(pool.gpuList().map((g) => [g.duty, g.dutyOwn, g.defaultDuty]), [[90, false, 90], [90, false, 90], [40, true, 90]]);
   assert.throws(() => pool.configure(0, { duty: 0 }), /1\.\.100/);
 });
 

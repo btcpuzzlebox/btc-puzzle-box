@@ -590,6 +590,7 @@ function settingsState() {
     nativeAvailable: !!nativeBin, nativeFailed: fallbackNow,
     gpuMode: gpuModeOf(cfg.gpu.locked, cfg.gpu.profile), gpuModes: useNative || !GPU_MODES ? [] : ORDER, gpuModeFixed: !!envProfile,
     restartNeeded, searching: status.phase === 'searching', claimBusy: !!(claims && claims.busy()),
+    platform: process.platform, gpuName: status.gpu || null,
   };
 }
 async function changeSetting(key, value) {

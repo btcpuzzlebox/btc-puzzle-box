@@ -59,7 +59,8 @@ export const initGpuPanel = async (api = globalThis.puzzleboxNative, root = docu
       p.badge.textContent = st === "searching" ? "Searching" : STATE_TEXT[st] || st;
       p.badge.dataset.state = st;
       if (document.activeElement !== p.duty) p.duty.value = g.dutyOwn ? String(g.duty) : "";
-      p.duty.options[0].textContent = g.dutyOwn ? "Default" : `Default (${g.duty}%)`;
+      const def = Number.isInteger(g.defaultDuty) ? g.defaultDuty : g.dutyOwn ? null : g.duty;   // the default GPU load (Options)
+      p.duty.options[0].textContent = def === null ? "Default" : `Default (${def}%)`;
       p.rate.textContent = g.running ? fmtRate(g.rate) : "—";
       p.total.textContent = `${fmtCount(g.total)} checked`;
       const s = g.sensors;

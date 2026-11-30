@@ -381,6 +381,7 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .opt-choice legend { padding: 14px 0 0; margin-bottom: 10px; font: 600 15px/1.4 var(--font-body); color: var(--text); }
 .opt-choice .opt-radio:last-of-type { border-bottom: 0; }
 .opt-choice:has(.opt-radio) { padding-top: 0; }
+.opt-gpu-tip { margin: 6px 0 0 32px; }
 .opt-now { margin: 4px 0 0 32px; font-size: 13px; line-height: 1.5; color: var(--soft); }
 /* GPU load: one segmented control; the radios stay real (keyboard: arrows move between them) */
 .seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line-strong); border-radius: var(--r-ctl); overflow: hidden; }

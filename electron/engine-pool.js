@@ -168,7 +168,7 @@ class EnginePool extends EventEmitter {
   // ---------------------------------------------------------------- per-GPU settings
   gpuList() {
     return this.gpus.map((g) => ({ index: g.index, name: g.name, memMB: g.memMB, pci: g.pci, enabled: g.enabled,
-      duty: g.duty === null ? this.globalDuty : g.duty, dutyOwn: g.duty !== null, state: g.enabled ? g.state : 'disabled', error: g.error,
+      duty: g.duty === null ? this.globalDuty : g.duty, dutyOwn: g.duty !== null, defaultDuty: this.globalDuty, state: g.enabled ? g.state : 'disabled', error: g.error,
       rate: g.running ? g.rate : 0, total: g.total.toString(), running: g.running, sensors: g.sensors,
       slow: g.running ? explainSlowdown(g.sensors) : [] }));
   }

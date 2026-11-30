@@ -39,3 +39,12 @@ test("--sign: gpg makes an armored detached signature with the release key; a fa
   assert.deepEqual(calls[0], ["gpg", "--armor", "--detach-sign", "--local-user", "btcpuzzlebox@proton.me", "--output", path.join(d, "SHA256SUMS.asc"), path.join(d, "SHA256SUMS")]);
   assert.throws(() => writeSums({ dir: d, version: "9.1.0", sign: true, key: "nobody", out: () => {}, run: () => ({ status: 2 }) }), /could not sign with "nobody"/);
 });
+
+test("without --sign, a signature left from an earlier run is removed (it would not verify the new list)", () => {
+  const d = dist();
+  fs.writeFileSync(path.join(d, "SHA256SUMS.asc"), "old signature");
+  const lines = [];
+  writeSums({ dir: d, version: "9.1.0", out: (l) => lines.push(l) });
+  assert.ok(!fs.existsSync(path.join(d, "SHA256SUMS.asc")));
+  assert.ok(lines.some((l) => /removed SHA256SUMS\.asc/.test(l)));
+});
