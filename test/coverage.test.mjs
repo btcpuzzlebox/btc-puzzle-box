@@ -81,3 +81,17 @@ test("the page shows the per-day and per-year chance from the live speed", async
   for (const id of ["cov-day", "cov-year"]) { assert.ok(html.includes(`id="${id}"`), id); assert.ok(js.includes(`set("${id}"`), id); }
   assert.match(js, /if \(rate > 0\) coverageRate = rate;/);
 });
+
+test("a record saved with the old 400-slot map is kept: keys, chunks and where they landed", () => {
+  const old = new Array(400).fill(0); old[0] = 3; old[399] = 2; old[200] = 1;
+  const st = mem({ [coverageKey(71)]: JSON.stringify({ v: 1, address: R71.address, keys: "123456789", chunks: 6, buckets: old, since: 1 }) });
+  const s = createCoverage({ storage: st, ...R71 }).stats();
+  assert.equal(s.keys, 123456789n); assert.equal(s.chunks, 6);
+  assert.equal(s.buckets.length, COVERAGE_BUCKETS);
+  assert.equal(s.buckets.reduce((a, b) => a + b, 0), 6, "every chunk carried over");
+  const f = COVERAGE_BUCKETS / 400;
+  assert.equal(s.buckets[Math.floor(f / 2)], 3); assert.equal(s.buckets[399 * f + Math.floor(f / 2)], 2); assert.equal(s.buckets[200 * f + Math.floor(f / 2)], 1);
+  // a slot count that does not divide the new one is not trusted
+  const odd = mem({ [coverageKey(71)]: JSON.stringify({ v: 1, address: R71.address, keys: "5", chunks: 1, buckets: new Array(333).fill(0), since: 1 }) });
+  assert.equal(createCoverage({ storage: odd, ...R71 }).stats().keys, 0n);
+});

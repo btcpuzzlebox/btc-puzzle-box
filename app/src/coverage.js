@@ -10,7 +10,8 @@
 // tens of seconds, so recently seen chunk starts are remembered and not counted again). Keys come from the session's
 // running total, which restarts at 0 on Start and after a worker restart (handled like lifetime.js).
 
-export const COVERAGE_BUCKETS = 400;
+export const COVERAGE_BUCKETS = 2000;
+const LEGACY_BUCKETS = 400;   // slot count of records saved before 4.20
 export const coverageKey = (n) => `puzzlebox.coverage.${n}`;
 
 export const createCoverage = ({ storage = null, puzzle, address, rangeStart, rangeEnd, buckets = COVERAGE_BUCKETS, now = () => Date.now(), saveEveryMs = 5000 } = {}) => {
@@ -18,10 +19,14 @@ export const createCoverage = ({ storage = null, puzzle, address, rangeStart, ra
   if (size <= 0n) throw new Error("coverage: empty range");
   let rec = null;
   try { rec = JSON.parse((storage && storage.getItem(coverageKey(puzzle))) || "null"); } catch { rec = null; }
-  const valid = rec && rec.v === 1 && rec.address === address && Array.isArray(rec.buckets) && rec.buckets.length === buckets &&
+  // A record saved with fewer slots (400 before 4.20) is kept: each old slot's count moves to the middle of the slots it
+  // now covers, so keys checked and chunks are never lost when the map gets finer.
+  const oldLen = rec && Array.isArray(rec.buckets) ? rec.buckets.length : 0;
+  const valid = rec && rec.v === 1 && rec.address === address && (oldLen === buckets || (oldLen === LEGACY_BUCKETS && buckets % oldLen === 0)) &&
     rec.buckets.every((x) => Number.isInteger(x) && x >= 0) && /^\d{1,60}$/.test(String(rec.keys)) && Number.isInteger(rec.chunks) && rec.chunks >= 0;
   let keys = valid ? BigInt(rec.keys) : 0n, chunks = valid ? rec.chunks : 0;
-  const counts = valid ? rec.buckets.slice() : new Array(buckets).fill(0);
+  const counts = new Array(buckets).fill(0);
+  if (valid) { const f = buckets / oldLen; rec.buckets.forEach((n, i) => { counts[i * f + Math.floor(f / 2)] += n; }); }
   const since = valid && Number.isFinite(rec.since) ? rec.since : now();
   let last = 0n, dirty = false, savedAt = now();
   const recent = [];   // recently seen chunk starts (across GPUs), so a chunk is counted once

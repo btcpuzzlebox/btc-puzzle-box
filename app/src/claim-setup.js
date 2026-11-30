@@ -36,6 +36,7 @@ export const initClaimSetup = async ({ storage = window.localStorage, fetchFn = 
     $("ckey-setup").hidden = !npub || off || safe;
     if (info.claimKeyFile) $("ckey-file").textContent = info.claimKeyFile;
     if ($("ckey-save")) $("ckey-save").hidden = !canSave;
+    if ($("ckey-tools")) $("ckey-tools").hidden = !npub || !(bridge && typeof bridge.readClaimCopies === "function");
     if ($("ckey-copy")) {
       $("ckey-copy").hidden = !npub || off;
       $("ckey-copy").textContent = copy ? `Key copy saved ${day(copy.at)} to ${copy.savedTo}` : safe ? "Key copy: you said you saved one yourself" : "Key copy: none saved yet";
@@ -55,6 +56,24 @@ export const initClaimSetup = async ({ storage = window.localStorage, fetchFn = 
       if (r && typeof r.savedTo === "string") { copy = { npub, at: r.at, savedTo: r.savedTo }; if (msg) msg.textContent = ""; $("ckey-setup").classList?.remove("attention"); }
     } catch (e) { if (msg) msg.textContent = `Not saved: ${String(e && e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "")}`; }
     apply();
+  });
+  // desktop app: read the copies sent to this key (asks the claim relays; opened in the main process), restore a saved key
+  const toolsMsg = (t, bad = false) => { const m = $("ckey-tools-msg"); if (m) { m.textContent = t; m.classList?.toggle("bad", bad); } };
+  const clean = (e) => String(e && e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+  let reportFile = null;
+  $("ckey-read")?.addEventListener("click", async () => {
+    $("ckey-read").disabled = true; $("ckey-report").hidden = true; toolsMsg("Asking the claim relays…");
+    try { const r = await bridge.readClaimCopies(); reportFile = r.reportFile; toolsMsg(r.summary, r.claims > 0); $("ckey-report").hidden = !reportFile; }
+    catch (e) { toolsMsg(`Could not check: ${clean(e)}`, true); }
+    finally { $("ckey-read").disabled = false; }
+  });
+  $("ckey-report")?.addEventListener("click", () => { if (reportFile) bridge.openCopiesReport(reportFile).catch(() => {}); });
+  $("ckey-restore")?.addEventListener("click", async () => {
+    try {
+      const r = await bridge.restoreClaimKey();
+      if (r && r.same) { if (r.copy && typeof r.copy.savedTo === "string") copy = { npub, ...r.copy }; toolsMsg("That copy is this install's key: nothing to change."); apply(); }
+      // a different key: the app reloads this page with it
+    } catch (e) { toolsMsg(`Not restored: ${clean(e)}`, true); }
   });
   apply();
   // starting a search without a key copy: show the note again, marked

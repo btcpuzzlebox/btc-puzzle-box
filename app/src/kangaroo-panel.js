@@ -1,6 +1,21 @@
 // Kangaroo panel (public-key puzzles): work done against the expected ~2*sqrt(w) jumps, stored distinguished points,
 // speed, and an honest time estimate at the current speed. Values come from the main process's runner ('kstats').
 import { bigSqrt } from "./kangaroo.js";
+import { describeChance, DAY_S, YEAR_S } from "./coverage.js";
+
+// The chance that the kangaroos have met. A collision search behaves like the birthday problem: the chance of no
+// collision after W jumps falls like exp(-c*W^2) (a Rayleigh distribution). Its average is set to KANGAROO_MEAN x 2*sqrt(w):
+// the reference solver (app/src/kangaroo.js solveReference) needed 1.21x on 2^20 ranges (150 runs) and 1.18x on 2^24
+// ranges (80 runs), with the found-by-W curve within a few percent of this model. So
+//   P(found within W) = 1 - exp(-pi*W^2 / (16*M^2*w)),   M = 1.2
+// An approximation, said so on the page. From `done` jumps, the chance over `more` further jumps (nothing found yet) is
+// 1 - exp(-pi*more*(2*done + more) / (16*M^2*w)), written so a tiny chance does not round to zero.
+export const KANGAROO_MEAN = 1.2;
+export const kangarooChance = (done, more, w) => {
+  const d = Number(done), m = Number(more), n = Number(w);
+  if (!(n > 0) || !(m > 0) || !(d >= 0)) return 0;
+  return -Math.expm1(-(Math.PI * m * (2 * d + m)) / (16 * KANGAROO_MEAN * KANGAROO_MEAN * n));
+};
 
 const SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹";
 const pow2 = (n) => `2${String(n).split("").map((d) => SUP[+d]).join("")}`;
@@ -36,7 +51,8 @@ export const initKangarooPanel = ({ puzzle, rangeStart, rangeEnd, root = documen
   set("kg-expected", `${big(expected)} jumps (~${pow2(Math.round(Math.log2(Number(expected))))})`);
   set("kg-note", `The public key of puzzle ${puzzle} is known (it was revealed on chain), so instead of trying all ${pow2(puzzle - 1)} keys ` +
     `the kangaroo method needs about 2·√range ≈ ${pow2(Math.round(Math.log2(Number(expected))))} jumps. Distinguished points are kept on this computer, ` +
-    `so the work adds up across sessions and GPUs. The chance of success grows with the square of the work done.`);
+    `so the work adds up across sessions and GPUs. The chance of success grows with the square of the work done ` +
+    `(≈ figures: a birthday-style model fitted to test runs of this kangaroo, which needed about 1.2× the expected work on average).`);
   const update = (s) => {
     if (!s) return;
     const all = BigInt(s.jumpsAll || "0"), frac = Number(all) / Number(expected);
@@ -46,6 +62,11 @@ export const initKangarooPanel = ({ puzzle, rangeStart, rangeEnd, root = documen
     set("kg-dps", `${Number(s.dps || 0).toLocaleString()} (dp ${s.dpBits})`);
     const remaining = Number(expected - (all < expected ? all : expected));
     set("kg-eta", s.rate > 0 ? etaText(remaining / s.rate) : "—");
+    set("kg-chance", `≈ ${describeChance(kangarooChance(0n, all, w)).oneIn}`);
+    if (s.rate > 0) {
+      set("kg-day", `≈ ${describeChance(kangarooChance(all, s.rate * DAY_S, w)).oneIn}`);
+      set("kg-year", `≈ ${describeChance(kangarooChance(all, s.rate * YEAR_S, w)).oneIn}`);
+    }
   };
   return { update, expected };
 };

@@ -147,7 +147,7 @@ test('a puzzle search and a vanity search never run at the same time', async () 
 });
 
 test('sensors from nvidia-smi are matched to GPUs by PCI bus id', async () => {
-  const fake = (bin, args, o, cb) => cb(null, '00000000:02:00.0, 71, 98, 54.20\n00000000:01:00.0, 40, 3, [N/A]\n');
+  const fake = (bin, args, o, cb) => (args[0].includes('power.draw') ? cb(null, '00000000:02:00.0, 71, 98, 54.20\n00000000:01:00.0, 40, 3, [N/A]\n') : cb(new Error('unsupported')));
   const s = await readGpuSensors({ execFileFn: fake });
   assert.deepEqual(s['00000000:02:00.0'], { tempC: 71, utilPct: 98, powerW: 54.2 });
   assert.equal(s['00000000:01:00.0'].powerW, null);
@@ -180,4 +180,53 @@ test('two REAL CPU workers as two "GPUs": both search, the hit is found and the 
   const m = await hit;
   assert.equal(BigInt('0x' + m.priv), KEY);
   assert.ok(m.gpu === 0 || m.gpu === 1);
+});
+
+test('slowdowns: driver reasons, clocks and other programs on the GPU, explained in plain words (own workers left out)', async () => {
+  const { explainSlowdown } = require('../electron/engine-pool');
+  const out = {
+    '--query-gpu=pci.bus_id,temperature.gpu,utilization.gpu,power.draw': '00000000:01:00.0, 84, 100, 45.1\n00000000:02:00.0, 60, 99, 120\n',
+    '--query-gpu=pci.bus_id,clocks_throttle_reasons.active,clocks.sm,clocks.max.sm': '00000000:01:00.0, 0x0000000000000024, 1500, 3105\n00000000:02:00.0, 0x0000000000000000, 2500, 2600\n',
+    '--query-compute-apps=gpu_bus_id,pid,process_name': '00000000:01:00.0, 111, /opt/BTC Puzzle Box/resources/native/krackpot-cuda\n00000000:01:00.0, 222, /usr/bin/blender\n00000000:02:00.0, 333, [Not Found]\n',
+  };
+  const fake = (bin, args, o, cb) => (args[0] in out ? cb(null, out[args[0]]) : cb(new Error('unknown')));
+  const s = await readGpuSensors({ execFileFn: fake, ownPids: [111] });
+  assert.deepEqual(s['00000000:01:00.0'], { tempC: 84, utilPct: 100, powerW: 45.1, reasons: 0x24, clockMHz: 1500, maxClockMHz: 3105, others: [{ pid: 222, name: 'blender' }] });
+  assert.deepEqual(s['00000000:02:00.0'].others, [{ pid: 333, name: 'another program' }]);
+  const a = explainSlowdown(s['00000000:01:00.0']);
+  assert.equal(a.length, 2);
+  assert.match(a[0].text, /^Shared: blender is also using this GPU/); assert.equal(a[0].level, 'warn');
+  assert.match(a[1].text, /^Hot at 84 °C: the GPU is slowing itself down to cool off \(clock 1500 of 3105 MHz\)/);
+  assert.deepEqual(explainSlowdown({ reasons: 0x4, clockMHz: 1800, maxClockMHz: 3105, others: [] }).map((x) => x.level), ['info']);
+  assert.match(explainSlowdown({ reasons: 0x80, others: [] })[0].text, /hardware is holding/);
+  assert.match(explainSlowdown({ others: [{ pid: 9, name: 'krackpot-cuda' }] })[0].text, /Another copy of BTC Puzzle Box/);
+  assert.deepEqual(explainSlowdown({ reasons: 0x1, others: [] }), [], 'idle is not a slowdown');
+  assert.deepEqual(explainSlowdown(null), []);
+  // a driver without the extra queries: the basic sensors still work
+  const old = await readGpuSensors({ execFileFn: (b, args, o, cb) => (args[0].includes('power.draw') ? cb(null, out[args[0]]) : cb(new Error('unsupported'))) });
+  assert.deepEqual(old['00000000:01:00.0'], { tempC: 84, utilPct: 100, powerW: 45.1 });
+  // the pool: hints only for a GPU that is searching; its own workers' pids are known
+  const { pool } = mk(); await pool.start(); await tick();
+  pool.setSensors(s);
+  assert.deepEqual(pool.gpuList()[0].slow, [], 'not searching: no hint');
+  assert.ok(pool.ownPids().every(Number.isInteger));
+});
+
+test('GPU panel: the slowdown hint is shown under a searching GPU, as text', async () => {
+  const mkEl = (tag) => { const e = { tag, children: [], dataset: {}, options: [], textContent: '', className: '', classList: { toggle() {}, add() {}, remove() {} },
+    append(...c) { this.children.push(...c); if (tag === 'select') this.options.push(...c); }, addEventListener() {}, setAttribute() {}, querySelector: () => null }; return e; };
+  const list = mkEl('ul'), note = mkEl('p'), count = mkEl('span');
+  const root = { hidden: true, querySelector: (q) => ({ '#gpu-list': list, '#gpu-note': note, '#gpu-count': count })[q] };
+  globalThis.document = { createElement: mkEl, activeElement: null };
+  const { initGpuPanel } = await import('../app/src/gpu-panel.js');
+  const g = { index: 0, name: 'RTX 4050', enabled: true, duty: 100, dutyOwn: false, state: 'ready', running: true, rate: 5e8, total: '1', sensors: null,
+    slow: [{ level: 'info', text: 'Running at its power limit.' }, { level: 'warn', text: 'Shared: <b>x</b> is also using this GPU.' }] };
+  const panel = await initGpuPanel({ gpus: async () => [g], on: () => {} }, root);
+  const row = list.children[0], slow = row.children.find((c) => c.className === 'gpu-slow');
+  assert.equal(slow.textContent, 'Running at its power limit. Shared: <b>x</b> is also using this GPU.');
+  assert.equal(slow.dataset.level, 'warn');
+  panel.render([{ ...g, running: false, slow: [] }]);
+  assert.equal(slow.textContent, '');
+  assert.ok(!require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'app', 'src', 'gpu-panel.js'), 'utf8').includes('innerHTML'));
+  delete globalThis.document;
 });

@@ -91,3 +91,32 @@ test("regression: jump sizes are not (near) multiples of a common step", () => {
     assert.ok(small <= 2, `step ${c}: ${small} jumps within 0.1% of a multiple`);
   }
 });
+
+test("kangaroo chance: birthday-style, average 1.2 x 2*sqrt(w), additive over time, tiny chances stay non-zero", async () => {
+  const { kangarooChance, KANGAROO_MEAN } = await import("../app/src/kangaroo-panel.js");
+  const w = 2 ** 40, exp = 2 * Math.sqrt(w);
+  assert.equal(KANGAROO_MEAN, 1.2);
+  // the average of the modelled work is M * 2*sqrt(w): integrate the survival function numerically
+  let mean = 0; const step = exp / 2000;
+  for (let W = 0; W < 6 * exp; W += step) mean += (1 - kangarooChance(0, W + step / 2, w)) * step;
+  assert.ok(Math.abs(mean / exp - KANGAROO_MEAN) < 0.01, `mean ${mean / exp}`);
+  // from A jumps, the next B: 1 - (1 - P(A+B)) / (1 - P(A))
+  const A = 0.7 * exp, B = 0.4 * exp, cond = 1 - (1 - kangarooChance(0, A + B, w)) / (1 - kangarooChance(0, A, w));
+  assert.ok(Math.abs(kangarooChance(A, B, w) - cond) < 1e-12);
+  // #140 at 400 M jumps/s: tiny, but not zero, and a year is ~365x a day (the work is small next to sqrt(w))
+  const W140 = 2 ** 139, day = kangarooChance(0, 4e8 * 86400, W140), year = kangarooChance(0, 4e8 * 31557600, W140);
+  assert.ok(day > 0 && day < 1e-15); assert.ok(year / day > 1e5, "the chance grows with the square of the work");
+  for (const [d, m, n] of [[0, 0, w], [0, -1, w], [0, 1, 0], [-1, 1, w], [NaN, 1, w]]) assert.equal(kangarooChance(d, m, n), 0);
+});
+
+test("the kangaroo panel shows the chance so far, per day and per year, marked as approximate", async () => {
+  const { initKangarooPanel } = await import("../app/src/kangaroo-panel.js");
+  const els = {}; globalThis.document = { getElementById: (id) => (els[id] ??= { textContent: "", hidden: true }) };
+  const p = initKangarooPanel({ puzzle: 140, rangeStart: 1n << 139n, rangeEnd: (1n << 140n) - 1n, root: { hidden: true } });
+  p.update({ jumpsAll: (10n ** 15n).toString(), jumpsSession: "0", rate: 4e8, dps: 1, dpBits: 30 });
+  for (const id of ["kg-chance", "kg-day", "kg-year"]) assert.match(els[id].textContent, /^≈ 1 in [\d.]+ \w+$/, id);
+  assert.match(els["kg-note"].textContent, /1\.2× the expected work/);
+  const html = (await import("node:fs")).readFileSync(new URL("../app/index.html", import.meta.url), "utf8");
+  for (const id of ["kg-chance", "kg-day", "kg-year"]) assert.ok(html.includes(`id="${id}"`), id);
+  delete globalThis.document;
+});

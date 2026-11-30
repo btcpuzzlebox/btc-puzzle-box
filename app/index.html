@@ -43,11 +43,6 @@
     },
     {
       "@type": "Question",
-      "name": "Do I need to keep the tab open?",
-      "acceptedAnswer": { "@type": "Answer", "text": "Yes. Browsers throttle or pause GPU work in backgrounded tabs, so the search only runs while this tab is visible." }
-    },
-    {
-      "@type": "Question",
       "name": "How does it actually work?",
       "acceptedAnswer": { "@type": "Answer", "text": "Every key is turned into a Bitcoin address entirely on your GPU: secp256k1, SHA-256, and RIPEMD-160 all run as WebGPU compute shaders, with nothing sent to a server." }
     }
@@ -86,8 +81,8 @@
       <div><span class="label">Chance per year, at this speed</span><span class="cov-v" id="cov-year">—</span></div>
     </div>
     <canvas id="cov-map" width="800" height="150" role="img" aria-label="Where in the range the searched chunks landed"></canvas>
-    <div class="cov-axis"><span id="cov-axis-lo"></span><span id="cov-axis-hi"></span></div>
-    <p class="field-help" id="cov-note">Each column is 1/400 of the range; brighter means more chunks searched there. The search picks chunks at random, so the map fills evenly; the range is so large that searching any chunk twice is practically impossible.</p>
+    <div class="cov-axis"><span id="cov-axis-lo"></span><span class="cov-target">Target address <code id="cov-target"></code></span><span id="cov-axis-hi"></span></div>
+    <p class="field-help" id="cov-note">Each line is 1/2,000 of the range; brighter means more chunks searched there. The search picks chunks at random, so the map fills evenly; the range is so large that searching any chunk twice is practically impossible.</p>
   </div>
 </section>
 
@@ -190,6 +185,12 @@
             <span id="ckey-msg" class="ckey-msg" role="status" aria-live="polite"></span>
           </div>
           <div id="ckey-copy" class="ckey-copy" hidden></div>
+          <div id="ckey-tools" class="ckey-tools" hidden>
+            <button id="ckey-read" class="linklike" type="button">Check for claim copies</button>
+            <button id="ckey-restore" class="linklike" type="button">Restore a saved key…</button>
+            <span id="ckey-tools-msg" class="ckey-tools-msg" role="status" aria-live="polite"></span>
+            <button id="ckey-report" class="linklike" type="button" hidden>Open report</button>
+          </div>
         </div>
         <!-- Claim drill (desktop app): the real claim code, offline, checked independently. -->
         <div id="drill" class="drill" hidden>
@@ -250,6 +251,9 @@
           <div><span class="label">This session</span><span class="cov-v" id="kg-session">—</span></div>
           <div><span class="label">Speed</span><span class="cov-v" id="kg-rate">—</span></div>
           <div><span class="label">Distinguished points stored</span><span class="cov-v" id="kg-dps">—</span></div>
+          <div><span class="label">Chance it would have been found</span><span class="cov-v" id="kg-chance">—</span></div>
+          <div><span class="label">Chance per day, at this speed</span><span class="cov-v" id="kg-day">—</span></div>
+          <div><span class="label">Chance per year, at this speed</span><span class="cov-v" id="kg-year">—</span></div>
         </div>
         <p class="field-help" id="kg-note"></p>
       </div>
@@ -332,11 +336,6 @@
         <div class="race-track"><div class="race-fill" data-years="0.359" style="width:40%;background:var(--second)"></div></div>
         <span class="race-val" style="color:var(--second)">~4 months</span>
       </div>
-      <div class="race-row race-steam">
-        <span class="race-label">Every Steam gamer at once</span>
-        <div class="race-track"><div class="race-fill" data-years="0.00897" style="width:22%;background:var(--pass)"></div></div>
-        <span class="race-val" style="color:var(--pass)">~3 days</span>
-      </div>
     </div>
     <p class="odds-tag">Terrible odds. Real Bitcoin. Someone still has to win.</p>
   </div>
@@ -369,10 +368,6 @@
         <p>BTC Puzzle Box is the easy way in, not the fast way. Dedicated GPU solvers run thousands of times faster, but they need a real rig, CUDA drivers, and the command line. BTC Puzzle Box's trade is different: no command line and no setup, just press Start and your GPU joins the draw. Slower per machine, zero effort to begin. None of them beats the math anyway.</p>
       </div>
       <div class="faq-item">
-        <h3>Do I need to keep the tab open?</h3>
-        <p>Yes. Browsers throttle or pause GPU work in backgrounded tabs, so the search only runs while this tab is visible.</p>
-      </div>
-      <div class="faq-item">
         <h3>How does it actually work?</h3>
         <p>Every key is turned into a Bitcoin address entirely on your GPU: secp256k1, SHA-256, and RIPEMD-160 all run as WebGPU compute shaders, with nothing sent to a server.</p>
       </div>
@@ -381,13 +376,6 @@
 </section>
 </main>
 
-<!-- FOOTER -->
-<footer class="footer">
-  <span>target <code id="cfg-target"></code></span>
-  <span>range <code id="cfg-range"></code></span>
-  <span><span id="build-version"></span> · <button type="button" id="recheck-capability" class="linklike">Re-check GPU</button></span>
-  <span class="note">Keep this tab visible. Browsers throttle backgrounded GPU work. The Bitcoin Puzzle is a public 2015 challenge, funded on purpose. Verify the address on-chain yourself.</span>
-</footer>
 
 <script type="module" src="src/main.js"></script>
 </body>

@@ -72,34 +72,58 @@ export async function cmdCheck(out = console.log) {
   return ok;
 }
 
-export async function cmdRead(out = console.log, { relays = CLAIM_RELAYS, timeoutMs = 10000 } = {}) {
-  const k = load();
+// The backup copies of claims sent to a claim key: fetched from the claim relays (network: CLAIM_RELAYS only, asking
+// for gift wraps addressed to the key) and opened with its private part, here. Used by `read` below and by the app.
+// -> [{ id, relay, readable, rehearsal, puzzle, target, userAddress, ts, note, variants: { name: { txid, hex } } }]
+export async function readCopies({ file = FILE, relays = CLAIM_RELAYS, timeoutMs = 10000, WebSocketImpl = globalThis.WebSocket, onRelay = () => {} } = {}) {
+  if (typeof WebSocketImpl !== "function") throw new Error("no WebSocket in this runtime");
+  const k = load(file);
   const { nip19, nip59 } = await loadNostrTools();
-  const sk = nip19.decode(k.nsec).data, seen = new Set();
+  const sk = nip19.decode(k.nsec).data, seen = new Map();
   for (const url of relays) {
     await new Promise((resolve) => {
-      let ws; const t = setTimeout(() => { try { ws.close(); } catch {} resolve(); }, timeoutMs);
-      try { ws = new WebSocket(url); } catch (e) { out(`${url}: ${e.message}`); clearTimeout(t); return resolve(); }
+      let ws; const t = setTimeout(() => { try { ws.close(); } catch {} onRelay(url, "timeout"); resolve(); }, timeoutMs);
+      try { ws = new WebSocketImpl(url); } catch (e) { onRelay(url, e.message); clearTimeout(t); return resolve(); }
       ws.onopen = () => ws.send(JSON.stringify(["REQ", "claims", { kinds: [1059], "#p": [k.pubkeyHex], limit: 100 }]));
-      ws.onerror = () => { out(`${url}: connection failed`); clearTimeout(t); resolve(); };
+      ws.onerror = () => { onRelay(url, "connection failed"); clearTimeout(t); resolve(); };
       ws.onmessage = (m) => {
         let msg; try { msg = JSON.parse(String(m.data)); } catch { return; }
-        if (msg[0] === "EOSE") { clearTimeout(t); try { ws.close(); } catch {} return resolve(); }
-        if (msg[0] !== "EVENT" || seen.has(msg[2].id)) return;
-        seen.add(msg[2].id);
+        if (msg[0] === "EOSE") { clearTimeout(t); try { ws.close(); } catch {} onRelay(url, "ok"); return resolve(); }
+        if (msg[0] !== "EVENT" || !msg[2] || typeof msg[2].id !== "string" || seen.has(msg[2].id)) return;
+        let c;
         try {
           const p = JSON.parse(nip59.unwrapEvent(msg[2], sk).content);
-          out(`\n== copy ${msg[2].id.slice(0, 12)}... from ${url}${p.rehearsal ? "  (REHEARSAL, not a prize claim)" : ""}`);
-          out(`   puzzle ${p.puzzle}, target ${p.target}, pays ${p.userAddress}, sent ${p.ts ? new Date(p.ts).toISOString() : "?"}`);
-          out(`   ${p.note || ""}`);
-          for (const [name, v] of Object.entries(p.variants || {})) if (v) out(`   ${name}: txid ${v.txid}\n     ${v.hex}`);
-        } catch { out(`\n== ${msg[2].id.slice(0, 12)}... from ${url}: not readable with this key`); }
+          const variants = {};
+          for (const [name, v] of Object.entries(p.variants || {})) if (v && typeof v.txid === "string" && typeof v.hex === "string") variants[name] = { txid: v.txid, hex: v.hex };
+          c = { id: msg[2].id, relay: url, readable: true, rehearsal: !!p.rehearsal, puzzle: p.puzzle, target: p.target, userAddress: p.userAddress, ts: p.ts || null, note: p.note || "", variants };
+        } catch { c = { id: msg[2].id, relay: url, readable: false }; }
+        seen.set(c.id, c);
       };
     });
   }
-  out(seen.size ? `\n${seen.size} copy/copies found.` : "No copies found on the claim relays.");
-  out("Submit a claim transaction only PRIVATELY (Slipstream, Shield, a miner): never to a public explorer or node.");
-  return seen.size;
+  return [...seen.values()].sort((a, b) => (b.ts || 0) - (a.ts || 0));
+}
+
+// plain text of what readCopies found (the CLI prints it; the app saves it as a private report)
+export const copiesReport = (copies, { npub = "", relays = [] } = {}) => {
+  const L = [`Claim copies for ${npub}`, `Relays asked: ${relays.join(", ")}`, ""];
+  for (const c of copies) {
+    if (!c.readable) { L.push(`== ${c.id.slice(0, 12)}... from ${c.relay}: not readable with this key`, ""); continue; }
+    L.push(`== copy ${c.id.slice(0, 12)}... from ${c.relay}${c.rehearsal ? "  (REHEARSAL, not a prize claim)" : ""}`);
+    L.push(`   puzzle ${c.puzzle}, target ${c.target}, pays ${c.userAddress}, sent ${c.ts ? new Date(c.ts).toISOString() : "?"}`);
+    if (c.note) L.push(`   ${c.note}`);
+    for (const [name, v] of Object.entries(c.variants)) L.push(`   ${name}: txid ${v.txid}`, `     ${v.hex}`);
+    L.push("");
+  }
+  L.push(copies.length ? `${copies.length} copy/copies found.` : "No copies found on the claim relays.");
+  L.push("Submit a claim transaction only PRIVATELY (Slipstream, Shield, a miner): never to a public explorer or node.");
+  return L.join("\n");
+};
+
+export async function cmdRead(out = console.log, { relays = CLAIM_RELAYS, timeoutMs = 10000 } = {}) {
+  const copies = await readCopies({ relays, timeoutMs, onRelay: (url, r) => { if (r !== "ok") out(`${url}: ${r}`); } });
+  out(copiesReport(copies, { npub: load().npub, relays }));
+  return copies.length;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

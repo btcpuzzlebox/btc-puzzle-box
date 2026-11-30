@@ -38,22 +38,65 @@ function listDevices(bin, { execFileFn = execFile, timeoutMs = 20000 } = {}) {
 }
 
 // Temperature and load from nvidia-smi, keyed by PCI bus id (CUDA's device order can differ from nvidia-smi's).
-function readGpuSensors({ execFileFn = execFile } = {}) {
-  return new Promise((resolve) => {
-    try {
-      execFileFn('nvidia-smi', ['--query-gpu=pci.bus_id,temperature.gpu,utilization.gpu,power.draw', '--format=csv,noheader,nounits'], { timeout: 5000 }, (err, stdout) => {
-        if (err) return resolve({});
-        const out = {};
-        for (const line of String(stdout).split('\n')) {
-          const [pci, temp, util, power] = line.split(',').map((x) => x.trim());
-          if (!pci) continue;
-          const num = (v) => (v !== undefined && /^\d+(\.\d+)?$/.test(v) ? Number(v) : null);
-          out[pci.toLowerCase()] = { tempC: num(temp), utilPct: num(util), powerW: num(power) };
-        }
-        resolve(out);
-      });
-    } catch { resolve({}); }
-  });
+// nvidia-smi, per GPU (by PCI bus id): temperature, load, power, and, to explain a slow GPU, the reasons the driver gives
+// for holding its clock down and the OTHER programs computing on it (ownPids: this app's workers, left out). The extra
+// queries are optional: a driver that does not know them changes nothing else.
+const run = (execFileFn, args) => new Promise((resolve) => {
+  try { execFileFn('nvidia-smi', args, { timeout: 5000 }, (err, stdout) => resolve(err ? null : String(stdout))); } catch { resolve(null); }
+});
+const num = (v) => (v !== undefined && /^\d+(\.\d+)?$/.test(v) ? Number(v) : null);
+async function readGpuSensors({ execFileFn = execFile, ownPids = [] } = {}) {
+  const base = await run(execFileFn, ['--query-gpu=pci.bus_id,temperature.gpu,utilization.gpu,power.draw', '--format=csv,noheader,nounits']);
+  if (base === null) return {};
+  const out = {};
+  for (const line of base.split('\n')) {
+    const [pci, temp, util, power] = line.split(',').map((x) => x.trim());
+    if (!pci) continue;
+    out[pci.toLowerCase()] = { tempC: num(temp), utilPct: num(util), powerW: num(power) };
+  }
+  const clocks = await run(execFileFn, ['--query-gpu=pci.bus_id,clocks_throttle_reasons.active,clocks.sm,clocks.max.sm', '--format=csv,noheader,nounits']);
+  for (const line of (clocks || '').split('\n')) {
+    const [pci, reasons, sm, max] = line.split(',').map((x) => x.trim());
+    const g = pci && out[pci.toLowerCase()];
+    if (!g) continue;
+    if (!/^0x[0-9a-f]+$/i.test(reasons || '')) continue;   // not the answer to this query
+    g.reasons = Number(BigInt(reasons) & 0xffffn); g.clockMHz = num(sm); g.maxClockMHz = num(max);
+  }
+  const apps = await run(execFileFn, ['--query-compute-apps=gpu_bus_id,pid,process_name', '--format=csv,noheader']);
+  if (apps !== null) {
+    for (const g of Object.values(out)) g.others = [];
+    const own = new Set(ownPids.map(Number));
+    for (const line of apps.split('\n')) {
+      const [pci, pid, ...name] = line.split(',').map((x) => x.trim());
+      const g = pci && out[pci.toLowerCase()];
+      if (!g || !/^\d+$/.test(pid || '') || own.has(Number(pid))) continue;
+      const n = name.join(',');
+      g.others.push({ pid: Number(pid), name: n && !/^\[.*\]$/.test(n) ? n.split(/[\\/]/).pop() : 'another program' });
+    }
+  }
+  return out;
+}
+
+// Plain words for why a searching GPU is slower than it could be, from readGpuSensors. -> [{ level: 'warn'|'info', text }]
+// Driver reasons (NVML clock event bits): 0x4 software power cap, 0x8 hardware slowdown, 0x20/0x40 thermal, 0x80 power brake.
+const SW_POWER = 0x4, HW_SLOW = 0x8, SW_THERMAL = 0x20, HW_THERMAL = 0x40, HW_BRAKE = 0x80;
+function explainSlowdown(s, { appName = 'BTC Puzzle Box' } = {}) {
+  if (!s) return [];
+  const out = [];
+  const others = Array.isArray(s.others) ? s.others : [];
+  if (others.length) {
+    const names = [...new Set(others.map((o) => o.name))];
+    const isUs = names.every((n) => /krackpot|puzzle/i.test(n));
+    out.push({ level: 'warn', text: isUs
+      ? `Another copy of ${appName} (or its search) is also using this GPU, so each gets only part of it.`
+      : `Shared: ${names.slice(0, 3).join(', ')}${names.length > 3 ? '…' : ''} ${names.length === 1 ? 'is' : 'are'} also using this GPU, so the search runs slower.` });
+  }
+  const r = Number.isInteger(s.reasons) ? s.reasons : 0;
+  const clock = s.clockMHz && s.maxClockMHz ? ` (clock ${s.clockMHz} of ${s.maxClockMHz} MHz)` : '';
+  if (r & (SW_THERMAL | HW_THERMAL)) out.push({ level: 'warn', text: `Hot${s.tempC != null ? ` at ${s.tempC} °C` : ''}: the GPU is slowing itself down to cool off${clock}. More airflow, or a lower GPU load, helps.` });
+  else if (r & (HW_SLOW | HW_BRAKE)) out.push({ level: 'warn', text: `The hardware is holding the GPU back (power or heat)${clock}.` });
+  else if (r & SW_POWER) out.push({ level: 'info', text: `Running at its power limit${clock}: normal for laptop GPUs, the speed you see is what it can sustain.` });
+  return out;
 }
 
 class EnginePool extends EventEmitter {
@@ -126,7 +169,8 @@ class EnginePool extends EventEmitter {
   gpuList() {
     return this.gpus.map((g) => ({ index: g.index, name: g.name, memMB: g.memMB, pci: g.pci, enabled: g.enabled,
       duty: g.duty === null ? this.globalDuty : g.duty, dutyOwn: g.duty !== null, state: g.enabled ? g.state : 'disabled', error: g.error,
-      rate: g.running ? g.rate : 0, total: g.total.toString(), running: g.running, sensors: g.sensors }));
+      rate: g.running ? g.rate : 0, total: g.total.toString(), running: g.running, sensors: g.sensors,
+      slow: g.running ? explainSlowdown(g.sensors) : [] }));
   }
 
   // change = { enabled?: bool, duty?: 1..100 | null (null = follow the global throttle) }
@@ -355,6 +399,8 @@ class EnginePool extends EventEmitter {
     this._lastStats = now;
     this.emit('event', { ev: 'gpus', gpus: this.gpuList(), globalDuty: this.globalDuty }, null);
   }
+  // pids of this app's own workers (left out of 'other programs on this GPU')
+  ownPids() { return this.gpus.map((g) => g.engine && g.engine.proc && g.engine.proc.pid).filter(Number.isInteger); }
   setSensors(byPci) {
     let changed = false;
     for (const g of this.gpus) { const s = g.pci && byPci[g.pci.toLowerCase()]; if (s) { g.sensors = s; changed = true; } }
@@ -362,4 +408,4 @@ class EnginePool extends EventEmitter {
   }
 }
 
-module.exports = { EnginePool, listDevices, readGpuSensors };
+module.exports = { EnginePool, listDevices, readGpuSensors, explainSlowdown };

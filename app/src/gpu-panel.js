@@ -37,11 +37,11 @@ export const initGpuPanel = async (api = globalThis.krackpotNative, root = docum
     const lab = el("label", "gpu-label"); lab.append(on, name);
     head.append(lab, badge, duty);
     const stats = el("div", "gpu-stats");
-    const rate = el("span", "gpu-rate"), total = el("span", "gpu-total"), sens = el("span", "gpu-sens"), err = el("div", "gpu-error");
+    const rate = el("span", "gpu-rate"), total = el("span", "gpu-total"), sens = el("span", "gpu-sens"), err = el("div", "gpu-error"), slow = el("div", "gpu-slow");
     stats.append(rate, total, sens);
-    r.append(head, stats, err);
+    r.append(head, stats, slow, err);
     list.append(r);
-    const parts = { r, on, name, badge, duty, rate, total, sens, err };
+    const parts = { r, on, name, badge, duty, rate, total, sens, err, slow };
     rows.set(g.index, parts);
     return parts;
   };
@@ -65,6 +65,10 @@ export const initGpuPanel = async (api = globalThis.krackpotNative, root = docum
       const s = g.sensors;
       p.sens.textContent = s ? [s.tempC != null ? `${s.tempC} °C` : null, s.utilPct != null ? `${s.utilPct}% load` : null, s.powerW != null ? `${Math.round(s.powerW)} W` : null].filter(Boolean).join(" · ") : "";
       p.err.textContent = g.state === "failed" && g.error ? g.error : "";
+      // why a searching GPU is slower than it could be (electron/engine-pool.js explainSlowdown): plain text only
+      const slow = Array.isArray(g.slow) ? g.slow.filter((x) => x && typeof x.text === "string") : [];
+      p.slow.textContent = slow.map((x) => x.text).join(" ");
+      p.slow.dataset.level = slow.some((x) => x.level === "warn") ? "warn" : "info";
       p.r.classList.toggle("is-off", !g.enabled);
     }
   };

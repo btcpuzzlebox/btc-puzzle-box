@@ -13,7 +13,7 @@ const { isValidBitcoinAddress } = require('./address');
 const { EnginePool, listDevices, readGpuSensors } = require('./engine-pool');
 const { KangarooRunner } = require('./kangaroo-runner');
 const { runClaimDrill } = require('./claim-drill');
-const { saveKeyCopy, backupState } = require('./claim-key-backup');
+const { saveKeyCopy, backupState, restoreKey } = require('./claim-key-backup');
 const { pathToFileURL } = require('node:url');
 const { setupNative } = require('./native-glue');
 const { setupVanity, unpackedDir } = require('./vanity');
@@ -327,7 +327,7 @@ async function startNativeEngine() {
     log: (l) => console.log(redact(l)),
   });
   native.engine.setThrottle(cfg.throttle);
-  const pollSensors = () => readGpuSensors().then((s) => native.engine && native.engine.setSensors(s));
+  const pollSensors = () => readGpuSensors({ ownPids: native.engine ? native.engine.ownPids() : [] }).then((s) => native.engine && native.engine.setSensors(s));
   pollSensors(); setInterval(pollSensors, 3000).unref();
   native.runner = new KangarooRunner({ pool: native.engine, dir: path.join(app.getPath('userData'), 'kangaroo'), log: (l) => console.log(redact(l)) });
   // public-key puzzles: the main process's own copy of the on-chain data (app/src/puzzle-table.js), never the page's
@@ -366,6 +366,7 @@ async function startNativeEngine() {
 // ---------------------------------------------------------------- claim drill (offline check of the claim path)
 let drillRunning = null;
 let claimKey = null;   // { npub, file, created } of this install (scripts/claim-key.mjs ensureKey)
+let claimKeyMod = null;   // scripts/claim-key.mjs (selfTest, readCopies, copiesReport)
 function startClaimDrill(source = 'tray') {
   if (drillRunning) return drillRunning;
   drillRunning = runClaimDrill({ root: unpackedDir(ROOT), dest: isValidBitcoinAddress(cfg.pay) ? cfg.pay : '', npub: claimKey ? claimKey.npub : '', reportDir: path.join(app.getPath('userData'), 'claim-drills') })
@@ -402,6 +403,65 @@ async function saveClaimKeyCopy() {
   console.log(`[Krackpot] claim key copy saved to ${rec.savedTo}`);
   refresh();
   return rec;
+}
+
+// Put a saved copy of a claim key back (electron/claim-key-backup.js restoreKey): after a reinstall or on a new computer.
+// Not while searching (the claim's backup copy goes to the key the page was started with). The current key is kept.
+async function restoreClaimKey() {
+  if (!claimKeyMod || !claimKey) throw new Error('this install has no claim key to replace');
+  if (status.phase === 'searching') throw new Error('Stop the search first: a running search sends its backup copy to the current key.');
+  const parent = win && !win.isDestroyed() ? win : undefined;
+  const { canceled, filePaths } = await dialog.showOpenDialog(parent, { title: 'Restore a saved claim key', properties: ['openFile'], filters: [{ name: 'Claim key', extensions: ['json'] }] });
+  if (canceled || !filePaths || !filePaths[0]) return null;
+  let npub = '';
+  try { npub = String(JSON.parse(fs.readFileSync(filePaths[0], 'utf8')).npub || ''); } catch { /* restoreKey says why */ }
+  if (npub && npub !== claimKey.npub) {
+    const { response } = await dialog.showMessageBox(parent, {
+      type: 'question', title: 'BTC Puzzle Box: restore claim key', buttons: ['Cancel', 'Use the saved key'], defaultId: 0, cancelId: 0,
+      message: 'Use the saved claim key from now on?',
+      detail: `Saved key: ${npub}\nCurrent key: ${claimKey.npub}\n\nThe current key is not deleted: it stays in the claim key folder as claim-key.json.replaced-<date>, so copies sent to it can still be read.`,
+    });
+    if (response !== 1) return null;
+  }
+  const r = await restoreKey({ keyFile: claimKey.file, source: filePaths[0], verify: claimKeyMod.selfTest });
+  claimKey = { npub: r.npub, file: claimKey.file, created: false };
+  console.log(`[Krackpot] claim key restored: ${r.npub}${r.replaced ? ` (previous key kept as ${r.replaced})` : ' (it was already this key)'}`);
+  if (!r.same && win && !win.isDestroyed()) win.webContents.reload();   // the page picks up the new recipient
+  refresh();
+  const c = backupState(claimKey.file);
+  return { npub: r.npub, replaced: r.replaced, same: r.same, copy: c ? { at: c.at, savedTo: c.savedTo } : null };
+}
+
+// The backup copies sent to this install's claim key: fetched from the claim relays, opened here with the private key
+// (it never leaves the main process), saved as a private report. -> summary for the page / tray.
+const copiesDir = () => path.join(app.getPath('userData'), 'claim-copies');
+let copiesRunning = null;
+function readClaimCopies() {
+  if (copiesRunning) return copiesRunning;
+  if (!claimKeyMod || !claimKey) return Promise.reject(new Error('this install has no claim key'));
+  const relays = {};
+  copiesRunning = claimKeyMod.readCopies({ file: claimKey.file, onRelay: (url, st) => { relays[url] = st; } }).then((copies) => {
+    fs.mkdirSync(copiesDir(), { recursive: true, mode: 0o700 });
+    const at = new Date().toISOString(), reportFile = path.join(copiesDir(), `claim-copies-${at.replace(/[:.]/g, '-')}.txt`);
+    fs.writeFileSync(reportFile, claimKeyMod.copiesReport(copies, { npub: claimKey.npub, relays: Object.keys(relays) }) + '\n', { mode: 0o600 });
+    const claims = copies.filter((c) => c.readable && !c.rehearsal);
+    return { at, total: copies.length, claims: claims.length, rehearsals: copies.filter((c) => c.readable && c.rehearsal).length,
+             unreadable: copies.filter((c) => !c.readable).length, relaysOk: Object.values(relays).filter((v) => v === 'ok').length, relays: Object.keys(relays).length,
+             puzzles: [...new Set(claims.map((c) => c.puzzle))], reportFile };
+  }).finally(() => { copiesRunning = null; });
+  return copiesRunning;
+}
+const copiesSummary = (r) => r.total === 0
+  ? `No copies on the claim relays (${r.relaysOk} of ${r.relays} answered).`
+  : `${r.claims} prize claim cop${r.claims === 1 ? 'y' : 'ies'}${r.claims ? ` (puzzle ${r.puzzles.join(', ')})` : ''}, ${r.rehearsals} rehearsal${r.rehearsals === 1 ? '' : 's'}` +
+    `${r.unreadable ? `, ${r.unreadable} not readable with this key` : ''} (${r.relaysOk} of ${r.relays} relays answered).`;
+function readClaimCopiesFromTray() {
+  readClaimCopies().then((r) => dialog.showMessageBox({
+    type: r.claims ? 'warning' : 'info', title: 'BTC Puzzle Box: claim copies', message: copiesSummary(r),
+    detail: r.claims ? 'A prize claim copy holds signed transactions that pay your address. Open the report; submit one only PRIVATELY (Slipstream, Shield, a miner), never to a public explorer.' : 'The full list is in the report.',
+    buttons: ['OK', 'Open report'], defaultId: 0,
+  }).then(({ response }) => { if (response === 1) shell.openPath(r.reportFile); }))
+    .catch((e) => dialog.showErrorBox('BTC Puzzle Box: claim copies', e.message));
 }
 
 function setEngine(name) { cfg.engine = name; cfg.nativeFallback = false; save(); relaunch(); }
@@ -443,7 +503,9 @@ function refresh() {
     { label: 'Vanity address search…', click: () => openVanityWindow() },
     { label: drillRunning ? 'Claim drill: running…' : 'Run claim drill (offline check of the claim)', enabled: !drillRunning, click: () => startClaimDrill('tray') },
     { label: claimKey ? `Claim key: ${claimKey.npub.slice(0, 12)}…${claimKey.npub.slice(-6)}${backupState(claimKey.file) ? ' (copy saved)' : ' (NO COPY SAVED YET)'}` : 'Claim key: none (no backup copy)', enabled: false },
-    ...(claimKey ? [{ label: 'Save a copy of the claim key…', click: () => saveClaimKeyCopy().catch((e) => dialog.showErrorBox('BTC Puzzle Box: claim key copy', e.message)) }] : []),
+    ...(claimKey ? [{ label: 'Save a copy of the claim key…', click: () => saveClaimKeyCopy().catch((e) => dialog.showErrorBox('BTC Puzzle Box: claim key copy', e.message)) },
+                    { label: 'Restore a saved claim key…', click: () => restoreClaimKey().catch((e) => dialog.showErrorBox('BTC Puzzle Box: restore claim key', e.message)) },
+                    { label: 'Check for claim copies (asks the claim relays)…', click: readClaimCopiesFromTray }] : []),
     ...(claimKey ? [{ label: 'Open claim key folder (back it up offline)', click: () => shell.openPath(path.dirname(claimKey.file)) }] : []),
     ...(cfg.lastDrill ? [{ label: `Last claim drill: ${cfg.lastDrill.ok ? 'passed' : 'FAILED'} ${String(cfg.lastDrill.summary).split(' ')[0]}, ${String(cfg.lastDrill.at).slice(0, 10)}`, enabled: false }] : []),
     { type: 'separator' },
@@ -520,8 +582,8 @@ app.whenReady().then(async () => {
 
   // this install's claim key (made on first start, never overwritten; yours is kept): the page gets its PUBLIC part only
   try {
-    const { ensureKey } = await import(pathToFileURL(path.join(unpackedDir(ROOT), 'scripts', 'claim-key.mjs')).href);
-    claimKey = await ensureKey(path.join(app.getPath('userData'), 'claim-key'));
+    claimKeyMod = await import(pathToFileURL(path.join(unpackedDir(ROOT), 'scripts', 'claim-key.mjs')).href);
+    claimKey = await claimKeyMod.ensureKey(path.join(app.getPath('userData'), 'claim-key'));
     console.log(`[Krackpot] claim key: ${claimKey.npub}${claimKey.created ? ' (new)' : ''}`);
   } catch (e) { claimKey = null; console.error('[Krackpot] no claim key (the backup copy of a claim is off):', e.message); }
   const install = () => ({ claimNpub: claimKey ? claimKey.npub : null, claimKeyFile: claimKey ? claimKey.file : null, claimKeyCopy: claimKey ? backupState(claimKey.file) : null });
@@ -541,6 +603,20 @@ app.whenReady().then(async () => {
     if (!e || !e.senderFrame || !String(e.senderFrame.url || '').startsWith(`${web.origin}/`)) throw new Error('untrusted sender');
     const rec = await saveClaimKeyCopy();
     return rec ? { at: rec.at, savedTo: rec.savedTo } : null;
+  });
+  ipcMain.handle('app:restore-claim-key', async (e) => {
+    if (!e || !e.senderFrame || !String(e.senderFrame.url || '').startsWith(`${web.origin}/`)) throw new Error('untrusted sender');
+    return restoreClaimKey();
+  });
+  ipcMain.handle('app:read-claim-copies', async (e) => {
+    if (!e || !e.senderFrame || !String(e.senderFrame.url || '').startsWith(`${web.origin}/`)) throw new Error('untrusted sender');
+    const r = await readClaimCopies();
+    return { ...r, summary: copiesSummary(r) };
+  });
+  ipcMain.handle('app:open-copies-report', (e, file) => {
+    if (!e || !e.senderFrame || !String(e.senderFrame.url || '').startsWith(`${web.origin}/`)) throw new Error('untrusted sender');
+    if (typeof file !== 'string' || path.dirname(path.resolve(file)) !== copiesDir()) throw new Error('not a claim copies report');
+    return shell.openPath(file);
   });
   ipcMain.handle('app:open-drill-report', (e, file) => {
     if (!e || !e.senderFrame || !String(e.senderFrame.url || '').startsWith(`${web.origin}/`)) throw new Error('untrusted sender');

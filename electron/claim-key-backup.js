@@ -42,4 +42,34 @@ function saveKeyCopy({ keyFile, dest, now = () => new Date() }) {
   return rec;
 }
 
-module.exports = { saveKeyCopy, backupState, STATE };
+// Put a saved copy back (after a reinstall, on a new computer): the copy must be a claim key file whose pair WORKS
+// (verify: encrypts a test copy to the npub and opens it with the nsec). The key this install has now is never
+// deleted: it is kept next to it as claim-key.json.replaced-<time>. The copy it came from counts as the saved copy.
+// Returns { npub, replaced (file or null), same (true when the copy IS the current key) }.
+async function restoreKey({ keyFile, source, verify, now = () => new Date() }) {
+  if (typeof source !== 'string' || !source.trim()) throw new Error('no file chosen');
+  const from = path.resolve(source);
+  if (from === path.resolve(keyFile)) throw new Error('that is the key this install already uses');
+  let raw, k;
+  try { raw = fs.readFileSync(from); k = readKey(from); } catch (e) { throw new Error(`not a claim key file (${e.code || e.message})`); }
+  if (!/^npub1[02-9ac-hj-np-z]{58}$/.test(k.npub) || !/^nsec1[02-9ac-hj-np-z]{58}$/.test(k.nsec)) throw new Error('not a claim key file (bad npub / nsec)');
+  let works = false;
+  try { works = await verify(k.npub, k.nsec); } catch { works = false; }
+  if (!works) throw new Error('this key pair does not work (its test copy could not be opened); nothing was changed');
+  let current = null;
+  try { current = readKey(keyFile).npub; } catch { current = null; }
+  // the file it came from is a copy elsewhere, unless it sits in the key's own folder (an old .replaced key)
+  const elsewhere = path.dirname(from) !== path.dirname(path.resolve(keyFile));
+  const record = () => { if (elsewhere) fs.writeFileSync(stateFile(keyFile), JSON.stringify({ npub: k.npub, at: now().toISOString(), savedTo: from }, null, 1) + '\n', { mode: 0o600 }); };
+  if (current === k.npub) { record(); return { npub: k.npub, replaced: null, same: true }; }
+  fs.mkdirSync(path.dirname(keyFile), { recursive: true, mode: 0o700 });
+  let replaced = null;
+  if (fs.existsSync(keyFile)) { replaced = `${keyFile}.replaced-${now().toISOString().replace(/[:.]/g, '-')}`; fs.renameSync(keyFile, replaced); }
+  const tmp = `${keyFile}.tmp`;
+  fs.writeFileSync(tmp, raw, { mode: 0o600 });
+  fs.renameSync(tmp, keyFile);
+  if (elsewhere) record(); else { try { fs.unlinkSync(stateFile(keyFile)); } catch { /* none */ } }
+  return { npub: k.npub, replaced, same: false };
+}
+
+module.exports = { saveKeyCopy, backupState, restoreKey, STATE };

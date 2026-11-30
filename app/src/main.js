@@ -478,21 +478,27 @@ const showCoverage = (force = false) => {
     set("cov-day", day.oneIn); set("cov-year", year.oneIn);
   }
   set("cov-axis-lo", "0x" + RANGE_START.toString(16));
+  set("cov-target", TARGET_ADDRESS);
   set("cov-axis-hi", "0x" + RANGE_END.toString(16));
   const cv = document.getElementById("cov-map");
   const g = cv && cv.getContext && cv.getContext("2d");
   if (!g) return;
-  g.clearRect(0, 0, cv.width, cv.height);
-  const max = Math.max(1, ...s.buckets), w = cv.width / COVERAGE_BUCKETS;
+  // Draw at the screen's real pixel size so each searched slot is a crisp hairline, not a stretched column.
+  const dpr = window.devicePixelRatio || 1;
+  const W = Math.max(1, Math.round((cv.clientWidth || cv.width) * dpr)), H = Math.max(1, Math.round((cv.clientHeight || cv.height) * dpr));
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  g.clearRect(0, 0, W, H);
+  const max = Math.max(1, ...s.buckets), w = W / COVERAGE_BUCKETS, line = Math.max(1, Math.round(dpr));
   const rgb = (getComputedStyle(cv).getPropertyValue("--map-rgb") || "").trim() || "240, 180, 60";   // theme colour (plum.css)
   s.buckets.forEach((n, i) => {
     if (!n) return;
-    const a = 0.25 + 0.75 * Math.log(1 + n) / Math.log(1 + max);   // log scale: one chunk is already visible
+    const a = 0.35 + 0.65 * Math.log(1 + n) / Math.log(1 + max);   // log scale: one chunk is already visible
     g.fillStyle = `rgba(${rgb}, ${a.toFixed(3)})`;
-    g.fillRect(Math.floor(i * w), 0, Math.max(1, Math.ceil(w)), cv.height);
+    g.fillRect(Math.floor(i * w + w / 2), 0, line, H);
   });
 };
 showCoverage(true);
+addEventListener("resize", () => showCoverage(true));   // redraw the map at the new width
 // Public-key puzzles run Pollard's kangaroo: its own panel instead of the search record (jumps are not keys checked).
 const KANGAROO = SEARCH_METHOD === "kangaroo";
 const kangarooPanel = KANGAROO ? initKangarooPanel({ puzzle: PUZZLE_NUMBER, rangeStart: RANGE_START, rangeEnd: RANGE_END }) : null;
@@ -1900,15 +1906,15 @@ const main = async () => {
     if (ok) $("start-search").disabled = false;
   };
   $("run-tests").addEventListener("click", triggerRecheck);
-  $("recheck-capability").addEventListener("click", triggerRecheck);
+  $("recheck-capability")?.addEventListener("click", triggerRecheck);   // footer control; the footer is gone since 4.20
 
   // Parse share params and pre-fill the form. All values were strictly
   // validated by parseShareParams (regex character-class + length) before
   // returning, so we only ever see safe strings here. We assign via .value
   // (the input element doesn't interpret HTML), never .innerHTML.
   // Populate the read-only target + range display from config.js.
-  $("cfg-target").textContent = TARGET_ADDRESS;
-  $("cfg-range").textContent  =
+  if ($("cfg-target")) $("cfg-target").textContent = TARGET_ADDRESS;
+  if ($("cfg-range")) $("cfg-range").textContent =
     "0x" + RANGE_START.toString(16) + "  →  0x" + RANGE_END.toString(16);
 
   // Autostart: fire the start handler once the WebGPU adapter is ready.
