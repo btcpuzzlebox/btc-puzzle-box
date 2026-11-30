@@ -55,7 +55,10 @@ KP_DEV void kang_init_one(u32 g, fe* kx, fe* ky, const u64* kd) {
 }
 
 // `steps` jumps for the thread's KANG_KPT kangaroos. Distinguished points go to dps[] (count in *dpcnt).
-KP_DEV void kang_thread(u32 tid, u32 steps, fe* kx, fe* ky, u64* kd, DpRec* dps, u32* dpcnt) {
+// The jump table comes in as pointers: on the GPU a per-block copy in SHARED memory (each thread reads a different entry
+// every step, and constant memory serializes different addresses within a warp); on the CPU the constants themselves.
+KP_DEV void kang_thread(u32 tid, u32 steps, fe* kx, fe* ky, u64* kd, DpRec* dps, u32* dpcnt,
+                        const fe* JX, const fe* JY, const u64 (*JD)[2]) {
   const u32 base = tid * KANG_KPT;
   fe X[KANG_KPT], Y[KANG_KPT], A[KANG_KPT];
   u64 D[KANG_KPT][4];
@@ -66,13 +69,13 @@ KP_DEV void kang_thread(u32 tid, u32 steps, fe* kx, fe* ky, u64* kd, DpRec* dps,
   for (u32 s = 0; s < steps; s++) {
     // forward: running products of dx_j = Jx[i_j] - x_j
     for (int j = 0; j < KANG_KPT; j++) {
-      const fe dx = fe_sub(c_kang.jx[X[j].v[0] & (KANG_K - 1)], X[j]);
+      const fe dx = fe_sub(JX[X[j].v[0] & (KANG_K - 1)], X[j]);
       A[j] = j ? fe_mul(A[j - 1], dx) : dx;
     }
     fe u = fe_inv(A[KANG_KPT - 1]);
     for (int j = KANG_KPT - 1; j >= 0; j--) {
       const u32 i = (u32)(X[j].v[0] & (KANG_K - 1));
-      const fe jx = c_kang.jx[i], jy = c_kang.jy[i];
+      const fe jx = JX[i], jy = JY[i];
       const fe dx = fe_sub(jx, X[j]);
       const fe inv = j ? fe_mul(u, A[j - 1]) : u;
       u = fe_mul(u, dx);
@@ -81,7 +84,7 @@ KP_DEV void kang_thread(u32 tid, u32 steps, fe* kx, fe* ky, u64* kd, DpRec* dps,
       const fe x3 = fe_sub(fe_sub(fe_sqr(lam), X[j]), jx);
       const fe y3 = fe_sub(fe_mul(lam, fe_sub(X[j], x3)), Y[j]);
       X[j] = x3; Y[j] = y3;
-      d_add128(D[j], c_kang.jd[i]);
+      d_add128(D[j], JD[i]);
       if (kang_is_dp(x3)) {
         const u32 k = kp_atomic_add(dpcnt, 1u);
         if (k < KANG_MAX_DP) {
@@ -103,7 +106,17 @@ __global__ void __launch_bounds__(KP_BLOCK) k_kinit(u32 n, fe* kx, fe* ky, const
   if (g < n) kang_init_one(g, kx, ky, kd);
 }
 __global__ void __launch_bounds__(KP_BLOCK) k_kstep(u32 nthreads, u32 steps, fe* kx, fe* ky, u64* kd, DpRec* dps, u32* dpcnt) {
+  __shared__ fe s_jx[KANG_K], s_jy[KANG_K];
+  __shared__ u64 s_jd[KANG_K][2];
+  for (u32 i = threadIdx.x; i < KANG_K; i += blockDim.x) {   // before the bounds check: every thread reaches the barrier
+    s_jx[i] = c_kang.jx[i]; s_jy[i] = c_kang.jy[i]; s_jd[i][0] = c_kang.jd[i][0]; s_jd[i][1] = c_kang.jd[i][1];
+  }
+  __syncthreads();
   u32 t = blockIdx.x * blockDim.x + threadIdx.x;
-  if (t < nthreads) kang_thread(t, steps, kx, ky, kd, dps, dpcnt);
+#ifdef KANG_CONST_TABLE   // benchmarking only: read the table from constant memory, as before
+  if (t < nthreads) kang_thread(t, steps, kx, ky, kd, dps, dpcnt, c_kang.jx, c_kang.jy, c_kang.jd);
+#else
+  if (t < nthreads) kang_thread(t, steps, kx, ky, kd, dps, dpcnt, s_jx, s_jy, s_jd);
+#endif
 }
 #endif

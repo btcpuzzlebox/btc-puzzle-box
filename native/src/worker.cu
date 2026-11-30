@@ -225,7 +225,7 @@ struct Backend {
   bool kinit(u32 n) { for (u32 g = 0; g < n; g++) kang_init_one(g, kxv.data(), kyv.data(), kdv.data()); return true; }
   bool kstep(u32 nthreads, u32 steps, float* ms) {
     kcntv = 0; double t0 = now_s();
-    for (u32 t = 0; t < nthreads; t++) kang_thread(t, steps, kxv.data(), kyv.data(), kdv.data(), kdpv.data(), &kcntv);
+    for (u32 t = 0; t < nthreads; t++) kang_thread(t, steps, kxv.data(), kyv.data(), kdv.data(), kdpv.data(), &kcntv, c_kang.jx, c_kang.jy, c_kang.jd);
     *ms = (float)((now_s() - t0) * 1000.0); return true;
   }
   bool kread_dps(std::vector<DpRec>& out, u32* total) { *total = kcntv; out.assign(kdpv.begin(), kdpv.begin() + std::min<u32>(kcntv, KANG_MAX_DP)); return true; }
