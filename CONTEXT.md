@@ -28,6 +28,14 @@ _Avoid_: Sweep, withdrawal
 A key found whose claim has not yet been accepted by a private pool; it is resumed and retried until it is.
 _Avoid_: Pending claim, queued claim
 
+**Abandoned claim**:
+A claim in progress the user chose to stop retrying; nothing more is submitted, and the key found is still kept.
+_Avoid_: Dismissed claim, cancelled claim, stopped claim
+
+**Rejected key**:
+A key reported as found that failed the independent check: it does not unlock the target address, so there is no claim.
+_Avoid_: Dismissed key, false hit, spurious hit (on screen)
+
 **Claim drill**:
 An offline check of the claim code on this computer: real signing, a throwaway key, no money, no network.
 _Avoid_: Rehearsal (on screen), test claim
