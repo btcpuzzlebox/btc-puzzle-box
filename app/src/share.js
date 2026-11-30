@@ -24,6 +24,22 @@ const BTC_ADDR_RE = /^(?:[13][1-9A-HJ-NP-Za-km-z]{25,34}|bc1[qpzry9x8gf2tvdw0s3j
 export const isLikelyBitcoinAddress = (s) =>
   typeof s === "string" && s.length <= 90 && BTC_ADDR_RE.test(s);
 
+// The real check, checksum included: a mistyped address is caught at Start, not when a key is found (the claim
+// transaction could not be built to it). Legacy: base58check, version 0x00 or 0x05, 20-byte hash. SegWit/Taproot:
+// bech32 / bech32m (BIP173/BIP350). Async because base58check hashes with WebCrypto.
+export const isValidBitcoinAddress = async (s) => {
+  if (!isLikelyBitcoinAddress(s)) return false;
+  if (s.startsWith("bc1")) {
+    const { decodeSegwit } = await import("./reference/bech32.js");
+    return decodeSegwit(s) !== null;
+  }
+  try {
+    const { base58CheckDecode } = await import("./reference/base58.js");
+    const p = await base58CheckDecode(s);
+    return p.length === 21 && (p[0] === 0x00 || p[0] === 0x05);
+  } catch { return false; }
+};
+
 const FLAG_TRUE = new Set(["1", "true", "yes", "on"]);
 
 export const parseShareParams = (url = window.location.href) => {

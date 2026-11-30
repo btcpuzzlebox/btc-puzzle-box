@@ -43,3 +43,30 @@ export const encodeSegwit = (hrp, version, program) => {
 };
 
 export const encodeP2WPKH = (pkh) => encodeSegwit("bc", 0, pkh);
+
+// BIP173/BIP350 decode with the checksum: v0 uses bech32 (constant 1), v1+ bech32m (0x2bc830a3). Returns
+// { version, program } or null. Lowercase or uppercase, never mixed (BIP173).
+const fromWords = (words) => {
+  const out = []; let acc = 0, bits = 0;
+  for (const w of words) {
+    acc = ((acc << 5) | w) & 0xfff; bits += 5;
+    while (bits >= 8) { bits -= 8; out.push((acc >> bits) & 0xff); }
+  }
+  if (bits >= 5 || ((acc << (8 - bits)) & 0xff)) return null;   // leftover padding must be zero and under 5 bits
+  return out;
+};
+export const decodeSegwit = (addr, hrp = "bc") => {
+  if (typeof addr !== "string" || addr.length > 90) return null;
+  if (addr !== addr.toLowerCase() && addr !== addr.toUpperCase()) return null;
+  const s = addr.toLowerCase(), sep = s.lastIndexOf("1");
+  if (s.slice(0, sep) !== hrp || s.length - sep - 1 < 7) return null;
+  const data = [];
+  for (const c of s.slice(sep + 1)) { const v = CHARSET.indexOf(c); if (v < 0) return null; data.push(v); }
+  const check = polymod([...hrpExpand(hrp), ...data]);
+  const version = data[0];
+  if (check !== (version === 0 ? 1 : 0x2bc830a3)) return null;
+  const program = fromWords(data.slice(1, -6));
+  if (!program || version > 16 || program.length < 2 || program.length > 40) return null;
+  if (version === 0 && program.length !== 20 && program.length !== 32) return null;
+  return { version, program: Uint8Array.from(program) };
+};

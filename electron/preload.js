@@ -15,6 +15,11 @@ contextBridge.exposeInMainWorld('krackpotClaims', {
   onClaimRun: (cb) => { const h = (_e, r) => { try { cb(r); } catch { /* page handler */ } }; ipcRenderer.on('claim:run', h); return () => ipcRenderer.removeListener('claim:run', h); },
 });
 
+// The desktop app itself (every engine mode): a restart, e.g. after installing a GPU driver. It waits for a claim in progress.
+contextBridge.exposeInMainWorld('krackpotApp', {
+  restart: () => ipcRenderer.invoke('app:restart'),
+});
+
 // The native engine and the vanity tab only when the app runs the native engine: the page tells "native or WebGPU"
 // by the presence of krackpotNative.
 const native = ipcRenderer.sendSync('app:native-engine') === true;

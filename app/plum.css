@@ -130,6 +130,7 @@ th { background: var(--deep); letter-spacing: 0; }
 /* ---- Fields ---- */
 .field-label { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
 .field-help { font-size: 13px; }
+.field-help.bad { color: var(--fail); }
 .input-wrap { background: var(--deep); border: 1px solid var(--line-strong); border-radius: var(--r-ctl); }
 .input-wrap:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .input-wrap:has(input[aria-invalid="true"]) { border-color: var(--fail); box-shadow: 0 0 0 1px var(--fail); }

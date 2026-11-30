@@ -110,10 +110,10 @@ test("the app: restore and read are trusted-sender IPC calls and tray items; the
   }
   assert.match(main, /path\.dirname\(path\.resolve\(file\)\) !== copiesDir\(\)/);
   assert.match(main, /if \(status\.phase === 'searching'\) throw new Error\('Stop the search first/);
-  assert.match(main, /label: 'Restore a saved claim key…'/); assert.match(main, /label: 'Check for claim copies/);
+  assert.match(main, /label: 'Restore a saved claim key…'/); assert.match(main, /label: 'Check for backup copies/);
 });
 
-test("page: Check for claim copies shows the summary and the report; Restore shows why it was refused", async () => {
+test("page: Check for backup copies shows the summary and the report; Restore shows why it was refused", async () => {
   const { initClaimSetup } = await import("../app/src/claim-setup.js");
   const els = {}; const el = (id) => (els[id] ??= { id, hidden: true, disabled: false, textContent: "", handlers: {}, addEventListener(t, f) { this.handlers[t] = f; }, classList: { toggle() {}, add() {}, remove() {} } });
   globalThis.document = { getElementById: el };

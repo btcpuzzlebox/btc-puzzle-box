@@ -12,7 +12,7 @@ import { enqueue as enqueueClaim, wireAutoDrain, saveRecoveredKey, submitHexToPo
 import { claimLibsPreflight } from "./claim-libs.js";
 import { createClaimWatch } from "./claim-watch.js";
 import { createFeeTracker, decideClaimFee } from "./claim-fee.js";
-import { parseShareParams, isLikelyBitcoinAddress } from "./share.js";
+import { parseShareParams, isLikelyBitcoinAddress, isValidBitcoinAddress } from "./share.js";
 import { TARGET_ADDRESS, RANGE_START, RANGE_END } from "./config.js";
 import { claimRecipient } from "./claim-relay.js";
 import { initClaimSetup } from "./claim-setup.js";
@@ -95,6 +95,22 @@ const setGpuStatus = ({ title, lede, help }) => {
   set("gpu-status-title", title);
   set("gpu-status-lede", lede);
   set("gpu-status-help", help);
+};
+
+// Desktop app only: its own GPU engine (native CUDA) did not start. Not a browser problem, so no browser advice.
+const GPU_STATUS_NATIVE_FAILED = {
+  title: "The GPU engine didn't start",
+  lede: "BTC Puzzle Box searches on an NVIDIA graphics card, and its engine could not start on this computer. " +
+        "Nothing can be searched until it does.",
+  help: "If this computer has an NVIDIA card, install or update its driver (on Ubuntu: sudo ubuntu-drivers install), " +
+        "restart the computer, then press the button below. Without an NVIDIA card this app cannot search.",
+};
+// Desktop app, running its fallback engine (WebGPU) because the NVIDIA engine failed at start, and that failed too.
+const GPU_STATUS_DESKTOP_NO_GPU = {
+  title: "No usable graphics card was found",
+  lede: "The NVIDIA engine did not start on this computer, and the fallback engine could not use the graphics card either.",
+  help: "BTC Puzzle Box needs an NVIDIA graphics card with its driver installed (on Ubuntu: sudo ubuntu-drivers install). " +
+        "After installing it, restart the computer and press the button below.",
 };
 
 const GPU_STATUS_NO_WEBGPU = {
@@ -243,6 +259,24 @@ const GPU_STATUS_ADRENO = {
 // enable Vulkan is the same class of wrong advice as the Adreno driver-update line, so the refusal
 // story shows the bare error instead.
 const showInitFailure = (e) => {
+  // the desktop app: its own engines, its own advice, and a restart button (the main process starts the engine)
+  const desktop = typeof window !== "undefined" && !!window.krackpotApp;
+  const nativeFailedEarlier = new URLSearchParams(location.search).get("native") === "failed";
+  if (desktop && (NATIVE_ENGINE || nativeFailedEarlier)) {
+    setGpuStatus(NATIVE_ENGINE ? GPU_STATUS_NATIVE_FAILED : GPU_STATUS_DESKTOP_NO_GPU);
+    $("gpu-status").hidden = false;
+    setGpuInfo(`Engine message: ${String(e && e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "")}`);
+    const btn = $("gpu-retry");
+    if (btn && !btn.dataset.wired) {
+      btn.dataset.wired = "1"; btn.hidden = false;
+      btn.addEventListener("click", async () => {
+        btn.disabled = true; btn.textContent = "Restarting…";
+        try { const r = await window.krackpotApp.restart(); if (r === "deferred") btn.textContent = "Restarts once the prize claim is accepted"; }
+        catch { btn.disabled = false; btn.textContent = "Restart the app and try again"; }
+      });
+    }
+    return;
+  }
   const refused = isDeviceRefusal(e);
   setGpuStatus(refused ? GPU_STATUS_DEVICE_REFUSED : GPU_STATUS_NO_WEBGPU);
   $("gpu-status").hidden = false;
@@ -418,6 +452,13 @@ addEventListener("resize", () => showCoverage(true));   // redraw the map at the
 // Public-key puzzles run Pollard's kangaroo: its own panel instead of the search record (jumps are not keys checked).
 const KANGAROO = SEARCH_METHOD === "kangaroo";
 const kangarooPanel = KANGAROO ? initKangarooPanel({ puzzle: PUZZLE_NUMBER, rangeStart: RANGE_START, rangeEnd: RANGE_END }) : null;
+// A kangaroo search counts jumps, not keys checked, and has no chunks, dispatch size or range-scan time: its own labels,
+// and those tiles go (its panel below has the expected work and the time left).
+if (KANGAROO) {
+  for (const el of document.querySelectorAll("[data-kangaroo]")) el.textContent = el.dataset.kangaroo;
+  for (const el of document.querySelectorAll("[data-scan-only]")) el.hidden = true;
+  const all = document.getElementById("m-total-all"); if (all) all.hidden = true;   // the all-puzzles total counts keys
+}
 if (KANGAROO) { for (const id of ["coverage"]) { const c = document.getElementById(id); if (c) c.hidden = true; } }
 
 // Which puzzle to search (the choice is read by config.js at load; switching reloads the page).
@@ -841,6 +882,15 @@ const startClaimWatch = (info) => {
 let lastClaimLevel = "info";
 const claimStatusLevelRank = (l) => ({ info: 0, success: 1, warn: 2, critical: 3 })[l ?? "info"] ?? 0;
 
+// The payout address problem, said right under the field (not in the banner further down the page); null clears it.
+const PAYOUT_HELP = "Where the prize lands if you win. No wallet? Any wallet app gives you one free.";
+const payoutProblem = (msg) => {
+  const field = document.getElementById("user-payout-address"), help = document.getElementById("payout-help");
+  if (!field || !help) { if (msg) setBanner(msg, true); return; }
+  if (!msg) { help.textContent = help.dataset.desktop || PAYOUT_HELP; help.classList.remove("bad"); help.removeAttribute("role"); return; }
+  field.setAttribute("aria-invalid", "true"); field.focus();
+  help.textContent = msg; help.classList.add("bad"); help.setAttribute("role", "alert");
+};
 let searchPayout = "";   // the payout address in use when the search was started (a valid one is required to start)
 // `record` (desktop app, native engine): the claim in progress kept by the main process (electron/claim-supervisor.js).
 // With it, the UTXOs and the signed transaction are stored in the record before anything is submitted, and the outcome
@@ -1369,10 +1419,10 @@ const wireSearch = () => {
     // A valid payout address is required: there is no built-in fallback. The address used at Start is kept for the claim.
     {
       const pay = $("user-payout-address").value.trim();
-      if (!isLikelyBitcoinAddress(pay)) {
-        $("user-payout-address").setAttribute("aria-invalid", "true");
-        $("user-payout-address").focus();
-        setBanner("Enter your payout address first: a found prize is paid to it, and to nothing else.", true);
+      // checksum included: a typo is caught now, not when a key is found and the claim cannot be built to it
+      if (!(await isValidBitcoinAddress(pay))) {
+        payoutProblem(pay ? "This is not a valid Bitcoin address (a character is probably mistyped). Check it: the prize is paid to it and to nothing else."
+                          : "Enter your payout address first: a found prize is paid to it, and to nothing else.");
         startBtn.disabled = false;
         return;
       }
@@ -1553,6 +1603,7 @@ const wireSearch = () => {
     // Clear a stale invalid flag as soon as the user edits, so the red
     // border/text doesn't stick after they start fixing the address.
     $("user-payout-address").removeAttribute("aria-invalid");
+    payoutProblem(null);
     // Persist what the user types (link-param prefills assign .value and so
     // never fire this — only the device owner's own typing updates storage).
     const typed = $("user-payout-address").value.trim();
@@ -1694,7 +1745,16 @@ const wireTabVisibilityNotice = () => {
   }
 };
 
+// The desktop app says what it really does (no "your browser", no WebGPU): an element's data-desktop text replaces its
+// text there. The browser page keeps the text in the HTML.
+const DESKTOP_APP = typeof window !== "undefined" && !!window.krackpotApp;
+const applyDesktopWording = () => {
+  if (!DESKTOP_APP) return;
+  for (const el of document.querySelectorAll("[data-desktop]")) el.textContent = el.dataset.desktop;
+};
+
 const main = async () => {
+  applyDesktopWording();
   // The claim's third-party libraries: check them now (locally, no network, when vendored), not on the day a key is found.
   // A claim watch in progress when the app last closed continues here (read-only; nothing is re-submitted).
   try {

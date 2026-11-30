@@ -121,6 +121,7 @@ const pageUrl = () => {
   const q = new URLSearchParams({ console: '1' });
   if (cfg.autoStartSearch && isValidBitcoinAddress(cfg.pay) && !(claims && claims.busy())) { q.set('autostart', '1'); q.set('pay', cfg.pay); }
   if (cfg.throttle < 100) q.set('throttle', String(cfg.throttle));
+  if (fallbackNow) q.set('native', 'failed');   // this launch runs the fallback engine because the NVIDIA one failed
   return `${web.origin}/?${q}`;
 };
 
@@ -465,16 +466,16 @@ function readClaimCopies() {
   return copiesRunning;
 }
 const copiesSummary = (r) => r.total === 0
-  ? `No copies on the claim relays (${r.relaysOk} of ${r.relays} answered).`
-  : `${r.claims} prize claim cop${r.claims === 1 ? 'y' : 'ies'}${r.claims ? ` (puzzle ${r.puzzles.join(', ')})` : ''}, ${r.rehearsals} rehearsal${r.rehearsals === 1 ? '' : 's'}` +
+  ? `No backup copies on the claim relays (${r.relaysOk} of ${r.relays} answered).`
+  : `${r.claims} backup cop${r.claims === 1 ? 'y' : 'ies'} of a prize claim${r.claims ? ` (puzzle ${r.puzzles.join(', ')})` : ''}, ${r.rehearsals} from claim drill${r.rehearsals === 1 ? '' : 's'}` +
     `${r.unreadable ? `, ${r.unreadable} not readable with this key` : ''} (${r.relaysOk} of ${r.relays} relays answered).`;
 function readClaimCopiesFromTray() {
   readClaimCopies().then((r) => dialog.showMessageBox({
-    type: r.claims ? 'warning' : 'info', title: 'BTC Puzzle Box: claim copies', message: copiesSummary(r),
-    detail: r.claims ? 'A prize claim copy holds signed transactions that pay your address. Open the report; submit one only PRIVATELY (Slipstream, Shield, a miner), never to a public explorer.' : 'The full list is in the report.',
+    type: r.claims ? 'warning' : 'info', title: 'BTC Puzzle Box: backup copies', message: copiesSummary(r),
+    detail: r.claims ? 'A backup copy of a prize claim holds signed transactions that pay your address. Open the report; submit one only PRIVATELY (Slipstream, Shield, a miner), never to a public explorer.' : 'The full list is in the report.',
     buttons: ['OK', 'Open report'], defaultId: 0,
   }).then(({ response }) => { if (response === 1) shell.openPath(r.reportFile); }))
-    .catch((e) => dialog.showErrorBox('BTC Puzzle Box: claim copies', e.message));
+    .catch((e) => dialog.showErrorBox('BTC Puzzle Box: backup copies', e.message));
 }
 
 // ---------------------------------------------------------------- claims in progress
@@ -505,6 +506,13 @@ async function puzzleAddress(n) {
 function startClaims() {
   // the preload asks which bridges to expose (the window only ever loads the app's own page: will-navigate checks it)
   ipcMain.on('app:native-engine', (e) => { e.returnValue = !!useNative; });
+  // the page's "Restart the app and try again" (the GPU engine did not start): a restart that waits for a claim in progress
+  ipcMain.handle('app:restart', (e) => {
+    if (!e || !e.senderFrame || !sameOrigin(String(e.senderFrame.url || ''))) throw new Error('untrusted sender');
+    const deferred = !!(claims && claims.busy());
+    relaunch();
+    return deferred ? 'deferred' : 'restarting';
+  });
   const store = createClaimStore({ dir: path.join(app.getPath('userData'), 'claims'), isValidAddress: isValidBitcoinAddress, log: (l) => console.log(`[Krackpot] ${l}`) });
   const pageWc = () => (win && !win.isDestroyed() && !win.webContents.isDestroyed() ? win.webContents : null);
   claims = createClaimSupervisor({
@@ -594,7 +602,7 @@ function refresh() {
     { label: claimKey ? `Claim key: ${claimKey.npub.slice(0, 12)}…${claimKey.npub.slice(-6)}${backupState(claimKey.file) ? ' (copy saved)' : ' (NO COPY SAVED YET)'}` : 'Claim key: none (no backup copy)', enabled: false },
     ...(claimKey ? [{ label: 'Save a copy of the claim key…', click: () => saveClaimKeyCopy().catch((e) => dialog.showErrorBox('BTC Puzzle Box: claim key copy', e.message)) },
                     { label: 'Restore a saved claim key…', click: () => restoreClaimKey().catch((e) => dialog.showErrorBox('BTC Puzzle Box: restore claim key', e.message)) },
-                    { label: 'Check for claim copies (asks the claim relays)…', click: readClaimCopiesFromTray }] : []),
+                    { label: 'Check for backup copies (asks the claim relays)…', click: readClaimCopiesFromTray }] : []),
     ...(claimKey ? [{ label: 'Open claim key folder (back it up offline)', click: () => shell.openPath(path.dirname(claimKey.file)) }] : []),
     ...(cfg.lastDrill ? [{ label: `Last claim drill: ${cfg.lastDrill.ok ? 'passed' : 'FAILED'} ${String(cfg.lastDrill.summary).split(' ')[0]}, ${String(cfg.lastDrill.at).slice(0, 10)}`, enabled: false }] : []),
     { type: 'separator' },
@@ -721,7 +729,7 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('app:open-copies-report', (e, file) => {
     if (!e || !e.senderFrame || !String(e.senderFrame.url || '').startsWith(`${web.origin}/`)) throw new Error('untrusted sender');
-    if (typeof file !== 'string' || path.dirname(path.resolve(file)) !== copiesDir()) throw new Error('not a claim copies report');
+    if (typeof file !== 'string' || path.dirname(path.resolve(file)) !== copiesDir()) throw new Error('not a backup copies report');
     return shell.openPath(file);
   });
   ipcMain.handle('app:open-drill-report', (e, file) => {
