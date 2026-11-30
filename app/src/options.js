@@ -70,6 +70,7 @@ async function render(s) {
     + (s.engineFixed ? " Set by PUZZLEBOX_ENGINE, so it cannot be changed here." : "");
 
   $("opt-webgpu").hidden = s.engineRunning !== "webgpu";
+  $("opt-gpuMode-box").hidden = !s.gpuModes.length;
   if (s.gpuModes.length) { $("opt-gpuMode").value = s.gpuMode; $("opt-gpuMode").disabled = busy || s.gpuModeFixed; }
 
   const bar = $("opts-restart");

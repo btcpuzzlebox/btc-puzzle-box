@@ -533,9 +533,11 @@
           <p class="opt-now" id="opt-engine-now"></p>
         </fieldset>
         <div class="opt-webgpu" id="opt-webgpu" hidden>
-          <label class="opt-select-label" for="opt-gpuMode">GPU mode</label>
-          <select id="opt-gpuMode" aria-describedby="opt-gpuMode-help"></select>
-          <p class="opt-help" id="opt-gpuMode-help">How Chromium reaches your graphics card. Automatic tries each mode until one works.</p>
+          <div class="opt-webgpu" id="opt-gpuMode-box" hidden><!-- Linux only: Windows has no GPU modes -->
+            <label class="opt-select-label" for="opt-gpuMode">GPU mode</label>
+            <select id="opt-gpuMode" aria-describedby="opt-gpuMode-help"></select>
+            <p class="opt-help" id="opt-gpuMode-help">How Chromium reaches your graphics card. Automatic tries each mode until one works.</p>
+          </div>
           <button type="button" class="btn-secondary" id="opt-gpuDiagnostics">Open GPU diagnostics</button>
         </div>
       </section>

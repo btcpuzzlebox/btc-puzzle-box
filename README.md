@@ -47,6 +47,17 @@ the odds are tiny.
 
 Your data (settings, claim key, search records, any key found) stays in `~/.config/BTC Puzzle Box/`.
 
+## Windows (preview)
+
+A Windows build runs the WebGPU engine only: there is no native CUDA engine (and so no vanity search) on Windows
+yet, and it is much slower than the Linux app on an NVIDIA card. Chromium reaches the GPU through Direct3D 12, so
+there are no GPU modes to pick. Start at login uses Windows' own login item. The build is not code-signed, so
+Windows SmartScreen warns about an unknown publisher.
+
+Build it on Ubuntu with `npm run dist:win`: `dist/btc-puzzle-box-<version>-win-x64.zip`, unzip it anywhere and run
+`btc-puzzle-box.exe`. `npm run dist:win:installer` makes an installer (`…-setup.exe`) and needs Wine
+(`sudo apt install wine64`).
+
 ## Build from source (Ubuntu 26.04)
 
 ```bash

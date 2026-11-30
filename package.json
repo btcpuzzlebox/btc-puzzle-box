@@ -20,6 +20,8 @@
     "release:sums": "node scripts/release-sums.mjs",
     "dist": "npm run build:native && electron-builder --linux deb AppImage",
     "dist:deb": "npm run build:native && electron-builder --linux deb",
+    "dist:win": "electron-builder --win zip",
+    "dist:win:installer": "electron-builder --win nsis",
     "vendor:claim": "node scripts/vendor-claim-libs.mjs",
     "vendor:check": "node scripts/vendor-claim-libs.mjs --check",
     "rehearse": "node scripts/claim-rehearsal.mjs",
@@ -75,20 +77,45 @@
       "icon": "build/icon.png",
       "maintainer": "BTC Puzzle Box <btcpuzzlebox@proton.me>",
       "synopsis": "Bitcoin puzzle and vanity address search on your GPU",
-      "syncDesktopName": true
+      "syncDesktopName": true,
+      "extraResources": [
+        {
+          "from": "native/build/puzzlebox-cuda",
+          "to": "native/puzzlebox-cuda"
+        }
+      ]
     },
-    "extraResources": [
-      {
-        "from": "native/build/puzzlebox-cuda",
-        "to": "native/puzzlebox-cuda"
-      }
-    ],
     "deb": {
       "fpm": [
         "--replaces=puzzlebox",
         "--conflicts=puzzlebox",
         "--provides=puzzlebox"
       ]
+    },
+    "win": {
+      "target": [
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "btc-puzzle-box-${version}-win-x64.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "BTC Puzzle Box",
+      "artifactName": "btc-puzzle-box-${version}-setup.${ext}"
     }
   }
 }

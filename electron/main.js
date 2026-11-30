@@ -62,6 +62,9 @@ const PROFILES = {
   native: { features: [], switches: [] },
 };
 const ORDER = Object.keys(PROFILES);
+// The modes are Linux's way to reach the GPU (Vulkan, X11/Wayland). On Windows, Chromium's own default (D3D12) is used:
+// no modes, no switching, nothing to pin.
+const GPU_MODES = process.platform === 'linux';
 
 const envProfile = process.env.PUZZLEBOX_GPU_PROFILE;
 const profileLocked = !!envProfile || cfg.gpu.locked;
@@ -80,8 +83,8 @@ if (useNative) {
 } else {
   sw('enable-unsafe-webgpu');
   sw('ignore-gpu-blocklist');
-  if (PROFILES[profile].features.length) sw('enable-features', PROFILES[profile].features.join(','));
-  for (const [k, v] of PROFILES[profile].switches) sw(k, v);
+  if (GPU_MODES && PROFILES[profile].features.length) sw('enable-features', PROFILES[profile].features.join(','));
+  if (GPU_MODES) for (const [k, v] of PROFILES[profile].switches) sw(k, v);
 }
 if (process.env.PUZZLEBOX_EXTRA_FLAGS) {
   for (const f of process.env.PUZZLEBOX_EXTRA_FLAGS.split(/\s+/).filter(Boolean)) {
@@ -148,7 +151,7 @@ function onLogLine(raw) {
 }
 
 function handleGpuOk() {
-  if (useNative || profileLocked) return;
+  if (useNative || profileLocked || !GPU_MODES) return;
   if (cfg.gpu.profile !== profile || cfg.gpu.tried.length) {
     cfg.gpu = { profile, tried: [], locked: false };
     save();
@@ -156,7 +159,7 @@ function handleGpuOk() {
 }
 
 function handleGpuFailure(raw) {
-  if (useNative || profileLocked) return;
+  if (useNative || profileLocked || !GPU_MODES) return;
   const tried = [...new Set([...cfg.gpu.tried, profile])];
   const next = ORDER.find((p) => !tried.includes(p));
   if (next) {
@@ -292,11 +295,13 @@ function showWindow() {
   win.focus();
 }
 
-// ---------------------------------------------------------------- login autostart (.desktop file)
+// ---------------------------------------------------------------- login autostart
+// Linux: a .desktop file in ~/.config/autostart. Windows: Electron's login item (the Run key), started with --hidden.
+const LOGIN_ITEM = process.platform === 'win32';
 const AUTOSTART_DIR = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'autostart');
 const AUTOSTART_FILE = path.join(AUTOSTART_DIR, 'btc-puzzle-box.desktop');
 const OLD_AUTOSTART_FILE = path.join(AUTOSTART_DIR, 'krackpot.desktop');   // from before the rename
-const loginAutostartOn = () => fs.existsSync(AUTOSTART_FILE);
+const loginAutostartOn = () => (LOGIN_ITEM ? app.getLoginItemSettings().openAtLogin : fs.existsSync(AUTOSTART_FILE));
 function writeAutostart() {
   fs.mkdirSync(AUTOSTART_DIR, { recursive: true });
   const exe = process.env.APPIMAGE || process.execPath;
@@ -306,11 +311,13 @@ function writeAutostart() {
 }
 // An autostart entry made before the rename points at the old program path: replace it with one for this app.
 function migrateAutostart() {
+  if (LOGIN_ITEM) return;
   try { if (fs.existsSync(OLD_AUTOSTART_FILE)) { writeAutostart(); fs.rmSync(OLD_AUTOSTART_FILE, { force: true }); } }
   catch (e) { console.error('[PuzzleBox] could not move the login autostart entry:', e.message); }
 }
 function setLoginAutostart(on) {
   try {
+    if (LOGIN_ITEM) { app.setLoginItemSettings({ openAtLogin: on, args: ['--hidden'] }); return { ok: true }; }
     if (on) writeAutostart();
     else { fs.rmSync(AUTOSTART_FILE, { force: true }); fs.rmSync(OLD_AUTOSTART_FILE, { force: true }); }
     return { ok: true };
@@ -574,14 +581,14 @@ const gpuModeOf = (locked, name) => (locked ? name : 'auto');
 function settingsState() {
   const restartNeeded = [];
   if (!process.env.PUZZLEBOX_ENGINE && savedEngine() !== engineCfg) restartNeeded.push('engine');
-  if (!useNative && !envProfile && gpuModeOf(cfg.gpu.locked, cfg.gpu.profile) !== gpuModeOf(profileLocked, profile)) restartNeeded.push('gpuMode');
+  if (!useNative && GPU_MODES && !envProfile && gpuModeOf(cfg.gpu.locked, cfg.gpu.profile) !== gpuModeOf(profileLocked, profile)) restartNeeded.push('gpuMode');
   if (!useNative && pageGpuLoad !== null && cfg.throttle !== pageGpuLoad) restartNeeded.push('gpuLoad');
   return {
     autoStartSearch: !!cfg.autoStartSearch, startHidden: !!cfg.startHidden, launchAtLogin: loginAutostartOn(), keepAwake: !!cfg.keepAwake,
     gpuLoad: cfg.throttle, gpuLoads: GPU_LOADS, gpuLoadLive: useNative,
     engine: savedEngine(), engineRunning: useNative ? 'native' : 'webgpu', engineFixed: !!process.env.PUZZLEBOX_ENGINE,
     nativeAvailable: !!nativeBin, nativeFailed: fallbackNow,
-    gpuMode: gpuModeOf(cfg.gpu.locked, cfg.gpu.profile), gpuModes: useNative ? [] : ORDER, gpuModeFixed: !!envProfile,
+    gpuMode: gpuModeOf(cfg.gpu.locked, cfg.gpu.profile), gpuModes: useNative || !GPU_MODES ? [] : ORDER, gpuModeFixed: !!envProfile,
     restartNeeded, searching: status.phase === 'searching', claimBusy: !!(claims && claims.busy()),
   };
 }
