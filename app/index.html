@@ -61,12 +61,13 @@
 </svg>
     <span class="brand-name">BTC Puzzle Box</span>
   </a>
-  <!-- Tabs (app/src/tabs.js): one window, three panels; the URL hash names the open one (#puzzle, #vanity, #options).
+  <!-- Tabs (app/src/tabs.js): one window, four panels; the URL hash names the open one (#puzzle, #vanity, #options, #about).
        A dot on a tab means its search is running, which it keeps doing while another tab is open. -->
   <nav class="tabs" role="tablist" aria-label="Sections">
     <button type="button" class="tab" role="tab" id="tab-puzzle" aria-controls="panel-puzzle" aria-selected="true"><span id="brand-puzzle">Puzzle 71</span></button>
     <button type="button" class="tab" role="tab" id="tab-vanity" aria-controls="panel-vanity" aria-selected="false" tabindex="-1">Vanity</button>
     <button type="button" class="tab" role="tab" id="tab-options" aria-controls="panel-options" aria-selected="false" tabindex="-1">Options</button>
+    <button type="button" class="tab" role="tab" id="tab-about" aria-controls="panel-about" aria-selected="false" tabindex="-1">About</button>
   </nav>
 </header>
 
@@ -475,11 +476,56 @@
     <p>The app's settings will move here. Until then, they are in the tray menu: engine, GPU load, auto-start, start at login, and keeping the computer awake while searching.</p>
   </div>
 </div>
+
+<!-- About: what the app is, where its code and guide live, how to reach the author, and the tip address.
+     Links open in the system browser or mail app (electron/main.js). -->
+<div id="panel-about" class="tab-panel" role="tabpanel" aria-labelledby="tab-about" hidden>
+  <div class="about">
+    <h2>About BTC Puzzle Box</h2>
+    <p class="about-lede">BTC Puzzle Box puts your graphics card to work on the Bitcoin puzzles: addresses funded in 2015 whose
+      private keys lie in known ranges. If it finds a key, it builds the claim on this computer and pays the prize to
+      your own address. It is free, open source, and has no account or server of its own.</p>
+
+    <dl class="about-links">
+      <div>
+        <dt>Source code</dt>
+        <dd><a href="https://github.com/btcpuzzlebox/btc-puzzle-box" target="_blank" rel="noopener">github.com/btcpuzzlebox/btc-puzzle-box</a></dd>
+      </div>
+      <div>
+        <dt>User guide</dt>
+        <dd><a href="https://github.com/btcpuzzlebox/btc-puzzle-box#for-users" target="_blank" rel="noopener">Install, first start and everyday use</a></dd>
+      </div>
+      <div>
+        <dt>Contact</dt>
+        <dd><a href="mailto:btcpuzzlebox@proton.me">btcpuzzlebox@proton.me</a></dd>
+      </div>
+      <div>
+        <dt>License</dt>
+        <dd><a href="https://github.com/btcpuzzlebox/btc-puzzle-box/blob/main/LICENSE" target="_blank" rel="noopener">MIT</a>, with no warranty. The odds are tiny and the electricity is real.</dd>
+      </div>
+    </dl>
+
+    <section class="about-tips" aria-labelledby="about-tips-title">
+      <h3 id="about-tips-title">Tips</h3>
+      <p>If the app is useful to you, a tip in Bitcoin keeps it going. Check the address in your wallet before you send.</p>
+      <div class="tip-box">
+        <!-- app/icons/tip-qr.svg encodes bitcoin:<this address>. Remake it if the address changes:
+             qrencode -t SVG --svg-path --rle -l M -m 2 -s 6 --foreground=2a1b2e --background=f3e9f0 -o app/icons/tip-qr.svg "bitcoin:ADDRESS" -->
+        <img class="tip-qr" src="icons/tip-qr.svg" width="148" height="148" alt="QR code of the tip address, for a phone wallet">
+        <div class="tip-side">
+          <p class="tip-addr" id="tip-address" translate="no">bc1qwertyu2y7g965wa83k7frlttghauu8esjk8taa</p>
+          <button type="button" class="btn-secondary" id="copy-tip-address">Copy address</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
 </main>
 
 
 <script type="module" src="src/tabs.js"></script>
 <script type="module" src="src/main.js"></script>
 <script type="module" src="src/vanity.js"></script>
+<script type="module" src="src/about.js"></script>
 </body>
 </html>

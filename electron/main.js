@@ -230,13 +230,15 @@ function createWindow() {
   // The page retitles itself "Paused" when hidden; the search keeps running, so keep a fixed title.
   win.on('page-title-updated', (e) => e.preventDefault());
 
+  // web links go to the system browser, mailto: to the mail app (the About tab's Contact); nothing else leaves
+  const opensOutside = (url) => /^(https:\/\/|mailto:)/.test(url);
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url === `${web.origin}/vanity.html`) showVanityTab();   // an old link: the vanity page is a tab now
-    else if (/^https:\/\//.test(url)) shell.openExternal(url);
+    else if (opensOutside(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
   // compare real origins: a prefix test lets "http://127.0.0.1:4001@evil.example/" or another port through
-  win.webContents.on('will-navigate', (e, url) => { if (!sameOrigin(url)) { e.preventDefault(); if (/^https:\/\//.test(url)) shell.openExternal(url); } });
+  win.webContents.on('will-navigate', (e, url) => { if (!sameOrigin(url)) { e.preventDefault(); if (opensOutside(url)) shell.openExternal(url); } });
 
   win.once('ready-to-show', () => { if (!startHidden) win.show(); refresh(); });
   win.on('minimize', () => { win.hide(); onHidden(); });

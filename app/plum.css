@@ -364,3 +364,29 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .opts { max-width: 1000px; margin: 0 auto; padding: 28px 20px 40px; }
 .opts h2 { margin: 0 0 8px; font: 700 24px/1.2 var(--font-head); letter-spacing: -0.015em; }
 .opts p { margin: 0; max-width: 62ch; font-size: 15px; line-height: 1.6; color: var(--muted); }
+
+/* ---- About tab: quiet text and links; the tip address is the one thing set large ---- */
+.about { max-width: 1000px; margin: 0 auto; padding: 28px 20px 48px; }
+.about h2 { margin: 0 0 10px; font: 700 24px/1.2 var(--font-head); letter-spacing: -0.015em; }
+.about-lede { margin: 0; max-width: 64ch; font-size: 15px; line-height: 1.6; color: var(--soft); }
+.about-links { margin: 26px 0 0; max-width: 720px; border-top: 1px solid var(--line); }
+.about-links > div { display: grid; grid-template-columns: 9rem 1fr; gap: 4px 20px; padding: 13px 0; border-bottom: 1px solid var(--line); }
+.about-links dt { font: 500 14px/1.5 var(--font-body); color: var(--muted); }
+.about-links dd { margin: 0; font-size: 15px; line-height: 1.5; color: var(--soft); overflow-wrap: anywhere; }
+.about-links a { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.about-links a:hover { color: var(--text); }
+.about-tips { margin-top: 40px; max-width: 720px; }
+.about-tips h3 { margin: 0 0 6px; font: 700 18px/1.3 var(--font-head); }
+.about-tips > p:not(.tip-addr) { margin: 0; max-width: 60ch; font-size: 15px; line-height: 1.6; color: var(--muted); }
+.tip-box { display: flex; flex-wrap: wrap; align-items: center; gap: 18px 24px; margin-top: 16px; padding: 18px; border-radius: var(--r-card); background: var(--deep); }
+.tip-qr { flex: 0 0 auto; display: block; width: 148px; height: 148px; border-radius: 6px; image-rendering: pixelated; }
+.tip-side { flex: 1 1 240px; min-width: 0; }
+.tip-addr { margin: 0 0 14px; font: 600 15px/1.5 var(--font-mono); color: var(--accent); user-select: all; }
+.tip-addr span { margin-right: 0.9ch; }
+.tip-addr span:last-child { margin-right: 0; }
+.tip-addr span:nth-of-type(even) { color: var(--text); }
+.about-tips .btn-secondary { padding: 10px 16px; font-size: 14px; }
+@media (max-width: 640px) {
+  .about { padding: 20px 16px 36px; }
+  .about-links > div { grid-template-columns: 1fr; }
+}

@@ -25,8 +25,8 @@ test('Stop and Start are disabled while a search is in flight, and inputs lock',
   assert.match(js, /for \(const id of \["prefix", "suffix", "want", "type-p2pkh", "type-p2wpkh"\]\) \$\(id\)\.disabled = running/);
   assert.match(js, /\$\("ignore-case"\)\.disabled = running \|\|/);
 });
-test('Puzzle, Vanity and Options are tabs of the one window, each with its panel; both scripts load', () => {
-  for (const t of ['puzzle', 'vanity', 'options']) {
+test('Puzzle, Vanity, Options and About are tabs of the one window, each with its panel; both scripts load', () => {
+  for (const t of ['puzzle', 'vanity', 'options', 'about']) {
     assert.match(idx, new RegExp(`id="tab-${t}" aria-controls="panel-${t}"`));
     assert.match(idx, new RegExp(`<div id="panel-${t}" class="tab-panel" role="tabpanel" aria-labelledby="tab-${t}"`));
   }
