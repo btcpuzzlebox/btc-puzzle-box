@@ -85,7 +85,7 @@ body { min-height: 100vh; background: var(--bg); }
 #claim-status.critical { background: rgba(255, 154, 154, 0.1); border-color: var(--fail); }
 #result-banner { border-radius: var(--r-card); background: rgba(159, 220, 180, 0.08); border: 1px solid var(--pass); }
 #result-banner.fail { background: rgba(255, 154, 154, 0.08); border-color: var(--fail); }
-#gpu-info, #diag-report, #report-text { background: var(--deep); border-color: var(--line); border-radius: var(--r-ctl); }
+#gpu-info, #diag-report { background: var(--deep); border-color: var(--line); border-radius: var(--r-ctl); }
 table { border: 1px solid var(--line); border-radius: var(--r-card); }
 th { background: var(--deep); letter-spacing: 0; }
 
@@ -149,7 +149,7 @@ button { border-radius: var(--r-ctl); font-family: var(--font-body); font-weight
 button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--muted); border: 1px solid var(--line); box-shadow: none; filter: none; }
 .skip-link { background: var(--accent); color: var(--ink); border-radius: var(--r-ctl); }
 :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
-.linklike, .footer a, .faq-item a, .gpu-help a, #report-feedback a { color: var(--accent); }
+.linklike, .footer a, .faq-item a, .gpu-help a { color: var(--accent); }
 
 /* ---- Odds race ---- */
 .odds-head h2, .faq-inner h2 { font: 700 24px/1.2 var(--font-head); letter-spacing: -0.015em; }

@@ -200,10 +200,6 @@ const GPU_STATUS_TIMED_OUT = {
 // throws in Private Browsing. Those are exactly the branches written defensively and never met by
 // a real browser. The structural problem is that a report only exists when a device FAILS, while
 // the devices worth verifying on are the ones that pass.
-//
-// It also lets anyone contribute a full hardware report without having to fail first: adapter
-// limits, features, core counts and the multi-GPU flag are all things the rate table has had to
-// infer by arithmetic until now.
 const GPU_STATUS_DIAGNOSTIC = {
   title: "Diagnostics",
   lede:
@@ -358,88 +354,6 @@ const renderDiagnostics = async ({ adapter = null, coordinator: coord = null } =
 const diagRequested = () => {
   try { return new URLSearchParams(location.search).get("diag") === "1"; }
   catch { return false; }
-};
-
-// Copy a hardware report from a RUNNING search, so it carries keys/sec.
-//
-// WHY THIS IS NOT THE ?diag=1 PANEL. That path renders at init, before Start, so `coordinator` is
-// still null and the report has no SEARCH section: it produces everything except the one field the
-// rate table exists for. The obvious fix, re-rendering the panel after a run, is worse than the
-// bug. Showing #gpu-status triggers `.pane-right:has(> #gpu-status:not([hidden]))`, which sets
-// display:none on every sibling in the console, so the user would lose the Stop button and the
-// telemetry while the search kept running. Measured, not theorised.
-//
-// So the control lives on the telemetry panel and only ever READS state. It cannot affect the
-// search, and on a device that never starts one it is simply never revealed.
-const wireReportButton = () => {
-  const row = $("report-row");
-  const btn = $("copy-report");
-  if (!row || !btn) return;                 // cached index.html without the ids: degrade silently
-
-  btn.onclick = async () => {               // onclick, so a second Start cannot stack handlers
-    const say = (m) => { const el = $("report-feedback"); if (el) el.textContent = m; };
-    // Same message, with the handle as a real link. Built with createElement rather than
-    // innerHTML: the string is a hardcoded literal so there is nothing to inject, but this file
-    // assigns text through textContent everywhere else and an innerHTML here would be the one
-    // exception a future edit could interpolate into.
-    //
-    // target="_blank" IS NOT DECORATION HERE. This message only ever appears during a running
-    // search, so a same-tab navigation would destroy the search the user just ran to produce the
-    // report. rel matches the footer's existing external-link convention.
-    const sayLinked = (before, after) => {
-      const el = $("report-feedback");
-      if (!el) return;
-      const a = document.createElement("a");
-      a.href = "https://x.com/simonmales";
-      a.target = "_blank";
-      a.rel = "noopener";
-      a.textContent = "@simonmales";
-      el.replaceChildren(before, a, after);
-    };
-    let report;
-    try {
-      const diag = await import("./diagnostics.js");
-      const d = await diag.collectDiagnostics({
-        adapter: adapterRef,
-        coordinator,
-        context: `Report: running search\nGPU: ${$("m-gpu")?.textContent || "unknown"}`,
-      });
-      report = diag.formatDiagnostics(d);
-    } catch {
-      say("Could not build the report.");
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(report);
-      // "I'M BUILDING", present tense, and no promise that their card appears. Two earlier drafts
-      // failed on exactly that. "This is how the GPU table gets built" points at something the
-      // visitor has never seen, since the 43-row dataset is in CLAUDE.md and the repo is closed,
-      // and the only public table is four curated rows in the blog post. "I'll add your card" was
-      // worse, promising a visible outcome that cannot happen. The present tense is the honest
-      // version: it gives a reason to bother without claiming a result. Once the measured-rates
-      // page ships, "and I'll add your card" becomes true and verifiable, and can go back in.
-      sayLinked("Copied. Send it to ", " on X/Twitter please, I'm building a table of GPUs.");
-    } catch {
-      const ta = $("report-text");
-      if (!ta) { say("Copy failed."); return; }
-      ta.value = report;
-      ta.hidden = false;
-      ta.focus();
-      ta.select();
-      say("Copy blocked. Press Ctrl/Cmd+C.");
-    }
-  };
-};
-
-// Revealed on the first dispatch that produces a rate, and never hidden again for the session.
-// Before that the report would say "unavailable" for the only field worth collecting.
-let reportRowShown = false;
-const revealReportRow = (rate) => {
-  if (reportRowShown || rate === null || rate === undefined) return;
-  const row = $("report-row");
-  if (!row) return;
-  row.hidden = false;
-  reportRowShown = true;
 };
 
 const setBanner = (text, fail = false) => {
@@ -1458,7 +1372,6 @@ const wireSearch = () => {
           if (!KANGAROO) $("m-eta").textContent = formatEta(rangeEnd - rangeStart, rate);
           liveRung.update({ rate, rangeBig: rangeEnd - rangeStart });
           $("m-dispatch").textContent = fmt(dispatchKeys);
-          revealReportRow(rate);
           noteDispatch();
           if (CONSOLE_MODE) {
             const now = performance.now();
@@ -1823,7 +1736,6 @@ const main = async () => {
   }
 
   const startHandler = wireSearch();
-  wireReportButton();   // the button stays hidden until a rate exists; this only attaches it
   $("start-search").disabled = true;     // re-enabled after capability check passes
 
   // Pre-fill the form from link params NOW, before the (possibly multi-second) capability check.

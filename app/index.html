@@ -274,17 +274,6 @@
       <p id="gpu-note" class="field-help" role="status" aria-live="polite"></p>
     </section>
 
-    <!-- Report control. Revealed only once a rate exists, because the whole reason it is here
-         rather than on the refusal panel is to capture keys/sec, and currentRate() is null until
-         the first dispatch lands. Deliberately NOT the #gpu-status diagnostics panel: showing that
-         panel triggers `.pane-right:has(> #gpu-status:not([hidden]))`, which hides every sibling in
-         the console, so a user who ran a search to get a rate would lose the Stop button. -->
-    <div id="report-row" hidden>
-      <button id="copy-report" type="button" class="linklike">Copy hardware report</button>
-      <span id="report-feedback" role="status" aria-live="polite"></span>
-    </div>
-    <textarea id="report-text" readonly hidden aria-label="Hardware report"></textarea>
-
     <!-- Tab-visibility notice. Inserted by main.js only after a background gap
          over the threshold, at most once per session, and never once dismissed.
          Sits BELOW the tile grid on purpose: inserting it above pushes all six

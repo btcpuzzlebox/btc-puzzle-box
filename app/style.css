@@ -276,39 +276,6 @@ td.status-info { color: var(--second); font-weight: 700; }
 /* Tab-visibility notice. Transient by design: shown on return from a
    backgrounded tab, then gone. Never a persistent status indicator.
    Sits below the tile grid so appearing cannot shift the tiles. */
-/* Report control. Third-level at most: Start and Stop are the actions on this panel, and this is
-   an invitation to contribute a measurement. So it borrows .linklike (the same treatment as
-   "Re-check GPU" in the footer) and then drops to the panel's own quiet mono, matching the
-   feedback text beside it so the whole row reads as one aside rather than a button. A bordered
-   .btn-ghost here carried the same weight as "Run the check again", which was too loud. */
-#report-row {
-  display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-top: 12px;
-}
-#copy-report {
-  font: 500 12px/1.4 var(--font-mono); color: var(--muted);
-  /* --border, not --line: --line is #17130f, the same near-black as --text, so using it here made
-     the underline darker than the text it was meant to de-emphasise. A hairline that recedes is
-     the point. */
-  text-decoration-color: var(--border);
-}
-/* Colour on hover only, so it is discoverable as interactive without advertising itself at rest. */
-#copy-report:hover { color: var(--accent-ink); text-decoration-color: currentColor; filter: none; }
-#report-feedback { font: 500 12px/1.4 var(--font-mono); color: var(--muted); }
-/* The handle is a real link, so it gets the site's link colour rather than inheriting --muted
-   and looking like plain text. */
-#report-feedback a {
-  color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px;
-  transition: filter 0.15s ease;
-}
-#report-feedback a:hover { filter: brightness(1.1); }
-#report-text {
-  display: block; width: 100%; height: 170px; margin-top: 10px;
-  border: 1px solid var(--border); border-radius: 11px; background: var(--panel2);
-  padding: 12px 14px; color: var(--soft); font: 500 11px/1.5 var(--font-mono);
-  resize: vertical; outline: none;
-}
-#report-text:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
-
 #tab-pause-notice {
   margin: 12px 0 0;
   background: var(--panel2);
