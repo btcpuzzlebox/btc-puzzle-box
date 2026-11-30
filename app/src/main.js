@@ -26,6 +26,7 @@ import { searchWGSL }        from "./shaders/search.js";
 import { createLifetimeCounter } from "./lifetime.js";
 import { initGpuPanel } from "./gpu-panel.js";
 import { initPuzzlePicker } from "./puzzle-picker.js";
+import { createSolvedWatch } from "./solved-watch.js";
 import { cachedUtxos } from "./puzzle-select.js";
 import { createCoverage, describeChance, COVERAGE_BUCKETS } from "./coverage.js";
 import { PUZZLE_NUMBER, SEARCH_METHOD } from "./config.js";
@@ -497,10 +498,41 @@ if (KANGAROO) { for (const id of ["coverage", "odometer"]) { const c = document.
 
 // Which puzzle to search (the choice is read by config.js at load; switching reloads the page).
 const bundledUtxos = (a) => (PUZZLE_UTXOS.addresses && PUZZLE_UTXOS.addresses[a]) || [];
+let picker = null;
 try {
-  initPuzzlePicker({ storage: lifetimeStore, bundled: bundledUtxos, log: (l) => console.log(l),
+  picker = initPuzzlePicker({ storage: lifetimeStore, bundled: bundledUtxos, log: (l) => console.log(l),
     isSearching: () => { const b = document.getElementById("stop-search"); return !!b && !b.disabled; } });
 } catch (e) { console.warn("puzzle picker:", e); }
+
+// Someone else solving the puzzle being searched: any new spend from its address needs its private key. The search is
+// stopped (there is nothing left to find), the user is told, and the next open puzzle is offered. Our own claim spends
+// the address too, so the watch is silenced once a claim starts (claimStarted).
+let claimStarted = false;
+const nextOpenPuzzle = () => {
+  const b = picker ? picker.balances() : new Map();
+  const open = [...b].filter(([n, sats]) => n !== PUZZLE_NUMBER && typeof sats === "bigint" && sats > 0n).map(([n]) => n).sort((x, y) => x - y);
+  return open.find((n) => n > PUZZLE_NUMBER) ?? open[0] ?? null;
+};
+const onSolved = (e) => {
+  const stop = document.getElementById("stop-search");
+  if (stop && !stop.disabled) stop.click();
+  const msg = e.kind === "spending"
+    ? `Someone is claiming puzzle #${PUZZLE_NUMBER} right now: a transaction spending its prize is in the mempool. Only the holder of its private key can do that.`
+    : `Puzzle #${PUZZLE_NUMBER} was solved by someone else: its prize was spent${e.empty ? " and its address is empty" : ""}.`;
+  terminalLog(`CLAIM critical ${e.kind === "spending" ? "puzzle-spending" : "puzzle-solved"} ${msg} The search was stopped.`);
+  const box = document.getElementById("solved-alert");
+  if (!box) return;
+  const next = nextOpenPuzzle();
+  box.hidden = false;
+  box.querySelector("#solved-text").textContent = `${msg} The search was stopped.${next ? ` The next open puzzle is #${next}.` : ""}`;
+  const btn = box.querySelector("#solved-switch");
+  btn.hidden = !next || !picker;
+  if (next) { btn.textContent = `Switch to #${next}`; btn.onclick = () => picker && picker.switchTo(next); }
+};
+try {
+  const solvedWatch = createSolvedWatch({ address: TARGET_ADDRESS, isOurs: () => claimStarted, onEvent: onSolved });
+  solvedWatch.start();
+} catch (e) { console.warn("solved watch:", e); }
 
 // Console calling card. The repo is closed, so the audit surface is the
 // unminified source shipped to the browser. Anyone who opens devtools gets
@@ -887,6 +919,7 @@ const claimStatusLevelRank = (l) => ({ info: 0, success: 1, warn: 2, critical: 3
 
 let searchPayout = "";   // the payout address in use when the search was started (a valid one is required to start)
 const runClaim = async ({ priv, hex, addr, userPayoutAddress }) => {
+  claimStarted = true;   // our own claim spends the prize: the solved watch must not report it
   // FIRST, before anything that can fail: log and persist the key. Every path
   // below (missing snapshot, build error, offline, submit failure) can lose the
   // tx and still be recovered from the key alone, so the key must outlive them.

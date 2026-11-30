@@ -53,6 +53,8 @@ function parseClaimLine(rawLine) {
 }
 const CLAIM_TITLES = {
   'lost-race': 'BTC Puzzle Box ALERT: the prize may have been taken',
+  'puzzle-solved': 'BTC Puzzle Box: this puzzle was solved by someone else',
+  'puzzle-spending': 'BTC Puzzle Box: someone is claiming this puzzle right now',
   confirmed: 'BTC Puzzle Box: claim confirmed',
   final: 'BTC Puzzle Box: claim final',
   stalled: 'BTC Puzzle Box: claim not confirming yet',
@@ -65,7 +67,7 @@ function claimNotification(c) {
     title: CLAIM_TITLES[c.kind] || `BTC Puzzle Box: claim ${c.kind}`,
     body: c.msg.length > 230 ? `${c.msg.slice(0, 227)}...` : c.msg,
     urgency: c.level === 'critical' ? 'critical' : 'normal',
-    raise: c.kind === 'lost-race',
+    raise: c.kind === 'lost-race' || c.kind === 'puzzle-solved' || c.kind === 'puzzle-spending',
   };
 }
 

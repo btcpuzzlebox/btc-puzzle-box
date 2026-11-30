@@ -93,7 +93,7 @@ export const initPuzzlePicker = ({ storage = window.localStorage, isSearching = 
     captureUtxos(TARGET_ADDRESS, { storage }).then((r) => log(`puzzle #${PUZZLE_NUMBER} UTXOs: ${r.note}`)).catch(() => {});
   }
 
-  sel.addEventListener("change", async () => {
+  const onChange = async () => {
     const n = Number(sel.value);
     if (n === PUZZLE_NUMBER) return;
     if (isSearching()) { sel.value = String(PUZZLE_NUMBER); say("Stop the search first, then pick another puzzle.", true); return; }
@@ -103,5 +103,11 @@ export const initPuzzlePicker = ({ storage = window.localStorage, isSearching = 
     if (!r.ok) { sel.value = String(PUZZLE_NUMBER); say(r.why, true); return; }
     say(`Switching to puzzle #${n}…`);
     location.reload();
-  });
+  };
+  sel.addEventListener("change", onChange);
+  return {
+    balances: () => new Map(balances),
+    // the same path as choosing in the list (stop check, prize outputs fetched and verified, then reload)
+    switchTo: (n) => { if (!PUZZLES.has(n)) return; sel.value = String(n); onChange(); },
+  };
 };
