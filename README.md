@@ -169,3 +169,11 @@ anyone's private keys on a server. A key it finds stays on your computer, and th
 address you enter. To claim a prize it talks to public block explorers (mempool.space, blockstream.info), two
 private mining pools (Rebar Shield, MARA Slipstream) and Nostr relays (for the encrypted backup copy); nothing else
 leaves your computer. Use it at your own risk.
+
+## Tips
+
+If BTC Puzzle Box is useful to you, tips are welcome at this Bitcoin address:
+
+```
+bc1qwertyu2y7g965wa83k7frlttghauu8esjk8taa
+```
