@@ -12,6 +12,10 @@ const dist = () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "kp-dist-"));
   fs.writeFileSync(path.join(d, "btc-puzzle-box_9.1.0_amd64.deb"), "deb bytes");
   fs.writeFileSync(path.join(d, "BTC Puzzle Box-9.1.0.AppImage"), "appimage bytes");
+  fs.writeFileSync(path.join(d, "btc-puzzle-box-9.1.0-setup.exe"), "installer bytes");
+  fs.writeFileSync(path.join(d, "btc-puzzle-box-9.1.0-setup.exe.blockmap"), "blockmap");
+  fs.writeFileSync(path.join(d, "btc-puzzle-box-9.1.0-setup.__uninstaller.exe"), "uninstaller");
+  fs.writeFileSync(path.join(d, "btc-puzzle-box-9.1.0-win-x64.zip"), "zip bytes");
   fs.writeFileSync(path.join(d, "btc-puzzle-box_9.0.0_amd64.deb"), "old");
   fs.writeFileSync(path.join(d, "builder-debug.yml"), "x");
   return d;
@@ -19,10 +23,10 @@ const dist = () => {
 
 test("checksums cover exactly this version's packages and pass sha256sum --check", () => {
   const d = dist();
-  assert.deepEqual(releaseFiles(d, "9.1.0"), ["BTC Puzzle Box-9.1.0.AppImage", "btc-puzzle-box_9.1.0_amd64.deb"]);
+  assert.deepEqual(releaseFiles(d, "9.1.0"), ["BTC Puzzle Box-9.1.0.AppImage", "btc-puzzle-box-9.1.0-setup.exe", "btc-puzzle-box-9.1.0-win-x64.zip", "btc-puzzle-box_9.1.0_amd64.deb"]);
   writeSums({ dir: d, version: "9.1.0", out: () => {} });
   const text = fs.readFileSync(path.join(d, "SHA256SUMS"), "utf8");
-  assert.equal(text.trim().split("\n").length, 2); assert.ok(!text.includes("9.0.0"));
+  assert.equal(text.trim().split("\n").length, 4); assert.ok(!text.includes("9.0.0"));
   assert.match(execFileSync("sha256sum", ["--check", "SHA256SUMS"], { cwd: d, encoding: "utf8" }), /OK\n.*OK/);
   fs.writeFileSync(path.join(d, "btc-puzzle-box_9.1.0_amd64.deb"), "tampered");
   assert.throws(() => execFileSync("sha256sum", ["--check", "SHA256SUMS"], { cwd: d, stdio: "pipe" }));

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Release files for the current version: dist/SHA256SUMS lists the SHA-256 of its .deb and AppImage, so anyone who
+// Release files for the current version: dist/SHA256SUMS lists the SHA-256 of its .deb, AppImage and Windows installer and zip, so anyone who
 // downloads them can check they are intact (`sha256sum --check --ignore-missing SHA256SUMS`). With --sign it also
 // writes dist/SHA256SUMS.asc, an armored detached GPG signature of that list, made with your release key
 // (--key <id or email>, or RELEASE_GPG_KEY; gpg asks for the passphrase itself, this script never sees it).
@@ -17,7 +17,8 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const releaseFiles = (dir, version) => {
   let names = [];
   try { names = fs.readdirSync(dir); } catch { return []; }
-  return names.filter((n) => n.includes(version) && /\.(deb|AppImage)$/.test(n)).sort();
+  // Linux: .deb and AppImage; Windows: the installer (.exe) and the zip. Not the build's own side files (.blockmap, uninstaller).
+  return names.filter((n) => n.includes(version) && /\.(deb|AppImage|exe|zip)$/.test(n) && !n.includes("__uninstaller")).sort();
 };
 
 export const sha256 = (file) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
