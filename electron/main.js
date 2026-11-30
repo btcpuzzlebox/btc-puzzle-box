@@ -217,7 +217,7 @@ function createWindow() {
   win.on('page-title-updated', (e) => e.preventDefault());
 
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url === `${web.origin}/vanity.html`) openVanityWindow();
+    if (url === `${web.origin}/vanity.html`) showVanityTab();   // an old link: the vanity page is a tab now
     else if (/^https:\/\//.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
@@ -235,28 +235,17 @@ function createWindow() {
   win.loadURL(pageUrl());
 }
 
-// ---------------------------------------------------------------- vanity window
-// A window of its own: the puzzle page must stay alive (it holds the claim pipeline), so this never navigates it.
-// Closing the window ends a running vanity search (no invisible GPU load); minimising keeps it running.
-let vanityWin = null;
-function openVanityWindow() {
+// ---------------------------------------------------------------- vanity tab
+// The vanity search is a tab of the main window (app/src/tabs.js), never a page of its own: the puzzle page must stay
+// alive (it holds the claim pipeline), so this only sets the hash, which switches tabs without reloading. Like the
+// puzzle search, a vanity search keeps running while the window is hidden in the tray.
+function showVanityTab() {
   if (!useNative || !native.engine) {
     notify('BTC Puzzle Box', 'Vanity address search needs the native CUDA engine. Choose "Native CUDA" under Engine in the tray menu.');
     return;
   }
-  if (vanityWin && !vanityWin.isDestroyed()) { if (vanityWin.isMinimized()) vanityWin.restore(); vanityWin.show(); vanityWin.focus(); return; }
-  vanityWin = new BrowserWindow({
-    width: 980, height: 860, show: true, title: 'BTC Puzzle Box: vanity addresses', icon: asset('icon.png'),
-    backgroundColor: '#2a1b2e', autoHideMenuBar: true,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: false },
-  });
-  const w = vanityWin;
-  w.removeMenu();
-  w.on('page-title-updated', (e) => e.preventDefault());
-  w.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
-  w.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(`${web.origin}/vanity.html`)) { e.preventDefault(); if (/^https:\/\//.test(url)) shell.openExternal(url); } });
-  w.on('closed', () => { if (native.engine && native.engine.kind === 'vanity') native.engine.stopSearch(); if (vanityWin === w) vanityWin = null; });
-  w.loadURL(`${web.origin}/vanity.html`);
+  showWindow();
+  if (win && !win.isDestroyed()) win.webContents.executeJavaScript('location.hash = "#vanity"').catch(() => {});
 }
 
 function onHidden() {
@@ -352,8 +341,8 @@ async function startNativeEngine() {
   });
   setupVanity({
     ipcMain, engine: native.engine, appDir: ROOT,
-    getVanityWebContents: () => (vanityWin && !vanityWin.isDestroyed() ? vanityWin.webContents : null),
-    isTrustedUrl: (u) => u.startsWith(`${web.origin}/vanity.html`),
+    getVanityWebContents: () => (win && !win.isDestroyed() ? win.webContents : null),   // the Vanity tab of the main window
+    isTrustedUrl: (u) => u.startsWith(`${web.origin}/`),
     userDataDir: app.getPath('userData'),
     openFolder: (dir) => shell.openPath(dir),
     getThrottle: () => cfg.throttle,
@@ -500,7 +489,7 @@ function refresh() {
     ...(status.claim && status.claim.level !== 'info' ? [{ label: `Claim: ${status.claim.msg.slice(0, 70)}`, enabled: false }] : []),
     ...(status.gpu ? [{ label: `GPU: ${status.gpu.slice(0, 60)}`, enabled: false }] : []),
     { label: `Engine: ${useNative ? 'native CUDA' : 'WebGPU (browser)'}`, enabled: false },
-    { label: 'Vanity address search…', click: () => openVanityWindow() },
+    { label: 'Vanity address search…', click: () => showVanityTab() },
     { label: drillRunning ? 'Claim drill: running…' : 'Run claim drill (offline check of the claim)', enabled: !drillRunning, click: () => startClaimDrill('tray') },
     { label: claimKey ? `Claim key: ${claimKey.npub.slice(0, 12)}…${claimKey.npub.slice(-6)}${backupState(claimKey.file) ? ' (copy saved)' : ' (NO COPY SAVED YET)'}` : 'Claim key: none (no backup copy)', enabled: false },
     ...(claimKey ? [{ label: 'Save a copy of the claim key…', click: () => saveClaimKeyCopy().catch((e) => dialog.showErrorBox('BTC Puzzle Box: claim key copy', e.message)) },

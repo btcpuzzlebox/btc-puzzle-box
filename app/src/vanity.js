@@ -1,6 +1,7 @@
-// Vanity address page. All work happens in the native worker; this page takes the wish, shows the estimate,
+// Vanity tab of the main window. All work happens in the native worker; this panel takes the wish, shows the estimate,
 // drives Start/Stop and lists the keys (which the app has already saved to files).
 import { buildPlan, estimate, fmtDuration } from "./vanity-pattern.js";
+import { markRunning } from "./tabs.js";
 
 const api = typeof window !== "undefined" ? window.krackpotVanity : undefined;
 const $ = (id) => document.getElementById(id);
@@ -71,6 +72,7 @@ function syncButtons() {
   for (const id of ["prefix", "suffix", "want", "type-p2pkh", "type-p2wpkh"]) $(id).disabled = running;
   $("ignore-case").disabled = running || readType() === "p2wpkh";   // bech32 has one case
   $("busy-puzzle").hidden = !state.puzzleBusy;
+  markRunning("vanity", running);
 }
 const say = (t, bad = false) => { const m = $("message"); m.textContent = t; m.style.color = bad ? "var(--fail)" : ""; };
 
@@ -200,20 +202,39 @@ async function stop() {
   try { await api.stop(); } catch (e) { say(String(e && e.message || e), true); state.phase = "running"; syncButtons(); }
 }
 
+// ---------------------------------------------------------------- the GPU is busy with the puzzle search
+// Asks the app whether the puzzle (or kangaroo) search holds the GPU. Run when the tab opens, since it can start meanwhile.
+async function refreshBusy() {
+  if (!api || !state.ready) return;
+  try { const info = await api.info(); state.puzzleBusy = !!info.puzzleRunning; syncButtons(); } catch { /* engine news arrives as events */ }
+}
+// Stop puzzle search: presses the Puzzle tab's own Stop (its normal stop path), then waits for the GPU to be free.
+async function stopPuzzle() {
+  const btn = $("stop-puzzle"), puzzleStop = document.getElementById("stop-search");
+  btn.disabled = true; btn.textContent = "Stopping puzzle search…";
+  if (puzzleStop && !puzzleStop.disabled) puzzleStop.click();
+  for (let i = 0; i < 40 && state.puzzleBusy; i++) { await new Promise((r) => setTimeout(r, 500)); await refreshBusy(); }
+  btn.disabled = false; btn.textContent = "Stop puzzle search";
+  if (state.puzzleBusy) say("The puzzle search did not stop. Stop it on the Puzzle tab, then try again.", true);
+  else say("Puzzle search stopped. The GPU is free for a vanity search.");
+}
+
 // ---------------------------------------------------------------- boot
 async function boot() {
   for (const id of ["prefix", "suffix", "want", "ignore-case", "type-p2pkh", "type-p2wpkh"]) $(id).addEventListener("input", renderWish);
   $("start").addEventListener("click", start);
   $("stop").addEventListener("click", stop);
   $("open-folder").addEventListener("click", () => { api.openFolder().catch(() => {}); });
+  $("stop-puzzle").addEventListener("click", stopPuzzle);
+  addEventListener("tabchange", (e) => { if (e.detail && e.detail.tab === "vanity") refreshBusy(); });
   renderWish();
-  if (!api) { $("no-api").hidden = false; $("engine-line").textContent = "not connected to the app"; $("open-folder").disabled = true; $("found-empty").textContent = "Open this page from the BTC Puzzle Box app."; return; }
+  if (!api) { $("no-api").hidden = false; $("engine-line").hidden = true; $("open-folder").disabled = true; $("found-empty").textContent = "Found addresses appear here in the desktop app."; return; }
   api.on(onEvent);
   loadSaved();
   try {
     const info = await api.info();
     state.ready = true; state.puzzleBusy = !!info.puzzleRunning;
-    $("engine-line").textContent = `${info.gpu} · self-test passed`;
+    $("engine-line").textContent = `${info.gpu}, self-test passed`;
     if (info.running) { state.phase = "running"; state.startedAt = Date.now(); $("progress").hidden = false; setRunning(true); say("A vanity search is already running."); }
   } catch (e) {
     $("engine-line").textContent = "GPU engine unavailable";

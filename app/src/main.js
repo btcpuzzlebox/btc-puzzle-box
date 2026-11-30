@@ -801,7 +801,6 @@ let adapterRef = null;
 // worker process (see native/), so the WebGPU adapter, WGSL capability check and shader setup are skipped.
 // The claim pipeline below is shared by both engines.
 const NATIVE_ENGINE = typeof window !== "undefined" && !!window.krackpotNative;
-if (NATIVE_ENGINE) { const l = document.getElementById("vanity-link"); if (l) l.hidden = false; }
 if (NATIVE_ENGINE) initGpuPanel().catch((e) => console.warn("GPU panel:", e));
 let claimSetup = null;   // this install's claim key: the backup copy's recipient, and the reminder to copy the key
 initClaimSetup().then((c) => { claimSetup = c; }).catch((e) => console.warn("claim key setup:", e));

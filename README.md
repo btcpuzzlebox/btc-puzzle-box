@@ -11,7 +11,7 @@ search keeps running at full speed.
 >
 > **Dynamic claim fee.** The standard claim picks its fee rate from live network quotes (never below 69 sat/vB); see [CLAIM-FEE.md](CLAIM-FEE.md).
 >
-> **Vanity addresses.** Tray menu → "Vanity address search…" searches for a Bitcoin address (`1…` or `bc1q…`) with your prefix/suffix on the GPU and saves each key to its own file; see [VANITY.md](VANITY.md).
+> **Vanity addresses.** The Vanity tab of the main window (tray menu → "Vanity address search…" opens it) searches for a Bitcoin address (`1…` or `bc1q…`) with your prefix/suffix on the GPU and saves each key to its own file; see [VANITY.md](VANITY.md).
 > **Claim rehearsal.** `npm run rehearse` runs the real claim code on a throwaway key and verifies it independently, offline and free; `npm run rehearse:funded` does it for real with a small UTXO of your own; see [CLAIM-REHEARSAL.md](CLAIM-REHEARSAL.md).
 > **Claim libraries.** Run `npm run vendor:claim` once so no third-party code is fetched when a key is found; see [CLAIM-LIBS.md](CLAIM-LIBS.md).
 

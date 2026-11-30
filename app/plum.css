@@ -322,3 +322,35 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .gpu-slow { margin: 6px 0 0 26px; font-size: 12px; color: var(--muted); }
 .gpu-slow:empty { display: none; }
 .gpu-slow[data-level="warn"] { color: var(--accent); }
+
+/* ---- Tabs: Puzzle / Vanity / Options, in the header ---- */
+.topbar { justify-content: flex-start; gap: 8px 28px; }
+.tabs { display: flex; gap: 22px; align-self: stretch; }
+.tab {
+  position: relative; display: inline-flex; align-items: center; gap: 7px;
+  margin: -10px 0; padding: 10px 2px; background: none; border: 0; border-radius: 0;
+  font: 600 15px/1 var(--font-body); color: var(--muted); cursor: pointer;
+}
+.tab:hover { color: var(--text); }
+.tab[aria-selected="true"] { color: var(--text); }
+.tab[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 2px 2px 0 0; background: var(--accent); }
+.tab:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; border-radius: 4px; }
+.tab:active:not(:disabled) { transform: none; }
+/* a search is running on this tab (it keeps running while another tab is open) */
+.tab[data-running]::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--pass); }
+.tab-panel[hidden] { display: none !important; }
+@media (max-width: 640px) { .tabs { gap: 16px; } }
+@media (max-width: 420px) { .brand-name { display: none; } }
+
+/* ---- Vanity tab inside the main window ---- */
+#panel-vanity .vbody { max-width: 1000px; padding: 18px 20px 28px; gap: 14px; }
+#panel-vanity .engine-line { max-width: none; margin: 0; text-align: left; white-space: normal; color: var(--muted); }
+.v-busy { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; background: var(--sunk); border: 1px solid var(--line); box-shadow: inset 3px 0 0 var(--accent); }
+.v-busy p { flex: 1 1 320px; margin: 0; font-size: 14px; line-height: 1.5; color: var(--text); }
+.v-busy .btn-secondary { flex: 0 0 auto; padding: 10px 16px; font-size: 14px; }
+@media (max-width: 640px) { #panel-vanity .vbody { padding: 14px 16px 20px; } }
+
+/* ---- Options tab (to come) ---- */
+.opts { max-width: 1000px; margin: 0 auto; padding: 28px 20px 40px; }
+.opts h2 { margin: 0 0 8px; font: 700 24px/1.2 var(--font-head); letter-spacing: -0.015em; }
+.opts p { margin: 0; max-width: 62ch; font-size: 15px; line-height: 1.6; color: var(--muted); }

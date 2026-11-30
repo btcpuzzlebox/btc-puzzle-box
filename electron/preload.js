@@ -29,7 +29,7 @@ contextBridge.exposeInMainWorld('krackpotNative', {
   },
 });
 
-// Vanity address page only (it is a separate window; the puzzle page never uses this).
+// Vanity tab of the main window (app/src/vanity.js); the puzzle code never uses this.
 contextBridge.exposeInMainWorld('krackpotVanity', {
   info: () => ipcRenderer.invoke('vanity:info'),
   start: (o) => ipcRenderer.invoke('vanity:start', { prefix: String(o.prefix || ''), suffix: String(o.suffix || ''), want: Number(o.want), ignoreCase: o.ignoreCase === true, type: o.type === 'p2wpkh' ? 'p2wpkh' : 'p2pkh' }),

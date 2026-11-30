@@ -315,3 +315,16 @@ test('bc1q, real worker killed mid-search: restarted, resumed with what is left,
   assert.equal(sent.filter((m) => m.ev === 'reject').length, 0);
   await eng.shutdown();
 });
+
+test('a kangaroo search holds the GPU too: the vanity tab sees it as busy and cannot start over it', async () => {
+  const ipc = mkIpc(), started = [];
+  const eng = Object.assign(new EventEmitter(), { kind: 'kangaroo', whenReady: async () => ({ gpu: 'test GPU', selftest: true }), startVanity: (p) => started.push(p), stopSearch() {} });
+  setupVanity({ ipcMain: ipc, engine: eng, appDir: ROOT, getVanityWebContents: () => null, isTrustedUrl: () => true, userDataDir: tmp(), loadPattern: loadPat, loadAddress: loadAddr });
+  assert.equal((await ipc.call('vanity:info')).puzzleRunning, true);
+  await assert.rejects(ipc.call('vanity:start', { prefix: 'Bit', suffix: '', want: 1, type: 'p2pkh' }), /puzzle search is running/);
+  assert.equal(started.length, 0);
+  eng.kind = null;
+  assert.equal((await ipc.call('vanity:info')).puzzleRunning, false);
+  await ipc.call('vanity:start', { prefix: 'Bit', suffix: '', want: 1, type: 'p2pkh' });
+  assert.equal(started.length, 1);
+});

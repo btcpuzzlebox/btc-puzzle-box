@@ -1,7 +1,9 @@
 # Vanity address search
 
-Tray menu → **Vanity address search…** (or the "Vanity addresses" link in the main window). It opens its own window; the
-puzzle page keeps running untouched. It needs the native CUDA engine.
+The **Vanity** tab at the top of the main window (or tray menu → **Vanity address search…**, which opens that tab). It
+needs the native CUDA engine. Switching tabs stops nothing: the puzzle search and the vanity search each keep running
+(a dot on the tab says so), but the GPU runs one search at a time. If the puzzle search holds it, the Vanity tab says so,
+and **Stop puzzle search** there stops it, using the Puzzle tab's own Stop, so Start can be pressed.
 
 ## Using it
 0. Choose the **address type**: `1…` (legacy P2PKH) or `bc1q…` (native SegWit P2WPKH, cheaper to spend from). The
@@ -11,8 +13,8 @@ puzzle page keeps running untouched. It needs the native CUDA engine.
 3. The page shows the odds per key and the typical (50%) and almost-sure (90%) time. The speed it assumes is your measured
    speed from the last run, or 400 Mkeys/s until there is one. Every extra character makes it 58 times harder.
 4. **Start search**. **Stop** ends it. **How many** sets how many addresses to find before it stops by itself.
-5. Found addresses appear in the block at the bottom, with Copy key / Copy address / Show key. Closing the window stops a
-   running search; minimising keeps it running.
+5. Found addresses appear in the block at the bottom, with Copy key / Copy address / Show key. Like the puzzle search, a
+   running vanity search keeps going when the window is closed to the tray; Stop (or Quit) ends it.
 
 ## Where the keys are
 Each address is written to its own file the moment it is verified, **before** the page is told:

@@ -128,7 +128,8 @@ function setupVanity({ ipcMain, engine, appDir, getVanityWebContents, isTrustedU
 
   ipcMain.handle('vanity:info', guard(async () => {
     const info = await engine.whenReady();
-    return { gpu: info.gpu, selftest: info.selftest, running: engine.kind === 'vanity', puzzleRunning: engine.kind === 'puzzle' };
+    // puzzleRunning: the GPU is busy with the puzzle search, public-key (kangaroo) puzzles included
+    return { gpu: info.gpu, selftest: info.selftest, running: engine.kind === 'vanity', puzzleRunning: engine.kind === 'puzzle' || engine.kind === 'kangaroo' };
   }));
   ipcMain.handle('vanity:start', guard(async (o) => {
     if (!o || typeof o !== 'object') throw new Error('invalid parameters');
@@ -137,6 +138,7 @@ function setupVanity({ ipcMain, engine, appDir, getVanityWebContents, isTrustedU
     const p = buildPlan({ prefix: String(o.prefix || ''), suffix: String(o.suffix || ''), want: Number(o.want), ignoreCase: o.ignoreCase === true, type });
     if (p.error) throw new Error(p.error);
     await engine.whenReady();
+    if (engine.kind === 'kangaroo') throw new Error('The puzzle search is running. Stop it first: the GPU runs one search at a time.');
     if (p.type === 'p2wpkh') engine.startVanity({ type: 'p2wpkh', mode: p.mode, windows: p.windows, rows: p.rows, want: p.want }, getThrottle());
     else engine.startVanity({ mode: p.mode, windows: p.windows, residues: p.residues, sufMod: p.sufMod, want: p.want }, getThrottle());
     plan = { type: p.type, prefix: p.prefix, suffix: p.suffix, want: p.want, ignoreCase: p.ignoreCase }; found = 0;
