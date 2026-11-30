@@ -26,7 +26,13 @@ test('main: nothing cuts a claim in progress short', () => {
   const q = main.slice(main.indexOf("app.on('before-quit'"), main.indexOf("app.on('window-all-closed'"));
   assert.match(q, /Keep running', 'Quit anyway'/); assert.match(q, /Go back', 'Really quit'/); assert.match(q, /second !== 1\) \{ e\.preventDefault\(\)/);
   assert.match(main, /powerMonitor\.on\('resume', \(\) => claims\.tick\(\)\)/, 'after sleep');
-  assert.match(main, /if \(useNative\) startClaims\(\);[^\n]*\n\s*if \(useNative\) await startNativeEngine\(\)/, 'before the engine');
+  assert.match(main, /\n  startClaims\(\);[^\n]*\n\s*if \(useNative\) await startNativeEngine\(\)/, 'in every engine mode, before the engine');
+  assert.match(main, /preload: path\.join\(__dirname, 'preload\.js'\),/, 'the preload is always there');
+  // the claim bridge in every mode; the native and vanity bridges only with the native engine
+  assert.match(pre, /^contextBridge\.exposeInMainWorld\('krackpotClaims'/m);
+  assert.match(pre, /^if \(native\) contextBridge\.exposeInMainWorld\('krackpotNative'/m);
+  assert.match(pre, /^if \(native\) contextBridge\.exposeInMainWorld\('krackpotVanity'/m);
+  assert.match(page, /window\.krackpotClaims && typeof window\.krackpotClaims\.claimBegin === "function"/);
   assert.match(main, /!\(claims && claims\.busy\(\)\)\) \{ q\.set\('autostart'/, 'no autostart over a claim');
   assert.match(main, /d\.isMainFrame && !d\.isSameDocument\) claims\.pageGone\(\)/, 'the vanity tab (hash) is not a reload');
 });

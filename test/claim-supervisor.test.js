@@ -127,3 +127,12 @@ test('updates from the page are checked and trimmed; the public summary has no k
   const sum = x.sup.summary();
   assert.equal(sum.length, 1); assert.equal(JSON.stringify(sum).includes('"ff"'), false); assert.equal(sum[0].payout, PAY);
 });
+
+test('a disk error on one claim neither stops the others nor throws out of the timer', () => {
+  const x = rig(); x.sup.ready();
+  const a = x.sup.onHit('a1', CTX), b = x.sup.onHit('b2', CTX);
+  const patch = x.store.patch;
+  x.store.patch = (id, c) => { if (id === a.id) throw new Error('ENOSPC'); return patch(id, c); };
+  assert.doesNotThrow(() => x.sup.tick());
+  assert.deepEqual(x.sent.map((r) => r.id), [b.id], 'the other claim still ran');
+});

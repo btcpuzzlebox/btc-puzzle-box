@@ -76,7 +76,7 @@ export const ALREADY_RE = /already (in|known)|txn-already|already have transacti
 
 // One signed transaction to BOTH private pools, in parallel. `txid` is reported for a pool that already has it.
 export const submitHexToPools = async (hex, { submitShield = submitToShield, submitSlipstream = submitToSlipstream, txid } = {}) => {
-  const one = (fn) => fn(hex).then((r) => ({ ok: true, txid: r.txid }),
+  const one = (fn) => fn(hex, txid).then((r) => ({ ok: true, txid: r.txid }),
     (e) => (ALREADY_RE.test(e.message || "") ? { ok: true, txid, already: true } : { ok: false, error: e.message || String(e) }));
   const [shield, slipstream] = await Promise.all([one(submitShield), one(submitSlipstream)]);
   return shield.ok || slipstream.ok

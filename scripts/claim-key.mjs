@@ -40,18 +40,31 @@ export const selfTest = async (npub, nsec) => {
 };
 
 // The install's claim key: the existing one, or a new one (tested end to end before it is kept). Never overwrites.
-// Returns { npub, file, created } (the private part stays in the file).
+// Written to a temp file, flushed, then linked into place: a power cut can never leave a torn key file, and an existing
+// key is never replaced (link fails if the name is taken). A key file that cannot be read (torn by an older version,
+// damaged on disk) is set aside as claim-key.json.damaged-<time>, never deleted, and a new key is made.
+// Returns { npub, file, created, damaged } (the private part stays in the file).
 export async function ensureKey(dir = DIR) {
   const file = keyFile(dir);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  if (fs.existsSync(file)) return { npub: load(file).npub, file, created: false };
+  let damaged = null;
+  if (fs.existsSync(file)) {
+    try { return { npub: load(file).npub, file, created: false, damaged: null }; }
+    catch {
+      damaged = `${file}.damaged-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+      fs.renameSync(file, damaged);
+    }
+  }
   const { generateSecretKey, getPublicKey, nip19 } = await loadNostrTools();
   const sk = generateSecretKey();
   const k = { npub: nip19.npubEncode(getPublicKey(sk)), nsec: nip19.nsecEncode(sk), pubkeyHex: getPublicKey(sk), created: new Date().toISOString(),
               note: "BTC Puzzle Box claim key. The nsec decrypts the backup copy of a claim. Keep a copy offline; never paste it anywhere." };
   if (!(await selfTest(k.npub, k.nsec))) throw new Error("a new claim key failed its own test; it was not kept");
-  fs.writeFileSync(file, JSON.stringify(k, null, 1) + "\n", { mode: 0o600, flag: "wx" });
-  return { npub: k.npub, file, created: true };
+  const tmp = `${file}.tmp-${process.pid}`;
+  const fd = fs.openSync(tmp, "wx", 0o600);
+  try { fs.writeSync(fd, JSON.stringify(k, null, 1) + "\n"); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  try { fs.linkSync(tmp, file); } finally { fs.unlinkSync(tmp); }   // EEXIST if another start made one meanwhile: kept
+  return { npub: k.npub, file, created: true, damaged };
 }
 
 export async function cmdNew(out = console.log) {

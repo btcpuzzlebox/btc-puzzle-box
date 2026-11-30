@@ -120,3 +120,17 @@ test('a crash while the parameters file is written loses nothing: the next start
   assert.ok(!fs.existsSync(`${file}.tmp`), 'a good write leaves no temp file');
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
 });
+
+test('two overlapping starts: the second is refused at once (no doubled handlers, no reseeded walk)', async () => {
+  const s = await secp();
+  const { EventEmitter } = require('node:events');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kp-kang-'));
+  const pool = new EventEmitter(); let starts = 0;
+  Object.assign(pool, { kind: null, kangaroosPerGpu: () => [{ index: 0, kangaroos: 1024 }], startKangaroo: () => { starts++; pool.kind = 'kangaroo'; }, stopSearch: () => { pool.kind = null; }, reseed: () => {} });
+  const runner = new KangarooRunner({ pool, dir, flushMs: 0 });
+  const t = { puzzle: 36, pubkey: compressed(s, s.scalarMul((1n << 35n) + 3n)), start: 1n << 35n, end: (1n << 36n) - 1n };
+  const [a, b] = await Promise.allSettled([runner.start(t), runner.start(t)]);
+  assert.equal(a.status, 'fulfilled'); assert.equal(b.status, 'rejected'); assert.match(b.reason.message, /already running/);
+  assert.equal(starts, 1); assert.equal(pool.listenerCount('event'), 1, 'one handler');
+  runner.stop();
+});

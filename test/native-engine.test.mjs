@@ -62,3 +62,24 @@ test("worker errors end the search and surface a message", async () => {
   await tick(); f.emit({ ev: "error", msg: "range smaller than one chunk" }); await p;
   assert.match(msgs[0].msg, /range smaller/); delete globalThis.dispatchEvent;
 });
+
+test("Stop's 3-second fallback ends only that search, never one started again meanwhile", async () => {
+  const addr = await privToAddress(KEY);
+  const f = fakeApi(); const nc = new NativeCoordinator(f.api);
+  const timers = [];
+  const stopCapturing = () => {   // capture only the fallback timer Stop sets (tick() needs the real setTimeout)
+    const real = globalThis.setTimeout;
+    globalThis.setTimeout = (fn) => { timers.push(fn); return { unref() {} }; };
+    try { nc.stop(); } finally { globalThis.setTimeout = real; }
+  };
+  const p1 = nc.start({ rangeStart: KEY - 10n, rangeEnd: KEY + 10n, targetAddress: addr, onProgress() {}, onHit() {} });
+  await tick(); stopCapturing(); f.emit({ ev: "stopped", reason: "stop" }); await p1;
+  let ended = false;
+  const p2 = nc.start({ rangeStart: KEY - 10n, rangeEnd: KEY + 10n, targetAddress: addr, onProgress() {}, onHit() {} }).then(() => { ended = true; });
+  await tick();
+  assert.equal(timers.length, 1);
+  timers[0]();   // the first Stop's fallback fires now
+  await tick();
+  assert.equal(ended, false, "the new search still runs"); assert.equal(nc.running, true);
+  stopCapturing(); f.emit({ ev: "stopped", reason: "stop" }); await p2;
+});

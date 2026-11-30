@@ -64,6 +64,7 @@ function createClaimSupervisor({
     try { list = store.active(); } catch (e) { log(`claim store: ${e.message}`); return; }
     let wanted = false;
     for (let r of list) {
+      try {   // one claim's disk error (full, read-only) must not stop the others or throw out of the timer
       if (r.inFlightSince) {
         if (now() - r.inFlightSince < leaseMs) continue;
         r = fail(r, 'the page did not finish the attempt', false);   // the page died or hung mid-run
@@ -76,6 +77,7 @@ function createClaimSupervisor({
       // not taken (the page is still loading, or busy): give the lease back and try on the next tick. The page stays
       // "ready": it said so, and only a reload or a crash (pageGone) ends that.
       if (!sent) store.patch(r.id, { inFlightSince: null });
+      } catch (e) { log(`claim ${r.id}: ${e.message}`); }
     }
     if (wanted) {
       if (waitingSince === null) waitingSince = now();

@@ -1,9 +1,24 @@
 'use strict';
-// Exposed to the page only when the native engine is active. Deliberately tiny: four calls and one
-// event stream. All validation happens in the main process; the page is not trusted with raw IPC.
+// The page's only way to the main process: named calls, never raw IPC. All validation happens in the main process.
 const { contextBridge, ipcRenderer } = require('electron');
 
-contextBridge.exposeInMainWorld('krackpotNative', {
+// Claims in progress (electron/claim-supervisor.js), in every engine mode: the main process keeps the record; the page
+// runs it and reports. A key found by the WebGPU engine goes through the same record as one found by the worker.
+contextBridge.exposeInMainWorld('krackpotClaims', {
+  claimReady: () => ipcRenderer.invoke('claim:ready'),
+  claimBegin: (o) => ipcRenderer.invoke('claim:begin', { priv: String(o.priv), puzzle: Number(o.puzzle) | 0, payout: String(o.payout || ''), verified: o.verified === true }),
+  claimUpdate: (id, o) => ipcRenderer.invoke('claim:update', String(id), o),
+  claimAccepted: (id, pools) => ipcRenderer.invoke('claim:accepted', String(id), pools),
+  claimFailed: (id, o) => ipcRenderer.invoke('claim:failed', String(id), { error: String(o && o.error || '').slice(0, 300), offline: !!(o && o.offline) }),
+  claimDismiss: (id, reason) => ipcRenderer.invoke('claim:dismiss', String(id), String(reason || '').slice(0, 200)),
+  claimList: () => ipcRenderer.invoke('claim:list'),
+  onClaimRun: (cb) => { const h = (_e, r) => { try { cb(r); } catch { /* page handler */ } }; ipcRenderer.on('claim:run', h); return () => ipcRenderer.removeListener('claim:run', h); },
+});
+
+// The native engine and the vanity tab only when the app runs the native engine: the page tells "native or WebGPU"
+// by the presence of krackpotNative.
+const native = ipcRenderer.sendSync('app:native-engine') === true;
+if (native) contextBridge.exposeInMainWorld('krackpotNative', {
   info: () => ipcRenderer.invoke('native:info'),
   start: (o) => ipcRenderer.invoke('native:start', {
     rangeStart: String(o.rangeStart), rangeEnd: String(o.rangeEnd), pkh: String(o.pkh), throttle: Number(o.throttle) | 0,
@@ -15,15 +30,6 @@ contextBridge.exposeInMainWorld('krackpotNative', {
   startKangaroo: (puzzle, payout) => ipcRenderer.invoke('native:start-kangaroo', { puzzle: Number(puzzle) | 0, payout: String(payout || '') }),
   kangarooStats: () => ipcRenderer.invoke('native:kangaroo-stats'),
   claimDrill: () => ipcRenderer.invoke('app:claim-drill'),
-  // claims in progress (electron/claim-supervisor.js): the main process keeps the record; the page runs and reports
-  claimReady: () => ipcRenderer.invoke('claim:ready'),
-  claimBegin: (o) => ipcRenderer.invoke('claim:begin', { priv: String(o.priv), puzzle: Number(o.puzzle) | 0, payout: String(o.payout || ''), verified: o.verified === true }),
-  claimUpdate: (id, o) => ipcRenderer.invoke('claim:update', String(id), o),
-  claimAccepted: (id, pools) => ipcRenderer.invoke('claim:accepted', String(id), pools),
-  claimFailed: (id, o) => ipcRenderer.invoke('claim:failed', String(id), { error: String(o && o.error || '').slice(0, 300), offline: !!(o && o.offline) }),
-  claimDismiss: (id, reason) => ipcRenderer.invoke('claim:dismiss', String(id), String(reason || '').slice(0, 200)),
-  claimList: () => ipcRenderer.invoke('claim:list'),
-  onClaimRun: (cb) => { const h = (_e, r) => { try { cb(r); } catch { /* page handler */ } }; ipcRenderer.on('claim:run', h); return () => ipcRenderer.removeListener('claim:run', h); },
   openDrillReport: (file) => ipcRenderer.invoke('app:open-drill-report', String(file)),
   saveClaimKey: () => ipcRenderer.invoke('app:save-claim-key'),
   restoreClaimKey: () => ipcRenderer.invoke('app:restore-claim-key'),
@@ -40,7 +46,7 @@ contextBridge.exposeInMainWorld('krackpotNative', {
 });
 
 // Vanity tab of the main window (app/src/vanity.js); the puzzle code never uses this.
-contextBridge.exposeInMainWorld('krackpotVanity', {
+if (native) contextBridge.exposeInMainWorld('krackpotVanity', {
   info: () => ipcRenderer.invoke('vanity:info'),
   start: (o) => ipcRenderer.invoke('vanity:start', { prefix: String(o.prefix || ''), suffix: String(o.suffix || ''), want: Number(o.want), ignoreCase: o.ignoreCase === true, type: o.type === 'p2wpkh' ? 'p2wpkh' : 'p2pkh' }),
   stop: () => ipcRenderer.invoke('vanity:stop'),

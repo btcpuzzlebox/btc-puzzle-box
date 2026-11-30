@@ -564,6 +564,12 @@ export class SearchCoordinator {
   async start(opts) {
     if (this.running) return;
     this.running = true;
+    // whatever throws inside (decoding the target, preparing a chunk, a progress handler), "running" never stays
+    // stuck: a stuck flag made every later Start return at once until a reload
+    try { await this._run(opts); } finally { this.running = false; }
+  }
+
+  async _run(opts) {
     this.totalChecked = 0n;
     this.consecutiveLosses = 0;
     this.samples = [];

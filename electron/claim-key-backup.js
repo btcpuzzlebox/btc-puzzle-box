@@ -63,10 +63,18 @@ async function restoreKey({ keyFile, source, verify, now = () => new Date() }) {
   const record = () => { if (elsewhere) fs.writeFileSync(stateFile(keyFile), JSON.stringify({ npub: k.npub, at: now().toISOString(), savedTo: from }, null, 1) + '\n', { mode: 0o600 }); };
   if (current === k.npub) { record(); return { npub: k.npub, replaced: null, same: true }; }
   fs.mkdirSync(path.dirname(keyFile), { recursive: true, mode: 0o700 });
-  let replaced = null;
-  if (fs.existsSync(keyFile)) { replaced = `${keyFile}.replaced-${now().toISOString().replace(/[:.]/g, '-')}`; fs.renameSync(keyFile, replaced); }
+  // Never a moment without a key file: the new key is written and flushed first, the current one is COPIED aside
+  // (flushed), and only then does one atomic rename put the new key in place.
   const tmp = `${keyFile}.tmp`;
-  fs.writeFileSync(tmp, raw, { mode: 0o600 });
+  const fd = fs.openSync(tmp, 'w', 0o600);
+  try { fs.writeSync(fd, raw); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  let replaced = null;
+  if (fs.existsSync(keyFile)) {
+    replaced = `${keyFile}.replaced-${now().toISOString().replace(/[:.]/g, '-')}`;
+    fs.copyFileSync(keyFile, replaced, fs.constants.COPYFILE_EXCL);
+    fs.chmodSync(replaced, 0o600);
+    const rfd = fs.openSync(replaced, 'r'); try { fs.fsyncSync(rfd); } finally { fs.closeSync(rfd); }
+  }
   fs.renameSync(tmp, keyFile);
   if (elsewhere) record(); else { try { fs.unlinkSync(stateFile(keyFile)); } catch { /* none */ } }
   return { npub: k.npub, replaced, same: false };

@@ -92,14 +92,18 @@ const extractTxid = (payload) => {
 // other tiers. Unlike Shield's RPC this DOES check res.ok: a beta endpoint behind
 // Cloudflare can return a non-2xx JSON error body, and treating that as success is
 // exactly the bug that made the Shield path report a phantom submission.
-export const submitToSlipstream = async (rawHex) => {
+// `expectedTxid`: the txid of the transaction we signed; a different one in the answer is not an acceptance of ours.
+export const submitToSlipstream = async (rawHex, expectedTxid) => {
   const { res, payload } = await postJSON(SLIPSTREAM_SUBMIT_URL, { tx_hex: rawHex });
   if (!res.ok) throw new Error(`Slipstream submit: ${errorText(payload, res.status)}`);
   const txid = extractTxid(payload);
   if (!txid) {
     throw new Error(`Slipstream submit: accepted but returned no usable txid (${JSON.stringify(payload).slice(0, 160)})`);
   }
-  return { txid };
+  if (expectedTxid && txid.toLowerCase() !== String(expectedTxid).toLowerCase()) {
+    throw new Error(`Slipstream submit: answered with a different transaction id (${txid})`);
+  }
+  return { txid: txid.toLowerCase() };
 };
 
 // POST /api/mempool/tests. Consensus + policy check WITHOUT submitting.

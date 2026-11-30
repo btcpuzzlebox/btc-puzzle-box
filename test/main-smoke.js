@@ -36,7 +36,7 @@ const fakeElectron = {
   dialog: { showMessageBox: async () => ({}), showMessageBoxSync: () => 0 },
   shell: { openExternal() {} },
   session: { defaultSession: { webRequest: { onBeforeRequest() {} }, setPermissionRequestHandler() {} } },
-  ipcMain: { handle: (ch, fn) => { rec.handlers[ch] = fn; } },
+  ipcMain: { handle: (ch, fn) => { rec.handlers[ch] = fn; }, on: (ch, fn) => { rec.handlers[ch] = fn; } },
 };
 const origLoad = Module._load;
 Module._load = function (req, ...rest) { return req === 'electron' ? fakeElectron : origLoad.call(this, req, ...rest); };
@@ -80,7 +80,10 @@ const flatten = (items) => items.flatMap((i) => (i.submenu ? [i, ...flatten(i.su
 
   if (mode === 'webgpu') {
     assert.ok(web('enable-unsafe-webgpu'), 'WebGPU switches present'); assert.equal(rec.hwAccelOff, false);
-    assert.equal(win.opts.webPreferences.preload, undefined, 'no preload in webgpu mode');
+    // the preload is there for claims in progress, but it says "no native engine": no krackpotNative in the page
+    assert.match(String(win.opts.webPreferences.preload), /preload\.js$/);
+    { const ev = {}; rec.handlers['app:native-engine'](ev); assert.equal(ev.returnValue, false, 'no native bridge in webgpu mode'); }
+    assert.ok(rec.handlers['claim:begin'] && rec.handlers['claim:ready'], 'claims in progress work in webgpu mode too');
     assert.ok(labels.some((l) => l.startsWith('GPU mode')), 'GPU mode menu present');
     assert.equal(rec.handlers['native:info'], undefined, 'no native IPC in webgpu mode');
     console.log('SMOKE OK (webgpu mode)'); process.exit(0);

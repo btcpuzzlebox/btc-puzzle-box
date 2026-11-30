@@ -99,7 +99,9 @@ export class NativeCoordinator {
   stop() {
     this.running = false;
     try { this.api.stop(); } catch { /* engine gone */ }
-    // Resolve even if the worker never answers (it is being restarted or has died).
-    setTimeout(() => this._finish?.(), 3000).unref?.();
+    // Resolve even if the worker never answers (it is being restarted or has died). THIS search's finish only: a
+    // search started again within the 3 s must not be ended by it.
+    const finish = this._finish;
+    const t = setTimeout(() => finish?.(), 3000); t.unref?.();
   }
 }

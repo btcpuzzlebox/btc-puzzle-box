@@ -52,8 +52,15 @@ class KangarooRunner extends EventEmitter {
   files(puzzle) { return { meta: path.join(this.dir, `puzzle-${puzzle}.json`), dps: path.join(this.dir, `puzzle-${puzzle}.dpb`) }; }
 
   // { puzzle, pubkey (compressed hex), start, end (BigInt) }
-  async start({ puzzle, pubkey, start, end }) {
-    if (this.run) throw new Error('A kangaroo search is already running.');
+  async start(o) {
+    // two overlapping starts would register the event handler twice (every DP added twice, every kangaroo reseeded):
+    // the second is refused at once, before anything awaits
+    if (this.run || this._starting) throw new Error('A kangaroo search is already running.');
+    this._starting = true;
+    try { return await this._start(o); } finally { this._starting = false; }
+  }
+
+  async _start({ puzzle, pubkey, start, end }) {
     const lib = await this._libs();
     const Q = lib.decompressPubkey(pubkey);
     fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });

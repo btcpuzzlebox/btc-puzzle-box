@@ -218,7 +218,7 @@ function createWindow() {
     width: 1100, height: 820, show: false, title: 'BTC Puzzle Box', icon: asset('icon.png'),
     backgroundColor: '#2a1b2e', autoHideMenuBar: true,
     webPreferences: {
-      preload: useNative ? path.join(__dirname, 'preload.js') : undefined,
+      preload: path.join(__dirname, 'preload.js'),   // always: claims in progress run in every engine mode
       backgroundThrottling: false, contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: false,
     },
   });
@@ -433,6 +433,9 @@ async function restoreClaimKey() {
     });
     if (response !== 1) return null;
   }
+  // the dialogs may have been open for minutes: a key may have been found, or a search started, meanwhile
+  if (claims && claims.busy()) throw new Error('A prize claim is in progress: the claim key can be changed once it has been accepted.');
+  if (status.phase === 'searching') throw new Error('Stop the search first: a running search sends its backup copy to the current key.');
   const r = await restoreKey({ keyFile: claimKey.file, source: filePaths[0], verify: claimKeyMod.selfTest });
   claimKey = { npub: r.npub, file: claimKey.file, created: false };
   console.log(`[Krackpot] claim key restored: ${r.npub}${r.replaced ? ` (previous key kept as ${r.replaced})` : ' (it was already this key)'}`);
@@ -500,6 +503,8 @@ async function puzzleAddress(n) {
   return p ? p.address : null;
 }
 function startClaims() {
+  // the preload asks which bridges to expose (the window only ever loads the app's own page: will-navigate checks it)
+  ipcMain.on('app:native-engine', (e) => { e.returnValue = !!useNative; });
   const store = createClaimStore({ dir: path.join(app.getPath('userData'), 'claims'), isValidAddress: isValidBitcoinAddress, log: (l) => console.log(`[Krackpot] ${l}`) });
   const pageWc = () => (win && !win.isDestroyed() && !win.webContents.isDestroyed() ? win.webContents : null);
   claims = createClaimSupervisor({
@@ -685,6 +690,7 @@ app.whenReady().then(async () => {
     claimKeyMod = await import(pathToFileURL(path.join(unpackedDir(ROOT), 'scripts', 'claim-key.mjs')).href);
     claimKey = await claimKeyMod.ensureKey(path.join(app.getPath('userData'), 'claim-key'));
     console.log(`[Krackpot] claim key: ${claimKey.npub}${claimKey.created ? ' (new)' : ''}`);
+    if (claimKey.damaged) notify('BTC Puzzle Box: the claim key file was damaged', `It was set aside as ${path.basename(claimKey.damaged)} and a new claim key was made. Save a copy of the new one.`, 'critical');
   } catch (e) { claimKey = null; console.error('[Krackpot] no claim key (the backup copy of a claim is off):', e.message); }
   const install = () => ({ claimNpub: claimKey ? claimKey.npub : null, claimKeyFile: claimKey ? claimKey.file : null, claimKeyCopy: claimKey ? backupState(claimKey.file) : null });
   try {
@@ -724,7 +730,7 @@ app.whenReady().then(async () => {
     if (typeof file !== 'string' || path.dirname(path.resolve(file)) !== dir) throw new Error('not a drill report');
     return shell.openPath(file);
   });
-  if (useNative) startClaims();   // before the engine: a key found must have somewhere to go
+  startClaims();   // in every engine mode, before the engine: a key found must have somewhere to go
   if (useNative) await startNativeEngine();   // before the window: the page asks the engine for its info at once
   if (engineCfg === 'native' && !nativeBin) notify('BTC Puzzle Box', 'Native engine binary not found (build it with: make -C native). Using WebGPU.');
   tray = new Tray(icon('idle'));

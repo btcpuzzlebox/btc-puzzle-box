@@ -135,3 +135,30 @@ test("page: Check for claim copies shows the summary and the report; Restore sho
   assert.match(els["ckey-tools-msg"].textContent, /nothing to change/); assert.match(els["ckey-copy"].textContent, /saved 2026-11-30 to \/media\/usb\/k\.json/);
   delete globalThis.document;
 });
+
+test("claim key files: a torn key file is set aside (never deleted) and a new key made; a new key is never torn", async () => {
+  const d = tmp(), dir = path.join(d, "k");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "claim-key.json"), '{"npub":"npub1');   // torn by a power cut (older versions)
+  const r = await ensureKey(dir);
+  assert.equal(r.created, true); assert.ok(r.damaged && fs.readFileSync(r.damaged, "utf8") === '{"npub":"npub1', "kept, not deleted");
+  assert.equal(JSON.parse(fs.readFileSync(r.file, "utf8")).npub, r.npub);
+  assert.equal(fs.statSync(r.file).mode & 0o777, 0o600);
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.includes(".tmp")), [], "no temp file left");
+  const again = await ensureKey(dir);
+  assert.equal(again.npub, r.npub); assert.equal(again.created, false); assert.equal(again.damaged, null);
+});
+
+test("restore never leaves the install without a key file: copy aside first, then one atomic rename", async () => {
+  const d = tmp();
+  const a = await ensureKey(path.join(d, "a")), b = await ensureKey(path.join(d, "install"));
+  const bBefore = fs.readFileSync(b.file);
+  // a crash at the final rename: the install still has its own key, and the copy aside exists
+  const renameSync = fs.renameSync;
+  fs.renameSync = (from, to) => { if (to === b.file) throw new Error("power cut"); return renameSync(from, to); };
+  try { await assert.rejects(restoreKey({ keyFile: b.file, source: a.file, verify: selfTest }), /power cut/); }
+  finally { fs.renameSync = renameSync; }
+  assert.ok(fs.readFileSync(b.file).equals(bBefore), "the current key is still in place");
+  const aside = fs.readdirSync(path.dirname(b.file)).filter((f) => f.includes(".replaced-"));
+  assert.equal(aside.length, 1); assert.ok(fs.readFileSync(path.join(path.dirname(b.file), aside[0])).equals(bBefore));
+});

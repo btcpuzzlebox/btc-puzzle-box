@@ -36,6 +36,19 @@ const makeDeadline = (ms) => (promise, label) => Promise.race([
 
 const capError = (e) => String(e && e.message ? e.message : e).slice(0, 200);
 
+// Shield's fee comes from its own /info, which this code does not control. A broken or hostile answer (an absurd
+// rate, a fee address that is not a plain bc1q one, a fee that eats the prize) must not move the prize: the Shield
+// variant is then skipped and only the standard variant (its fee capped in claim-fee.js) goes out.
+export const SHIELD_MAX_RATE = 5000;          // sat/vB
+export const SHIELD_MAX_FEE_SHARE = 50n;      // fee <= prize / 50 (2%) ...
+export const SHIELD_FEE_FLOOR = 50000n;       // ... or 50,000 sats, whichever is larger (small rehearsal claims)
+const BC1Q_RE = /^bc1q(?:[02-9ac-hj-np-z]{38}|[02-9ac-hj-np-z]{58})$/;   // v0 segwit: key hash or script hash
+export const checkShieldTier = (tier) => {
+  const rate = Number(tier && tier.feerateSatPerVb);
+  if (!Number.isFinite(rate) || rate <= 0 || rate > SHIELD_MAX_RATE) throw new Error(`shield fee rate out of bounds (${tier && tier.feerateSatPerVb})`);
+  if (!BC1Q_RE.test(String(tier.address))) throw new Error("shield fee address is not a bc1q address");
+};
+
 export const orchestrateClaim = async (input, deps = {}) => {
   const {
     priv, privHex, addr, destination, fellBackToDev = false, utxos, feeRateSatPerVb,
@@ -77,6 +90,7 @@ export const orchestrateClaim = async (input, deps = {}) => {
       try {
         info = await withDeadline(getShieldInfo(), "shield /info");
         tier = chooseTier(info);
+        checkShieldTier(tier);
       } catch (e) {
         return { attempted: true, ok: false, error: `shield unavailable: ${capError(e)}` };
       }
@@ -89,8 +103,15 @@ export const orchestrateClaim = async (input, deps = {}) => {
       } catch (e) {
         return { attempted: true, ok: false, error: `shield build failed: ${capError(e)}` };
       }
+      const prize = utxos.reduce((a, u) => a + BigInt(u.value), 0n);
+      const cap = prize / SHIELD_MAX_FEE_SHARE > SHIELD_FEE_FLOOR ? prize / SHIELD_MAX_FEE_SHARE : SHIELD_FEE_FLOOR;
+      let fee = null;
+      try { fee = BigInt(built.shieldFee); } catch { fee = null; }   // a malformed variant is refused by the checks after this
+      if (fee !== null && fee > cap) {
+        return { attempted: true, ok: false, error: `shield fee ${built.shieldFee} sats is more than 2% of the prize: skipped` };
+      }
       try {
-        const res = await withDeadline(submitShield(built.hex), "shield submit");
+        const res = await withDeadline(submitShield(built.hex, built.txid), "shield submit");
         return { attempted: true, ok: true, txid: res.txid, built };
       } catch (e) {
         return { attempted: true, ok: false, error: capError(e), built };
@@ -99,7 +120,7 @@ export const orchestrateClaim = async (input, deps = {}) => {
 
     const slipstreamAttempt = (async () => {
       try {
-        const res = await withDeadline(submitSlipstream(standard.hex), "slipstream submit");
+        const res = await withDeadline(submitSlipstream(standard.hex, standard.txid), "slipstream submit");
         return { attempted: true, ok: true, txid: res.txid };
       } catch (e) {
         return { attempted: true, ok: false, error: capError(e) };
@@ -158,7 +179,8 @@ export const orchestrateClaim = async (input, deps = {}) => {
 
   const queueEntry = queued
     ? {
-        wrap: wrapped, txid: standard.txid, privHex, address: addr,
+        // no private key here: the queue only needs the signed hex and the backup copy
+        wrap: wrapped, txid: standard.txid, address: addr,
         userAddress: destination, standardHex: standard.hex,
         userAmount: standard.userAmount,
       }

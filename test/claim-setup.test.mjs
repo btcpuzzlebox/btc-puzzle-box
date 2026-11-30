@@ -22,10 +22,10 @@ test("the recipient is set at runtime and must be a real npub; there is no built
 test("backup copy off: nothing is wrapped or published, the claim still goes to the pools", async () => {
   const calls = { wrap: 0, publish: 0, shield: 0, slip: 0 };
   const std = { hex: "aa", txid: "a".repeat(64), userAmount: 1, fee: 1 }, sh = { hex: "bb", txid: "b".repeat(64), userAmount: 1, shieldFee: 1, shieldAddress: "x" };
-  const deps = { buildStandard: () => std, buildShield: () => sh, getShieldInfo: async () => ({}), chooseTier: () => ({ address: "x", feerateSatPerVb: 2 }),
+  const deps = { buildStandard: () => std, buildShield: () => sh, getShieldInfo: async () => ({}), chooseTier: () => ({ address: "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", feerateSatPerVb: 2 }),
     submitShield: async () => { calls.shield++; return { txid: sh.txid }; }, submitSlipstream: async () => { calls.slip++; return { txid: std.txid }; },
     wrap: async () => { calls.wrap++; return { id: "e", kind: 1059 }; }, publish: async () => { calls.publish++; return { anyAccepted: true, perRelay: [] }; } };
-  const input = { priv: 1n, privHex: "1", addr: "1x", destination: "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", utxos: [], online: true, puzzle: 71 };
+  const input = { priv: 1n, privHex: "1", addr: "1x", destination: "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", utxos: [{ value: 710000000 }], online: true, puzzle: 71 };
   const off = await orchestrateClaim({ ...input, backup: false }, deps);
   assert.deepEqual(off.relay, { attempted: false, off: true }); assert.equal(off.wrap, null); assert.equal(off.tier1.ok, true);
   assert.deepEqual([calls.wrap, calls.publish, calls.shield, calls.slip], [0, 0, 1, 1]);

@@ -57,7 +57,9 @@ export const computeShieldFeeSats = (feerateSatPerVb, vbytes) =>
 // POST sendrawtransaction to the Shield RPC. Returns { txid } on success.
 // Throws on a JSON-RPC error (e.g. rejected tx) or a transport failure, so the
 // caller can fall through to Tier 3 (manual Slipstream instructions).
-export const submitToShield = async (rawHex) => {
+// `expectedTxid` (the txid of the transaction we signed): the answer must be exactly it. A success is a 200 with a
+// 64-hex `result`; anything else (a gateway or rate-limit page, `result: null`) is a failure, never a phantom success.
+export const submitToShield = async (rawHex, expectedTxid) => {
   const res = await fetch(SHIELD_RPC_URL, {
     method: "POST",
     signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -81,6 +83,14 @@ export const submitToShield = async (rawHex) => {
     // Capped: remote text that reaches the hit banner and the Nostr payload.
     throw new Error(`Shield RPC error ${code}: ${String(message ?? "").slice(0, 200)}`);
   }
+  if (!res.ok) throw new Error(`Shield RPC: HTTP ${res.status}`);
   // Bitcoin's sendrawtransaction returns the txid string in `result`.
-  return { txid: payload && payload.result };
+  const txid = payload && payload.result;
+  if (typeof txid !== "string" || !/^[0-9a-f]{64}$/i.test(txid)) {
+    throw new Error(`Shield RPC: no transaction id in the answer (${JSON.stringify(payload).slice(0, 120)})`);
+  }
+  if (expectedTxid && txid.toLowerCase() !== String(expectedTxid).toLowerCase()) {
+    throw new Error(`Shield RPC: answered with a different transaction id (${txid})`);
+  }
+  return { txid: txid.toLowerCase() };
 };

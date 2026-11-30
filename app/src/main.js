@@ -1063,7 +1063,7 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) =
 // The main process keeps every claim in progress on disk and hands it to this page to run (claim:run) at once, after a
 // restart, and again after a failure until a private pool accepts it. This page reports what happened. Each claim runs
 // once at a time here too (single flight per id).
-const claimApi = (typeof window !== "undefined" && window.krackpotNative && typeof window.krackpotNative.claimBegin === "function") ? window.krackpotNative : null;
+const claimApi = (typeof window !== "undefined" && window.krackpotClaims && typeof window.krackpotClaims.claimBegin === "function") ? window.krackpotClaims : null;
 const claimRuns = new Map();
 const claimReporter = (record) => {
   const safe = (p) => p.catch((e) => console.warn("claim report failed:", e));
