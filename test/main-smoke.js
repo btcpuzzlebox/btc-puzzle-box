@@ -22,7 +22,7 @@ class FakeTray { setImage(i) { rec.trayIcons.push(i); } setToolTip(t) { rec.tips
 class FakeNotification { static isSupported() { return true; } constructor(o) { this.o = o; } show() { rec.notes.push(this.o); } }
 const fakeElectron = {
   app: {
-    requestSingleInstanceLock: () => true, exit() {}, quit() {}, relaunch() {}, getPath: () => userData,
+    requestSingleInstanceLock: () => true, exit() {}, quit() {}, relaunch() { rec.relaunches = (rec.relaunches || 0) + 1; }, getPath: () => userData,
     setPath: (k, v) => { rec.paths.push([k, v]); },
     disableHardwareAcceleration() { rec.hwAccelOff = true; },
     commandLine: { appendSwitch: (k, v) => rec.switches.push([k, v]) },
@@ -75,7 +75,26 @@ const flatten = (items) => items.flatMap((i) => (i.submenu ? [i, ...flatten(i.su
   assert.ok(!fs.existsSync(path.join(xdg, 'autostart', 'krackpot.desktop')), 'old autostart entry removed');
   const auto = fs.readFileSync(path.join(xdg, 'autostart', 'btc-puzzle-box.desktop'), 'utf8');
   assert.match(auto, /Name=BTC Puzzle Box/); assert.doesNotMatch(auto, /opt\/Krackpot/);
-  assert.ok(labels.includes('Quit BTC Puzzle Box') && labels.some((l) => l.startsWith('Engine (restarts app)')));
+  assert.ok(labels.includes('Quit BTC Puzzle Box') && labels.includes('Options…'));
+  // the settings live in the Options tab now: none of them is in the tray
+  for (const gone of ['Engine (restarts app)', 'GPU load', 'GPU mode', 'Start hidden in tray', 'Launch at login', 'Keep system awake while searching', 'Start search automatically on launch'])
+    assert.ok(!labels.some((l) => l.startsWith(gone)), `tray has no "${gone}"`);
+  const okSender = { senderFrame: { url: `${origin}/?console=1` } };
+  await assert.rejects(async () => rec.handlers['settings:get']({ senderFrame: { url: 'https://evil.example/' } }), /untrusted/);
+  const st = await rec.handlers['settings:get'](okSender);
+  assert.equal(st.engineRunning, mode === 'webgpu' ? 'webgpu' : 'native');
+  assert.deepEqual(st.restartNeeded, [], 'nothing to restart for yet');
+  { const r = await rec.handlers['settings:set'](okSender, 'keepAwake', false); assert.equal(r.ok, true); assert.equal(r.state.keepAwake, false); }
+  { const r = await rec.handlers['settings:set'](okSender, 'gpuLoad', 50); assert.equal(r.state.gpuLoad, 50);
+    assert.deepEqual(r.state.restartNeeded, mode === 'webgpu' ? ['gpuLoad'] : [], 'GPU load: live with native, after a restart with WebGPU'); }
+  await assert.rejects(async () => rec.handlers['settings:set'](okSender, 'gpuLoad', 33), /not one of/);
+  await assert.rejects(async () => rec.handlers['settings:set'](okSender, 'pay', 'x'), /unknown setting/);
+  // PUZZLEBOX_ENGINE (set above) pins the engine: Options shows it as fixed, and a saved choice never asks for a restart
+  assert.equal(st.engineFixed, true, 'engine pinned by PUZZLEBOX_ENGINE');
+  { const r = await rec.handlers['settings:set'](okSender, 'engine', mode === 'webgpu' ? 'native' : 'webgpu');
+    assert.equal(r.state.engine, mode === 'webgpu' ? 'native' : 'webgpu', 'engine choice saved'); assert.ok(!r.state.restartNeeded.includes('engine'), 'the environment wins');
+    assert.equal(rec.relaunches || 0, 0, 'choosing an engine does not restart by itself'); }
+  { const r = await rec.handlers['settings:set'](okSender, 'autoStartSearch', true); assert.equal(r.ok, false); assert.match(r.reason, /payout address/); }
   const web = (n) => rec.switches.some(([k]) => k === n);
 
   if (mode === 'webgpu') {
@@ -84,7 +103,7 @@ const flatten = (items) => items.flatMap((i) => (i.submenu ? [i, ...flatten(i.su
     assert.match(String(win.opts.webPreferences.preload), /preload\.js$/);
     { const ev = {}; rec.handlers['app:native-engine'](ev); assert.equal(ev.returnValue, false, 'no native bridge in webgpu mode'); }
     assert.ok(rec.handlers['claim:begin'] && rec.handlers['claim:ready'], 'claims in progress work in webgpu mode too');
-    assert.ok(labels.some((l) => l.startsWith('GPU mode')), 'GPU mode menu present');
+    assert.ok(st.gpuModes.length > 1, 'GPU modes offered in Options');
     assert.equal(rec.handlers['native:info'], undefined, 'no native IPC in webgpu mode');
     console.log('SMOKE OK (webgpu mode)'); process.exit(0);
   }
@@ -93,7 +112,8 @@ const flatten = (items) => items.flatMap((i) => (i.submenu ? [i, ...flatten(i.su
   assert.equal(rec.hwAccelOff, true, 'Chromium GPU acceleration disabled in native mode');
   assert.ok(!web('enable-unsafe-webgpu') && !web('enable-features'), 'no WebGPU/Vulkan switches in native mode');
   assert.match(win.opts.webPreferences.preload, /preload\.js$/);
-  assert.ok(!labels.some((l) => l.startsWith('GPU mode')), 'WebGPU-only menu items hidden');
+  assert.deepEqual(st.gpuModes, [], 'no GPU mode with the native engine');
+  await assert.rejects(async () => rec.handlers['app:gpu-diagnostics'](okSender), /WebGPU engine/);
   assert.ok(labels.includes('Engine: native CUDA'));
   for (const ch of ['native:info', 'native:start', 'native:stop', 'native:throttle']) assert.ok(rec.handlers[ch], ch);
 

@@ -1,0 +1,133 @@
+// Options tab: the desktop app's settings (electron/main.js, settingsState / changeSetting), read and changed through
+// window.puzzleboxSettings. Each change is saved at once and the main process answers with the new state, which this
+// page then shows. Engine and GPU mode (and GPU load with the WebGPU engine) apply after a restart: a bar says so, with
+// "Restart to apply". In a plain browser there are no settings, and the tab says so.
+
+import { isValidBitcoinAddress } from "./share.js";
+import { showTab } from "./tabs.js";
+
+const api = typeof window !== "undefined" ? window.puzzleboxSettings : undefined;
+const $ = (id) => document.getElementById(id);
+const PAYOUT_KEY = "puzzlecrack.payout";
+const CHECKS = ["autoStartSearch", "startHidden", "launchAtLogin", "keepAwake"];
+const RESTART_NAMES = { engine: "The engine change", gpuMode: "The GPU mode change", gpuLoad: "The new GPU load" };
+const ENGINE_NAMES = { native: "native CUDA", webgpu: "WebGPU" };
+
+let state = null;
+let busy = false;
+
+function message(text) {
+  const m = $("opts-msg");
+  m.textContent = text || "";
+  m.hidden = !text;
+}
+
+async function payoutValid() {
+  let v = "";
+  try { v = (localStorage.getItem(PAYOUT_KEY) || "").trim(); } catch { /* storage unavailable */ }
+  return v ? isValidBitcoinAddress(v) : false;
+}
+
+function buildGpuLoad(s) {
+  const box = $("opt-gpuLoad");
+  if (box.childElementCount) return;
+  for (const n of s.gpuLoads) {
+    const id = `opt-gpuLoad-${n}`;
+    const input = Object.assign(document.createElement("input"), { type: "radio", name: "gpuLoad", id, value: String(n) });
+    const label = Object.assign(document.createElement("label"), { htmlFor: id, textContent: `${n}%` });
+    input.addEventListener("change", () => { if (input.checked) change("gpuLoad", n); });
+    box.append(input, label);
+  }
+}
+
+function buildGpuModes(s) {
+  const sel = $("opt-gpuMode");
+  if (sel.options.length || !s.gpuModes.length) return;
+  sel.append(new Option("Automatic (recommended)", "auto"));
+  for (const m of s.gpuModes) sel.append(new Option(m, m));
+}
+
+async function render(s) {
+  state = s;
+  buildGpuLoad(s);
+  buildGpuModes(s);
+  for (const k of CHECKS) $(`opt-${k}`).checked = !!s[k];
+
+  // auto-start pays the payout address, so it cannot be turned on without a valid one
+  const okPay = await payoutValid();
+  const auto = $("opt-autoStartSearch");
+  auto.disabled = busy || (!s.autoStartSearch && !okPay);
+  $("opt-autoStartSearch-problem").hidden = s.autoStartSearch || okPay;
+
+  for (const r of document.querySelectorAll('input[name="gpuLoad"]')) r.checked = Number(r.value) === s.gpuLoad;
+  $("opt-gpuLoad-later").hidden = s.gpuLoadLive;
+
+  for (const r of document.querySelectorAll('input[name="engine"]')) { r.checked = r.value === s.engine; r.disabled = busy || s.engineFixed; }
+  $("opt-engine-native").disabled = busy || s.engineFixed || !s.nativeAvailable;
+  $("opt-engine-now").textContent = `Running now: ${ENGINE_NAMES[s.engineRunning]}.`
+    + (s.nativeFailed ? " Native CUDA did not start, so this run uses WebGPU." : "")
+    + (!s.nativeAvailable ? " Native CUDA is not part of this build." : "")
+    + (s.engineFixed ? " Set by PUZZLEBOX_ENGINE, so it cannot be changed here." : "");
+
+  $("opt-webgpu").hidden = s.engineRunning !== "webgpu";
+  if (s.gpuModes.length) { $("opt-gpuMode").value = s.gpuMode; $("opt-gpuMode").disabled = busy || s.gpuModeFixed; }
+
+  const bar = $("opts-restart");
+  bar.hidden = !s.restartNeeded.length;
+  if (s.restartNeeded.length) {
+    const names = s.restartNeeded.map((k) => RESTART_NAMES[k]);
+    $("opts-restart-what").textContent = names.length > 1 ? "These changes apply after a restart." : `${names[0]} applies after a restart.`;
+    $("opts-restart-note").textContent = s.claimBusy ? "The restart waits until the prize claim is accepted."
+      : s.searching ? "Restarting stops the search; it starts again if automatic start is on." : "";
+  }
+}
+
+async function change(key, value) {
+  if (!api || busy) return;
+  busy = true;
+  message("");
+  try {
+    const r = await api.set(key, value);
+    if (!r.ok) message(r.reason || "That setting could not be changed.");
+    busy = false;
+    await render(r.state);
+  } catch (e) {
+    busy = false;
+    message(`Not saved: ${String(e && e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "")}`);
+    await refresh();
+  }
+}
+
+async function refresh() {
+  if (!api) return;
+  try { await render(await api.get()); } catch (e) { message(`Settings could not be read: ${e && e.message || e}`); }
+}
+
+function init() {
+  if (!$("opts-form")) return;
+  if (!api) return;   // a plain browser: the "desktop app only" line stays
+  $("opts-browser").hidden = true;
+  $("opts-form").hidden = false;
+  $("opts-form").addEventListener("submit", (e) => e.preventDefault());
+  for (const k of CHECKS) $(`opt-${k}`).addEventListener("change", (e) => change(k, e.target.checked));
+  for (const r of document.querySelectorAll('input[name="engine"]')) r.addEventListener("change", () => { if (r.checked) change("engine", r.value); });
+  $("opt-gpuMode").addEventListener("change", (e) => change("gpuMode", e.target.value));
+  $("opt-gpuDiagnostics").addEventListener("click", () => api.gpuDiagnostics().catch((e) => message(String(e && e.message || e))));
+  $("opt-go-payout").addEventListener("click", () => {
+    showTab("puzzle");
+    const f = $("user-payout-address");
+    if (f) { f.scrollIntoView({ block: "center" }); f.focus(); }
+  });
+  $("opts-restart-btn").addEventListener("click", async () => {
+    const btn = $("opts-restart-btn");
+    btn.disabled = true;
+    try {
+      const r = await window.puzzleboxApp.restart();
+      if (r === "deferred") btn.textContent = "Restarts once the prize claim is accepted";
+    } catch (e) { btn.disabled = false; message(`Could not restart: ${e && e.message || e}`); }
+  });
+  // the settings can change outside this tab (the payout address, a search starting): read them each time it opens
+  addEventListener("tabchange", (e) => { if (e.detail && e.detail.tab === "options") refresh(); });
+  refresh();
+}
+init();

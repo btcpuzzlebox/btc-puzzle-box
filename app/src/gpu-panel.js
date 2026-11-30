@@ -2,7 +2,7 @@
 // nvidia-smi is available, temperature, load and power. Talks only to window.puzzleboxNative (gpus, setGpu, on).
 // Everything from the driver is shown with textContent, never as HTML.
 
-const DUTIES = [["", "Tray"], ["100", "100%"], ["75", "75%"], ["50", "50%"], ["25", "25%"]];
+const DUTIES = [["", "Default"], ["100", "100%"], ["75", "75%"], ["50", "50%"], ["25", "25%"]];
 const STATE_TEXT = { ready: "Ready", starting: "Starting…", failed: "Failed", disabled: "Off", off: "Off" };
 const fmtRate = (r) => (r >= 1e9 ? `${(r / 1e9).toFixed(2)} G/s` : r >= 1e6 ? `${(r / 1e6).toFixed(1)} M/s` : r > 0 ? `${Math.round(r / 1e3)} k/s` : "—");
 const fmtCount = (s) => { try { return BigInt(s).toLocaleString(); } catch { return "0"; } };
@@ -30,9 +30,9 @@ export const initGpuPanel = async (api = globalThis.puzzleboxNative, root = docu
     const on = el("input"); on.type = "checkbox"; on.className = "gpu-on"; on.setAttribute("aria-label", `Use GPU ${g.index}`);
     on.addEventListener("change", () => change({ index: g.index, enabled: on.checked }));
     const name = el("span", "gpu-name"), badge = el("span", "gpu-state");
-    const duty = el("select", "gpu-duty"); duty.setAttribute("aria-label", `Duty for GPU ${g.index}`);
+    const duty = el("select", "gpu-duty"); duty.setAttribute("aria-label", `GPU load for GPU ${g.index}`);
     for (const [v, t] of DUTIES) { const o = el("option", "", t); o.value = v; duty.append(o); }
-    duty.title = "Share of time this GPU works. Tray: follow the GPU usage setting in the tray menu.";
+    duty.title = "GPU load: the share of time this GPU spends searching. Default follows the default GPU load in Options.";
     duty.addEventListener("change", () => change({ index: g.index, duty: duty.value === "" ? null : Number(duty.value) }));
     const lab = el("label", "gpu-label"); lab.append(on, name);
     head.append(lab, badge, duty);
@@ -59,7 +59,7 @@ export const initGpuPanel = async (api = globalThis.puzzleboxNative, root = docu
       p.badge.textContent = st === "searching" ? "Searching" : STATE_TEXT[st] || st;
       p.badge.dataset.state = st;
       if (document.activeElement !== p.duty) p.duty.value = g.dutyOwn ? String(g.duty) : "";
-      p.duty.options[0].textContent = `Tray (${g.dutyOwn ? "—" : g.duty + "%"})`;
+      p.duty.options[0].textContent = g.dutyOwn ? "Default" : `Default (${g.duty}%)`;
       p.rate.textContent = g.running ? fmtRate(g.rate) : "—";
       p.total.textContent = `${fmtCount(g.total)} checked`;
       const s = g.sensors;

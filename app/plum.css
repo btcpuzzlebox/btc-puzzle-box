@@ -360,10 +360,48 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .v-busy .btn-secondary { flex: 0 0 auto; padding: 10px 16px; font-size: 14px; }
 @media (max-width: 640px) { #panel-vanity .vbody { padding: 14px 16px 20px; } }
 
-/* ---- Options tab (to come) ---- */
-.opts { max-width: 1000px; margin: 0 auto; padding: 28px 20px 40px; }
+/* ---- Options tab: groups of quiet rows; the restart bar is the one thing that asks for attention ---- */
+.opts { max-width: 1000px; margin: 0 auto; padding: 28px 20px 48px; }
 .opts h2 { margin: 0 0 8px; font: 700 24px/1.2 var(--font-head); letter-spacing: -0.015em; }
-.opts p { margin: 0; max-width: 62ch; font-size: 15px; line-height: 1.6; color: var(--muted); }
+.opts-lede { margin: 0; max-width: 62ch; font-size: 15px; line-height: 1.6; color: var(--muted); }
+.opts-lede a { color: var(--accent); }
+.opts-form { max-width: 720px; }
+.opts-group { margin-top: 30px; }
+.opts-group h3 { margin: 0 0 4px; padding-bottom: 10px; border-bottom: 1px solid var(--line); font: 700 17px/1.3 var(--font-head); }
+.opt, .opt-radio { display: grid; grid-template-columns: 20px 1fr; column-gap: 12px; align-items: baseline; padding: 13px 0; border-bottom: 1px solid var(--line); }
+.opt input, .opt-radio input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); transform: translateY(3px); }
+.opt label, .opt-radio label { font: 600 15px/1.4 var(--font-body); color: var(--text); cursor: pointer; }
+.opt input:disabled + label, .opt-radio input:disabled + label { color: var(--muted); cursor: default; }
+.opt .opt-help, .opt .opt-problem, .opt-radio .opt-help { grid-column: 2; }
+.opt-help { margin: 3px 0 0; max-width: 62ch; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.opt-problem { margin: 6px 0 0; font-size: 13px; line-height: 1.5; color: var(--accent); }
+.opt-problem .linklike { font-size: 13px; margin-left: 6px; }
+#opts-msg { margin-top: 18px; color: var(--fail); }
+.opt-choice { margin: 0; padding: 0 0 14px; border: 0; border-bottom: 1px solid var(--line); min-width: 0; }
+.opt-choice legend { padding: 14px 0 0; margin-bottom: 10px; font: 600 15px/1.4 var(--font-body); color: var(--text); }
+.opt-choice .opt-radio:last-of-type { border-bottom: 0; }
+.opt-choice:has(.opt-radio) { padding-top: 0; }
+.opt-now { margin: 4px 0 0 32px; font-size: 13px; line-height: 1.5; color: var(--soft); }
+/* GPU load: one segmented control; the radios stay real (keyboard: arrows move between them) */
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line-strong); border-radius: var(--r-ctl); overflow: hidden; }
+.seg input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.seg label { padding: 8px 15px; font: 600 14px/1 var(--font-body); color: var(--soft); cursor: pointer; font-variant-numeric: tabular-nums; }
+.seg label + input + label { border-left: 1px solid var(--line-strong); }
+.seg label:hover { background: var(--sunk); color: var(--text); }
+.seg input:checked + label { background: var(--accent); color: var(--ink); }
+.seg input:focus-visible + label { outline: 2px solid var(--text); outline-offset: -3px; }
+.opt-choice > .opt-help { margin-top: 10px; }
+.opt-webgpu { display: grid; gap: 8px; justify-items: start; padding: 16px 0 0; }
+.opt-select-label { font: 600 15px/1.4 var(--font-body); color: var(--text); }
+#opt-gpuMode { min-width: 240px; background: var(--deep); color: var(--text); border: 1px solid var(--line-strong); border-radius: var(--r-ctl); padding: 9px 10px; font: 500 14px/1.2 var(--font-body); }
+.opt-webgpu .btn-secondary { margin-top: 6px; padding: 9px 14px; font-size: 14px; }
+.opts-restart {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-top: 20px; padding: 14px 16px;
+  border-radius: var(--r-card); background: var(--sunk); box-shadow: inset 3px 0 0 var(--accent);
+}
+.opts-restart p { flex: 1 1 300px; margin: 0; font-size: 14px; line-height: 1.5; color: var(--text); }
+.opts-restart .btn-primary { flex: 0 0 auto; padding: 10px 16px; font-size: 14px; }
+@media (max-width: 640px) { .opts { padding: 20px 16px 36px; } }
 
 /* ---- About tab: quiet text and links; the tip address is the one thing set large ---- */
 .about { max-width: 1000px; margin: 0 auto; padding: 28px 20px 48px; }

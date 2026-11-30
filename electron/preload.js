@@ -20,6 +20,14 @@ contextBridge.exposeInMainWorld('puzzleboxApp', {
   restart: () => ipcRenderer.invoke('app:restart'),
 });
 
+// The Options tab (app/src/options.js), in every engine mode: read the settings, change one, open chrome://gpu.
+// The main process checks every key and value.
+contextBridge.exposeInMainWorld('puzzleboxSettings', {
+  get: () => ipcRenderer.invoke('settings:get'),
+  set: (key, value) => ipcRenderer.invoke('settings:set', String(key), typeof value === 'boolean' || typeof value === 'number' ? value : String(value)),
+  gpuDiagnostics: () => ipcRenderer.invoke('app:gpu-diagnostics'),
+});
+
 // The native engine and the vanity tab only when the app runs the native engine: the page tells "native or WebGPU"
 // by the presence of puzzleboxNative.
 const native = ipcRenderer.sendSync('app:native-engine') === true;

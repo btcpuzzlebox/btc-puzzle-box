@@ -72,8 +72,10 @@ development only).
    (grey idle, coloured ready, green dot searching, yellow dot error or key found) and the
    tooltip shows the current rate.
 
-Tray menu: show/hide, status, auto-start search on launch, start hidden, launch at login,
-keep system awake while searching, GPU load (10 to 100 %), GPU mode, `chrome://gpu`, quit.
+Options tab (the tray's "Options…" opens it): start the search automatically, start hidden in the tray, start at
+login, keep the computer awake while searching, default GPU load (10 to 100 %), engine, and with the WebGPU engine the
+GPU mode and `chrome://gpu`. Changes are saved at once; engine and GPU mode apply after "Restart to apply".
+Tray menu: show/hide, status, vanity search, claim drill and claim key, Options…, quit.
 
 - **Auto-start on launch** needs a saved valid payout address. The app re-syncs it from
   the page, so it can never use an outdated address; if the page address is cleared or
@@ -89,7 +91,7 @@ keep system awake while searching, GPU load (10 to 100 %), GPU mode, `chrome://g
 Chromium on Linux needs the right Vulkan flags to reach the GPU. On start the app tries
 `default`, then `vulkan`, `vulkan-x11`, `vulkan-nosurface`, `native`, relaunching itself
 when a mode fails (WebGPU unavailable / software renderer) and remembering the first that
-works. Pin one via the tray menu or `PUZZLEBOX_GPU_PROFILE=vulkan puzzlebox`. Extra flags:
+works. Pin one in the Options tab (GPU mode) or with `PUZZLEBOX_GPU_PROFILE=vulkan puzzlebox`. Extra flags:
 `PUZZLEBOX_EXTRA_FLAGS="--flag1 --flag2"`. If nothing works:
 `sudo apt install mesa-vulkan-drivers vulkan-tools && vulkaninfo --summary`.
 

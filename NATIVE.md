@@ -26,7 +26,7 @@ make -C native                                            # builds native/build/
 Then `npm install`, `node node_modules/electron/install.js` (if the Electron binary was not downloaded), and
 `npm start` for a trial or `npm run dist:deb` for the package (it builds the worker first and ships it inside).
 
-Engine choice: tray menu > Engine (Auto = native when the binary exists; falls back to WebGPU for one launch
+Engine choice: Options tab > Engine (Auto = native when the binary exists; falls back to WebGPU for one launch
 if the native engine fails). Environment overrides: `PUZZLEBOX_ENGINE=native|webgpu|auto`,
 `PUZZLEBOX_NATIVE_BIN=/path/to/worker` (e.g. `native/build/puzzlebox-cpu` to try the whole app without a GPU),
 `PUZZLEBOX_NATIVE_ARGS="--blocks-per-sm 6 --target-ms 60"`.
@@ -94,6 +94,6 @@ memory and PCI bus id).
 - Vanity search: every enabled GPU searches; the pool stops them all once the requested number of keys is found.
 - A GPU that fails for good (self-test, driver) is taken out and the others carry on.
 - The GPU panel on the puzzle page shows each GPU's speed, keys checked and, when `nvidia-smi` is available, temperature,
-  load and power (matched by PCI bus id). Each GPU can be switched off or on and given its own duty, also mid-search;
-  "Tray" follows the GPU usage setting in the tray menu. At least one GPU stays on. Settings are kept in `config.json`
+  load and power (matched by PCI bus id). Each GPU can be switched off or on and given its own GPU load, also mid-search;
+  "Default" follows the default GPU load in the Options tab. At least one GPU stays on. Settings are kept in `config.json`
   under `gpus`.

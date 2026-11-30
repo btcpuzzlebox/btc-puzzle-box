@@ -380,7 +380,7 @@
 
   <p id="engine-line" class="engine-line" role="status" aria-live="polite">Starting the GPU engine…</p>
   <div id="no-api" class="v-card v-warn" hidden>
-    Vanity search runs in the BTC Puzzle Box desktop app with the native CUDA engine. To switch, open the tray menu and choose <strong>Native CUDA</strong> under Engine.
+    Vanity search runs in the BTC Puzzle Box desktop app with the native CUDA engine. To switch, open the <a href="#options">Options</a> tab and choose <strong>Native CUDA</strong> under Engine.
   </div>
   <!-- The GPU runs one search at a time. Stop puzzle search presses the Puzzle tab's own Stop, then waits for the GPU. -->
   <div id="busy-puzzle" class="v-card v-busy" role="status" hidden>
@@ -469,11 +469,78 @@
 </div>
 </div>
 
-<!-- Options: to come. Until then the settings are in the tray menu. -->
+<!-- Options (app/src/options.js): the desktop app's settings, through window.puzzleboxSettings (electron/preload.js).
+     Each change is saved at once. Engine and GPU mode (and GPU load with the WebGPU engine) apply after a restart. -->
 <div id="panel-options" class="tab-panel" role="tabpanel" aria-labelledby="tab-options" hidden>
   <div class="opts">
     <h2>Options</h2>
-    <p>The app's settings will move here. Until then, they are in the tray menu: engine, GPU load, auto-start, start at login, and keeping the computer awake while searching.</p>
+    <p id="opts-browser" class="opts-lede">These settings belong to the BTC Puzzle Box desktop app. In a browser there is nothing to set here.
+      The <a href="https://github.com/btcpuzzlebox/btc-puzzle-box#for-users" target="_blank" rel="noopener">user guide</a> says how to install it.</p>
+    <form id="opts-form" class="opts-form" hidden>
+      <p class="opts-lede">Changes are saved as soon as you make them.</p>
+
+      <div id="opts-restart" class="opts-restart" role="status" aria-live="polite" hidden>
+        <p><strong id="opts-restart-what">These changes apply after a restart.</strong> <span id="opts-restart-note"></span></p>
+        <button type="button" class="btn-primary" id="opts-restart-btn">Restart to apply</button>
+      </div>
+
+      <section class="opts-group" aria-labelledby="opts-start-h">
+        <h3 id="opts-start-h">When the app starts</h3>
+        <div class="opt">
+          <input type="checkbox" id="opt-autoStartSearch" aria-describedby="opt-autoStartSearch-help">
+          <label for="opt-autoStartSearch">Start the search automatically</label>
+          <p class="opt-help" id="opt-autoStartSearch-help">Searches the puzzle you last picked and pays your payout address.</p>
+          <p class="opt-problem" id="opt-autoStartSearch-problem" hidden>Enter a valid payout address first.
+            <button type="button" class="linklike" id="opt-go-payout">Go to the payout address</button></p>
+        </div>
+        <div class="opt">
+          <input type="checkbox" id="opt-startHidden" aria-describedby="opt-startHidden-help">
+          <label for="opt-startHidden">Start hidden in the tray</label>
+          <p class="opt-help" id="opt-startHidden-help">The window stays closed; open it from the tray icon.</p>
+        </div>
+        <div class="opt">
+          <input type="checkbox" id="opt-launchAtLogin">
+          <label for="opt-launchAtLogin">Start BTC Puzzle Box when you log in</label>
+        </div>
+      </section>
+
+      <section class="opts-group" aria-labelledby="opts-search-h">
+        <h3 id="opts-search-h">While searching</h3>
+        <div class="opt">
+          <input type="checkbox" id="opt-keepAwake" aria-describedby="opt-keepAwake-help">
+          <label for="opt-keepAwake">Keep the computer awake</label>
+          <p class="opt-help" id="opt-keepAwake-help">Stops it going to sleep while a search runs. A prize claim always keeps it awake.</p>
+        </div>
+        <fieldset class="opt-choice" aria-describedby="opt-gpuLoad-help">
+          <legend>Default GPU load</legend>
+          <div class="seg" id="opt-gpuLoad"></div>
+          <p class="opt-help" id="opt-gpuLoad-help">How much of the time each GPU spends searching. Lower is cooler and quieter.
+            A GPU can have its own load in the GPU list on the Puzzle tab.
+            <span id="opt-gpuLoad-later" hidden>With the WebGPU engine a new load applies after a restart.</span></p>
+        </fieldset>
+      </section>
+
+      <section class="opts-group" aria-labelledby="opts-engine-h">
+        <h3 id="opts-engine-h">Engine</h3>
+        <fieldset class="opt-choice" aria-describedby="opt-engine-now">
+          <legend class="sr-only">Engine</legend>
+          <div class="opt-radio"><input type="radio" name="engine" id="opt-engine-auto" value="auto"><label for="opt-engine-auto">Automatic</label>
+            <p class="opt-help">Native CUDA when an NVIDIA card is ready, otherwise WebGPU.</p></div>
+          <div class="opt-radio"><input type="radio" name="engine" id="opt-engine-native" value="native"><label for="opt-engine-native">Native CUDA</label>
+            <p class="opt-help">Fastest. Needs an NVIDIA card and its driver. Vanity search works only with this engine.</p></div>
+          <div class="opt-radio"><input type="radio" name="engine" id="opt-engine-webgpu" value="webgpu"><label for="opt-engine-webgpu">WebGPU</label>
+            <p class="opt-help">Works on more graphics cards, much more slowly.</p></div>
+          <p class="opt-now" id="opt-engine-now"></p>
+        </fieldset>
+        <div class="opt-webgpu" id="opt-webgpu" hidden>
+          <label class="opt-select-label" for="opt-gpuMode">GPU mode</label>
+          <select id="opt-gpuMode" aria-describedby="opt-gpuMode-help"></select>
+          <p class="opt-help" id="opt-gpuMode-help">How Chromium reaches your graphics card. Automatic tries each mode until one works.</p>
+          <button type="button" class="btn-secondary" id="opt-gpuDiagnostics">Open GPU diagnostics</button>
+        </div>
+      </section>
+      <p id="opts-msg" class="opt-problem" role="alert" hidden></p>
+    </form>
   </div>
 </div>
 
@@ -527,5 +594,6 @@
 <script type="module" src="src/main.js"></script>
 <script type="module" src="src/vanity.js"></script>
 <script type="module" src="src/about.js"></script>
+<script type="module" src="src/options.js"></script>
 </body>
 </html>

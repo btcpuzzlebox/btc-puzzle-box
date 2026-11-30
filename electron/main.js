@@ -118,8 +118,10 @@ function notify(title, body, urgency = 'normal') {
 }
 
 // ---------------------------------------------------------------- page / log bridge
+let pageGpuLoad = null;   // the GPU load the page was loaded with: the WebGPU engine reads it once, at load
 const pageUrl = () => {
   const q = new URLSearchParams({ console: '1' });
+  pageGpuLoad = cfg.throttle;
   if (cfg.autoStartSearch && isValidBitcoinAddress(cfg.pay) && !(claims && claims.busy())) { q.set('autostart', '1'); q.set('pay', cfg.pay); }
   if (cfg.throttle < 100) q.set('throttle', String(cfg.throttle));
   if (fallbackNow) q.set('native', 'failed');   // this launch runs the fallback engine because the NVIDIA one failed
@@ -174,7 +176,7 @@ function handleGpuFailure(raw) {
     message: 'Chromium could not get a real WebGPU adapter with any GPU mode.',
     detail: `Tried: ${tried.join(', ')}.\nLast error: ${redact(raw).replace(/^\[PuzzleBox\]\s*/, '')}\n\n` +
       'Check that Vulkan works:  sudo apt install mesa-vulkan-drivers vulkan-tools && vulkaninfo --summary\n' +
-      'NVIDIA users need the proprietary driver (its Vulkan ICD). Use the tray menu > "GPU diagnostics" for chrome://gpu.',
+      'NVIDIA users need the proprietary driver (its Vulkan ICD). Options tab > "GPU diagnostics" opens chrome://gpu.',
   }).catch(() => {});
 }
 
@@ -200,16 +202,13 @@ async function syncPayout() {
   }
 }
 
+// Auto-start pays the payout address saved in the page, so it can only be turned on while that address is valid.
 async function setAutoStartSearch(on) {
-  if (!on) { cfg.autoStartSearch = false; save(); refresh(); return; }
+  if (!on) { cfg.autoStartSearch = false; save(); return { ok: true }; }
   const v = await readPayoutFromPage();
-  if (!isValidBitcoinAddress(v)) {
-    showWindow();
-    notify('BTC Puzzle Box', 'Enter a valid payout address in the app window first, then enable auto-start.');
-    refresh();
-    return;
-  }
-  cfg.pay = v; cfg.autoStartSearch = true; save(); refresh();
+  if (!isValidBitcoinAddress(v)) return { ok: false, reason: 'Enter a valid payout address on the Puzzle tab first.' };
+  cfg.pay = v; cfg.autoStartSearch = true; save();
+  return { ok: true };
 }
 
 // ---------------------------------------------------------------- window
@@ -264,7 +263,7 @@ function createWindow() {
 // puzzle search, a vanity search keeps running while the window is hidden in the tray.
 function showVanityTab() {
   if (!useNative || !native.engine) {
-    notify('BTC Puzzle Box', 'Vanity address search needs the native CUDA engine. Choose "Native CUDA" under Engine in the tray menu.');
+    notify('BTC Puzzle Box', 'Vanity address search needs the native CUDA engine. Choose "Native CUDA" under Engine in the Options tab.');
     return;
   }
   showWindow();
@@ -278,6 +277,12 @@ function onHidden() {
     notify('BTC Puzzle Box is still running', 'It lives in the system tray. Use the tray icon to show the window or quit.');
   }
   refresh();
+}
+
+// The tray's "Options…": the settings live in the Options tab of the main window (app/src/options.js).
+function showOptionsTab() {
+  showWindow();
+  if (win && !win.isDestroyed()) win.webContents.executeJavaScript('location.hash = "#options"').catch(() => {});
 }
 
 function showWindow() {
@@ -308,8 +313,8 @@ function setLoginAutostart(on) {
   try {
     if (on) writeAutostart();
     else { fs.rmSync(AUTOSTART_FILE, { force: true }); fs.rmSync(OLD_AUTOSTART_FILE, { force: true }); }
-  } catch (e) { notify('BTC Puzzle Box', `Could not change login autostart: ${e.message}`); }
-  refresh();
+    return { ok: true };
+  } catch (e) { return { ok: false, reason: `Could not change launch at login: ${e.message}` }; }
 }
 
 // ---------------------------------------------------------------- native engine
@@ -324,7 +329,7 @@ function onNativeFatal(msg) {
   showWindow();
   dialog.showMessageBox(win, {
     type: 'error', title: 'BTC Puzzle Box: native CUDA engine failed', message: msg,
-    detail: 'Choose Engine > WebGPU in the tray menu to use the browser engine, or fix the problem and restart.',
+    detail: 'Choose Engine > WebGPU in the Options tab to use the browser engine, or fix the problem and restart.',
   }).catch(() => {});
 }
 
@@ -559,7 +564,65 @@ function startClaims() {
   handle('claim:dismiss', (id, reason) => claims.dismiss(String(id), reason));
 }
 
-function setEngine(name) { cfg.engine = name; cfg.nativeFallback = false; save(); relaunch(); }
+// ---------------------------------------------------------------- settings (the Options tab)
+// The page reads and changes the app's settings through these calls; the tray only opens the tab. Engine and GPU mode
+// are used from the next start, and so is GPU load with the WebGPU engine (it reads it when the page loads): they are
+// saved at once and the page offers "Restart to apply" (app:restart, which waits for a claim in progress).
+const GPU_LOADS = [100, 75, 50, 25, 10];
+const savedEngine = () => (ENGINES.includes(cfg.engine) ? cfg.engine : 'auto');
+const gpuModeOf = (locked, name) => (locked ? name : 'auto');
+function settingsState() {
+  const restartNeeded = [];
+  if (!process.env.PUZZLEBOX_ENGINE && savedEngine() !== engineCfg) restartNeeded.push('engine');
+  if (!useNative && !envProfile && gpuModeOf(cfg.gpu.locked, cfg.gpu.profile) !== gpuModeOf(profileLocked, profile)) restartNeeded.push('gpuMode');
+  if (!useNative && pageGpuLoad !== null && cfg.throttle !== pageGpuLoad) restartNeeded.push('gpuLoad');
+  return {
+    autoStartSearch: !!cfg.autoStartSearch, startHidden: !!cfg.startHidden, launchAtLogin: loginAutostartOn(), keepAwake: !!cfg.keepAwake,
+    gpuLoad: cfg.throttle, gpuLoads: GPU_LOADS, gpuLoadLive: useNative,
+    engine: savedEngine(), engineRunning: useNative ? 'native' : 'webgpu', engineFixed: !!process.env.PUZZLEBOX_ENGINE,
+    nativeAvailable: !!nativeBin, nativeFailed: fallbackNow,
+    gpuMode: gpuModeOf(cfg.gpu.locked, cfg.gpu.profile), gpuModes: useNative ? [] : ORDER, gpuModeFixed: !!envProfile,
+    restartNeeded, searching: status.phase === 'searching', claimBusy: !!(claims && claims.busy()),
+  };
+}
+async function changeSetting(key, value) {
+  const bool = () => { if (typeof value !== 'boolean') throw new Error(`${key}: expected true or false`); return value; };
+  let r = { ok: true };
+  switch (key) {
+    case 'autoStartSearch': r = await setAutoStartSearch(bool()); break;
+    case 'startHidden': cfg.startHidden = bool(); save(); break;
+    case 'launchAtLogin': r = setLoginAutostart(bool()); break;
+    case 'keepAwake': cfg.keepAwake = bool(); save(); break;
+    case 'gpuLoad':
+      if (!GPU_LOADS.includes(value)) throw new Error('gpuLoad: not one of the offered values');
+      cfg.throttle = value; save();
+      if (useNative) native.engine?.setThrottle(value);   // live, no restart
+      break;
+    case 'engine':
+      if (!ENGINES.includes(value)) throw new Error('engine: unknown engine');
+      cfg.engine = value; cfg.nativeFallback = false; save();
+      break;
+    case 'gpuMode':
+      if (value !== 'auto' && !ORDER.includes(value)) throw new Error('gpuMode: unknown GPU mode');
+      cfg.gpu = value === 'auto' ? { profile: ORDER[0], tried: [], locked: false } : { profile: value, tried: [], locked: true };
+      save();
+      break;
+    default: throw new Error(`unknown setting: ${key}`);
+  }
+  refresh();
+  return { ...r, state: settingsState() };
+}
+function openGpuDiagnostics() {
+  new BrowserWindow({ width: 1000, height: 800, title: 'chrome://gpu',
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true } }).loadURL('chrome://gpu');
+}
+function startSettings() {
+  const trusted = (e) => !!(e && e.senderFrame && String(e.senderFrame.url || '').startsWith(`${web.origin}/`));
+  const handle = (ch, fn) => ipcMain.handle(ch, async (e, ...a) => { if (!trusted(e)) throw new Error('untrusted sender'); return fn(...a); });
+  handle('settings:get', () => settingsState());
+  handle('settings:set', (key, value) => changeSetting(String(key), value));
+  handle('app:gpu-diagnostics', () => { if (useNative) throw new Error('GPU diagnostics is for the WebGPU engine'); openGpuDiagnostics(); return true; });
+}
 
 // ---------------------------------------------------------------- tray
 const trayIcons = {};
@@ -587,11 +650,6 @@ function statusText() {
   }
 }
 
-function setGpuMode(name) {
-  cfg.gpu = name ? { profile: name, tried: [], locked: true } : { profile: ORDER[0], tried: [], locked: false };
-  save(); relaunch();
-}
-
 function refresh() {
   if (!tray) return;
   const searching = status.phase === 'searching';
@@ -616,41 +674,7 @@ function refresh() {
     ...(claimKey ? [{ label: 'Open claim key folder (back it up offline)', click: () => shell.openPath(path.dirname(claimKey.file)) }] : []),
     ...(cfg.lastDrill ? [{ label: `Last claim drill: ${cfg.lastDrill.ok ? 'passed' : 'FAILED'} ${String(cfg.lastDrill.summary).split(' ')[0]}, ${String(cfg.lastDrill.at).slice(0, 10)}`, enabled: false }] : []),
     { type: 'separator' },
-    { label: 'Start search automatically on launch', type: 'checkbox', checked: cfg.autoStartSearch, click: (i) => setAutoStartSearch(i.checked) },
-    { label: 'Start hidden in tray', type: 'checkbox', checked: cfg.startHidden, click: (i) => { cfg.startHidden = i.checked; save(); } },
-    { label: 'Launch at login', type: 'checkbox', checked: loginAutostartOn(), click: (i) => setLoginAutostart(i.checked) },
-    { label: 'Keep system awake while searching', type: 'checkbox', checked: cfg.keepAwake, click: (i) => { cfg.keepAwake = i.checked; save(); refresh(); } },
-    {
-      label: useNative ? 'GPU load' : 'GPU load (reloads page)',
-      submenu: [100, 75, 50, 25, 10].map((n) => ({
-        label: `${n}%`, type: 'radio', checked: cfg.throttle === n,
-        click: () => {
-          cfg.throttle = n; save();
-          if (useNative) native.engine?.setThrottle(n);          // live, no reload
-          else { status = initialStatus(); win.loadURL(pageUrl()); }
-          refresh();
-        },
-      })),
-    },
-    {
-      label: 'Engine (restarts app)',
-      submenu: [
-        { label: 'Auto (native CUDA if available)', type: 'radio', checked: engineCfg === 'auto', click: () => setEngine('auto') },
-        { label: 'Native CUDA', type: 'radio', checked: engineCfg === 'native', click: () => setEngine('native') },
-        { label: 'WebGPU (browser engine)', type: 'radio', checked: engineCfg === 'webgpu', click: () => setEngine('webgpu') },
-      ],
-    },
-    ...(useNative ? [] : [
-      {
-        label: 'GPU mode (restarts app)',
-        submenu: [
-          { label: 'Auto-detect (recommended)', type: 'radio', checked: !profileLocked, click: () => setGpuMode(null) },
-          ...ORDER.map((n) => ({ label: n, type: 'radio', checked: profileLocked && profile === n, click: () => setGpuMode(n) })),
-        ],
-      },
-      { label: 'GPU diagnostics (chrome://gpu)', click: () => new BrowserWindow({ width: 1000, height: 800, title: 'chrome://gpu',
-          webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true } }).loadURL('chrome://gpu') },
-    ]),
+    { label: 'Options…', click: () => showOptionsTab() },
     { type: 'separator' },
     { label: 'Quit BTC Puzzle Box', click: () => app.quit() },
   ]));
@@ -748,6 +772,7 @@ app.whenReady().then(async () => {
     if (typeof file !== 'string' || path.dirname(path.resolve(file)) !== dir) throw new Error('not a drill report');
     return shell.openPath(file);
   });
+  startSettings(); // the Options tab, in every engine mode
   startClaims();   // in every engine mode, before the engine: a key found must have somewhere to go
   if (useNative) await startNativeEngine();   // before the window: the page asks the engine for its info at once
   if (engineCfg === 'native' && !nativeBin) notify('BTC Puzzle Box', 'Native engine binary not found (build it with: make -C native). Using WebGPU.');

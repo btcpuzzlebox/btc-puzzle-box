@@ -18,6 +18,10 @@ _Avoid_: Destination, target wallet, wallet
 The puzzle's address, holding the prize the search is trying to unlock.
 _Avoid_: Puzzle wallet, target (alone, when the payout address is also in view)
 
+**GPU load**:
+The share of time a GPU spends searching. The app has a default GPU load (set in Options); a GPU can have its own instead.
+_Avoid_: Duty, GPU usage, throttle (on screen)
+
 ### Claiming a prize
 
 **Claim**:
