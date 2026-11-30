@@ -182,7 +182,7 @@ export async function cmdSubmit({ dir, out, app, fetchFn, args, deps = {} }) {
   })();
   if (claimKey) app.relay.setClaimRecipient(claimKey);
   const result = await app.orch.orchestrateClaim(
-    { priv: k.priv, privHex: k.privHex, addr: k.address, destination: plan.dest, fellBackToDev: false, utxos, feeRateSatPerVb: plan.feeRate, online: true,
+    { priv: k.priv, privHex: k.privHex, addr: k.address, destination: plan.dest, fellBackToDev: false, utxos, feeRateSatPerVb: plan.feeRate, online: true, puzzle: 71,
       backup: !!claimKey || !!deps.wrap },
     {
       // (deps.buildStandard / deps.buildShield: tests only, to prove a faulty builder is stopped before anything is sent)

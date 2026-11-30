@@ -16,9 +16,10 @@ const tick = () => new Promise((r) => setTimeout(r, 20));
 test("translates start parameters and progress", async () => {
   const addr = await privToAddress(KEY);
   const f = fakeApi(); const nc = new NativeCoordinator(f.api); nc.throttlePct = 60;
-  const prog = []; const p = nc.start({ rangeStart: KEY - 10n, rangeEnd: KEY + 10n, targetAddress: addr, onProgress: (x) => prog.push(x), onHit: () => assert.fail() });
+  const prog = []; const p = nc.start({ rangeStart: KEY - 10n, rangeEnd: KEY + 10n, targetAddress: addr, puzzle: 71, payout: "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", onProgress: (x) => prog.push(x), onHit: () => assert.fail() });
   await tick();
-  assert.deepEqual(f.calls[0][1], { rangeStart: (KEY - 10n).toString(16), rangeEnd: (KEY + 10n).toString(16), pkh: "1b7e007865dea74525d58d20b97deb4e27a26470", throttle: 60 });
+  // the puzzle and the payout address go with it: the main process keeps them as the claim's context
+  assert.deepEqual(f.calls[0][1], { rangeStart: (KEY - 10n).toString(16), rangeEnd: (KEY + 10n).toString(16), pkh: "1b7e007865dea74525d58d20b97deb4e27a26470", throttle: 60, puzzle: 71, payout: "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4" });
   f.emit({ ev: "progress", total: "123456789012345678901", rate: 5e8, chunk: "6ff95d5675", span: "4112", launch: 99 });
   f.emit({ ev: "progress", total: "5", rate: 0, chunk: "1", span: "1", launch: 1 });
   await tick();

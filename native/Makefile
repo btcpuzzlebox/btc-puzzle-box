@@ -3,33 +3,44 @@
 #   make cpu        CPU reference worker -> build/krackpot-cpu (no GPU/CUDA needed; for tests)
 #   make test       unit tests + protocol tests against the CPU worker (no GPU needed)
 #   make info       compile the GPU worker with register/spill statistics
-# Variables:  HALF=256 (batch half-size: 256 measured ~3.5% faster than 128 on an RTX 4050, alternating runs; try 128 or 512)   ARCH=89 (auto-detected from nvidia-smi)
+# Variables:  HALF=256 (batch half-size: 256 measured ~3.5% faster than 128 on an RTX 4050, alternating runs; try 128 or 512)
+#             ARCHS="75 86 89" (GPU generations built in: RTX 20, RTX 30, RTX 40; newer cards run the compute_75 PTX through
+#             the driver's compiler, slower to start the first time)   ARCH=89 (one generation only: a faster local build)
 #             CCBIN=g++-14 (host compiler, if nvcc rejects your default gcc as too new)   REGS=N (-maxrregcount)
+# A change of any of these rebuilds (build/flags.*), so a tuning run never compares a binary with itself.
 NVCC  ?= nvcc
 HALF  ?= 256
-ARCH  ?= $(shell nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -1 | tr -d '. \r')
-ifeq ($(ARCH),)
-ARCH = 89
+ARCHS ?= 75 86 89
+PTX   ?= 75
+ifneq ($(ARCH),)
+GENCODE = -gencode arch=compute_$(ARCH),code=sm_$(ARCH) -gencode arch=compute_$(ARCH),code=compute_$(ARCH)
+else
+GENCODE = $(foreach a,$(ARCHS),-gencode arch=compute_$(a),code=sm_$(a)) -gencode arch=compute_$(PTX),code=compute_$(PTX)
 endif
-NVFLAGS = -O3 -std=c++17 -DBATCH_HALF=$(HALF) \
-          -gencode arch=compute_$(ARCH),code=sm_$(ARCH) -gencode arch=compute_$(ARCH),code=compute_$(ARCH) \
+NVFLAGS = -O3 -std=c++17 -DBATCH_HALF=$(HALF) $(GENCODE) \
           $(if $(CCBIN),-ccbin $(CCBIN)) $(if $(REGS),-maxrregcount=$(REGS)) -Xcompiler -pthread
+CPUFLAGS = -O2 -std=c++17 -DKRACKPOT_CPU -DBATCH_HALF=$(HALF) -pthread -w -x c++
 SRC = src/worker.cu src/kernels.h src/kangaroo.h src/fe.h src/kat.h src/vkat.h src/lowkat.h src/bkat.h
 
 all: build/krackpot-cuda
-build/krackpot-cuda: $(SRC)
+# the exact compiler command, rewritten only when it changes: the binaries depend on it
+build/flags.cuda: FORCE
 	@mkdir -p build
+	@echo '$(NVCC) $(NVFLAGS)' | cmp -s - $@ || echo '$(NVCC) $(NVFLAGS)' > $@
+build/flags.cpu: FORCE
+	@mkdir -p build
+	@echo 'g++ $(CPUFLAGS)' | cmp -s - $@ || echo 'g++ $(CPUFLAGS)' > $@
+build/krackpot-cuda: $(SRC) Makefile build/flags.cuda
 	$(NVCC) $(NVFLAGS) -o $@ src/worker.cu
-info: $(SRC)
-	@mkdir -p build
+info: $(SRC) Makefile build/flags.cuda
 	$(NVCC) $(NVFLAGS) -Xptxas -v -o build/krackpot-cuda src/worker.cu
 cpu: build/krackpot-cpu
-build/krackpot-cpu: $(SRC)
-	@mkdir -p build
-	g++ -O2 -std=c++17 -DKRACKPOT_CPU -DBATCH_HALF=$(HALF) -pthread -w -x c++ -o $@ src/worker.cu
+build/krackpot-cpu: $(SRC) Makefile build/flags.cpu
+	g++ $(CPUFLAGS) -o $@ src/worker.cu
 test: cpu
 	cd tests && python3 gen_vectors.py vectors.txt && g++ -O2 -std=c++17 -w -o unit_test unit_test.cpp && ./unit_test vectors.txt
 	cd tests && python3 protocol_test.py ../build/krackpot-cpu
 clean:
 	rm -rf build tests/unit_test tests/vectors.txt tests/worker_cpu
-.PHONY: all info cpu test clean
+.PHONY: all info cpu test clean FORCE
+FORCE:

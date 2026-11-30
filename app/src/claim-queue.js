@@ -1,5 +1,8 @@
-// Persistent queue for a hit that could not be submitted yet (offline at hit
-// time). Survives page reload. Auto-drains on the `online` event and on startup
+// Persistent queue for a claim that could not be sent yet (offline when the key was found). In the desktop app
+// (native engine) the main process keeps the claim in progress and retries the private pools itself
+// (electron/claim-supervisor.js); its entries are queued with shieldSubmitted: true, so here they only carry the
+// backup copy (encrypted to the user's claim key) to the relays.
+// Survives page reload. Auto-drains on the `online` event and on startup
 // if there's already connectivity. Draining does two things per entry:
 //   1. submits the queued standard-variant hex to Rebar Shield's private RPC,
 //   2. publishes the pre-built, encrypted Nostr gift-wrap to the relays (Tier 2).
@@ -68,14 +71,25 @@ export const getPending = () => load();
 // on-chain fee, so it needs no rebuild and no private key: the queued hex goes
 // straight to the RPC. Submitted at most once — `shieldSubmitted` is persisted so
 // later drains (which keep retrying the relay) do not resubmit it.
+// "already in the mempool / already known": the pool has this very transaction, which counts as accepted
+export const ALREADY_RE = /already (in|known)|txn-already|already have transaction/i;
+
+// One signed transaction to BOTH private pools, in parallel. `txid` is reported for a pool that already has it.
+export const submitHexToPools = async (hex, { submitShield = submitToShield, submitSlipstream = submitToSlipstream, txid } = {}) => {
+  const one = (fn) => fn(hex).then((r) => ({ ok: true, txid: r.txid }),
+    (e) => (ALREADY_RE.test(e.message || "") ? { ok: true, txid, already: true } : { ok: false, error: e.message || String(e) }));
+  const [shield, slipstream] = await Promise.all([one(submitShield), one(submitSlipstream)]);
+  return shield.ok || slipstream.ok
+    ? { ok: true, txid: shield.ok ? shield.txid : slipstream.txid, shield, slipstream }
+    : { ok: false, error: `shield: ${shield.error}; slipstream: ${slipstream.error}`, shield, slipstream };
+};
+
 const submitQueuedToPools = async (entry, submitShield, submitSlipstream) => {
   if (entry.shieldSubmitted) return { ok: true, alreadySubmitted: true };
   if (!entry.standardHex) return { ok: false, error: "queue entry has no standard tx hex" };
   // Both pools, in parallel, same standard hex. Neither can reject the pair.
-  const [a, b] = await Promise.all([
-    submitShield(entry.standardHex).then(r => ({ ok: true, txid: r.txid }), e => ({ ok: false, error: e.message || String(e) })),
-    submitSlipstream(entry.standardHex).then(r => ({ ok: true, txid: r.txid }), e => ({ ok: false, error: e.message || String(e) })),
-  ]);
+  const r = await submitHexToPools(entry.standardHex, { submitShield, submitSlipstream, txid: entry.txid });
+  const a = r.shield, b = r.slipstream;
   if (a.ok || b.ok) {
     return { ok: true, txid: a.ok ? a.txid : b.txid, shield: a, slipstream: b };
   }

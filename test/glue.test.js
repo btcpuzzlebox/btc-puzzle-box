@@ -66,3 +66,66 @@ test('live throttle change is remembered for a post-crash resume', () => {
   eng.setThrottle(40);
   assert.match(eng.desired, / 40$/);
 });
+
+// ---- claims in progress (electron/claim-supervisor.js wired into the glue)
+const { createClaimStore } = require('../electron/claim-store');
+const { createClaimSupervisor } = require('../electron/claim-supervisor');
+const T71 = '1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU', T135 = '16RGFo6hjq9ym6Pj7N5H7L1NR1rVPJyw2v';
+const PAY = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4', OTHER = '1BoatSLRHtKNngkdXEeobR76b53LETtpyT';
+const withClaims = () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kp-'));
+  const handlers = {}, sent = [], logs = [];
+  const engine = Object.assign(new EventEmitter(), { whenReady: async () => ({}), startSearch: () => {}, stopSearch: () => {}, setThrottle: () => {} });
+  const store = createClaimStore({ dir: path.join(dir, 'claims') });
+  const claims = createClaimSupervisor({ store, setTimer: () => null });
+  const runner = { run: null, start: async (t) => ({ started: t.puzzle }), stop: () => {} };
+  setupNative({ ipcMain: { handle: (ch, fn) => { handlers[ch] = fn; } }, engine, runner,
+    kangarooTarget: async (n) => (n === 135 ? { puzzle: 135, pubkey: '02aa', start: 1n, end: 2n } : null),
+    getWebContents: () => ({ isDestroyed: () => false, send: (...a) => sent.push(a) }),
+    isTrustedUrl: (u) => u.startsWith('http://127.0.0.1:5000/'), userDataDir: dir, log: (l) => logs.push(l),
+    claims, puzzleAddress: async (n) => ({ 71: T71, 135: T135 })[n] || null,
+    isValidAddress: (a) => a === PAY || a === OTHER });
+  return { dir, handlers, sent, logs, engine, claims, store, good: { senderFrame: { url: 'http://127.0.0.1:5000/' } } };
+};
+const start71 = { rangeStart: '40', rangeEnd: '7f', pkh: 'a'.repeat(40), throttle: 100, puzzle: 71 };
+
+test('claims: a search needs the puzzle and a valid payout address', async () => {
+  const t = withClaims();
+  await assert.rejects(async () => t.handlers['native:start'](t.good, { ...start71, payout: '' }), /valid payout address/);
+  await assert.rejects(async () => t.handlers['native:start'](t.good, { ...start71, payout: 'nope' }), /valid payout address/);
+  await assert.rejects(async () => t.handlers['native:start'](t.good, { ...start71, puzzle: undefined, payout: PAY }), /puzzle/);
+  await assert.rejects(async () => t.handlers['native:start'](t.good, { ...start71, puzzle: 99, payout: PAY }), /not known/);
+  await assert.rejects(async () => t.handlers['native:start-kangaroo'](t.good, { puzzle: 135, payout: '' }), /valid payout address/);
+});
+
+test('claims: a key found becomes a record with the context of its search, before the page hears of it', async () => {
+  const t = withClaims();
+  await t.handlers['native:start'](t.good, { ...start71, payout: PAY });
+  t.engine.emit('event', { ev: 'hit', priv: '4c5ce114686a1336e07' });
+  const [r] = t.store.active();
+  assert.equal(r.state, 'unverified'); assert.equal(r.puzzle, 71); assert.equal(r.address, T71); assert.equal(r.payout, PAY); assert.equal(r.source, 'scan');
+  assert.ok(fs.readdirSync(t.dir).some((f) => f.startsWith('FOUND-KEY-')), 'the safety copy is written too');
+  assert.equal(t.sent.at(-1)[1].ev, 'hit', 'and the page still gets the hit');
+  // a vanity hit is not a prize: no record
+  t.engine.emit('event', { ev: 'hit', priv: '99', kind: 'vanity' });
+  assert.equal(t.store.active().length, 1);
+});
+
+test('claims: the payout is the one of the search that found it; a kangaroo hit is recorded as such', async () => {
+  const t = withClaims();
+  await t.handlers['native:start'](t.good, { ...start71, payout: PAY });
+  await t.handlers['native:start-kangaroo'](t.good, { puzzle: 135, payout: OTHER });   // a new search replaces the context
+  t.engine.emit('event', { ev: 'hit', priv: 'abc', kind: 'kangaroo' });
+  const [r] = t.store.active();
+  assert.equal(r.puzzle, 135); assert.equal(r.address, T135); assert.equal(r.payout, OTHER); assert.equal(r.source, 'kangaroo');
+});
+
+test('claims: a record that cannot be written does not stop the safety copy or the page', async () => {
+  const t = withClaims();
+  await t.handlers['native:start'](t.good, { ...start71, payout: PAY });
+  t.claims.onHit = () => { throw new Error('disk full'); };
+  t.engine.emit('event', { ev: 'hit', priv: '77' });
+  assert.ok(t.logs.some((l) => /could not write the claim record: disk full/.test(l)));
+  assert.ok(fs.readdirSync(t.dir).some((f) => f.startsWith('FOUND-KEY-')));
+  assert.equal(t.sent.at(-1)[1].ev, 'hit');
+});

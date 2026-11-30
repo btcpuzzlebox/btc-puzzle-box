@@ -5,3 +5,4 @@ native/tests/vectors.txt
 native/tests/unit_test
 native/tests/worker_cpu
 native/tests/build.log
+native/tests/__pycache__/

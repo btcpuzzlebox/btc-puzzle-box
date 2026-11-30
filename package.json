@@ -1,7 +1,7 @@
 {
   "name": "btc-puzzle-box",
   "productName": "BTC Puzzle Box",
-  "version": "4.22.2",
+  "version": "4.23.0",
   "description": "BTC Puzzle Box: Bitcoin puzzle and vanity address search as an Ubuntu tray app (native CUDA engine or WebGPU)",
   "author": "BTC Puzzle Box <noreply@btc-puzzle-box.invalid>",
   "homepage": "localhost",
@@ -14,7 +14,7 @@
     "build:native": "make -C native",
     "build:native:cpu": "make -C native cpu",
     "test": "npm run build:native:cpu && npm run test:js && npm run test:smoke && make -C native test",
-    "test:js": "node --import ./test/cleanup-tmp.mjs --test test/unit.test.js test/utxo-refresh.test.js test/native.test.js test/glue.test.js test/native-engine.test.mjs test/claim-libs.test.mjs test/vendor-lib.test.mjs test/claim-wiring.test.js test/tx-verify.test.mjs test/rehearsal.test.mjs test/claim-watch.test.mjs test/claim-wiring-watch.test.js test/claim-fee.test.mjs test/claim-fee-wiring.test.js test/vanity-pattern.test.mjs test/vanity-main.test.js test/vanity-wiring.test.js test/funded-rehearsal.test.mjs test/mutation-scripts.test.js test/lifetime.test.mjs test/engine-pool.test.js test/puzzle-select.test.mjs test/coverage.test.mjs test/kangaroo.test.mjs test/kangaroo-worker.test.mjs test/kangaroo-runner.test.js test/dp-store.test.js test/claim-drill.test.js test/claim-setup.test.mjs test/solved-watch.test.mjs test/claim-copies.test.mjs",
+    "test:js": "node --import ./test/cleanup-tmp.mjs --test test/unit.test.js test/utxo-refresh.test.js test/native.test.js test/glue.test.js test/native-engine.test.mjs test/claim-libs.test.mjs test/vendor-lib.test.mjs test/claim-wiring.test.js test/tx-verify.test.mjs test/rehearsal.test.mjs test/claim-watch.test.mjs test/claim-wiring-watch.test.js test/claim-fee.test.mjs test/claim-fee-wiring.test.js test/vanity-pattern.test.mjs test/vanity-main.test.js test/vanity-wiring.test.js test/funded-rehearsal.test.mjs test/mutation-scripts.test.js test/lifetime.test.mjs test/engine-pool.test.js test/puzzle-select.test.mjs test/coverage.test.mjs test/kangaroo.test.mjs test/kangaroo-worker.test.mjs test/kangaroo-runner.test.js test/dp-store.test.js test/claim-drill.test.js test/claim-setup.test.mjs test/solved-watch.test.mjs test/claim-copies.test.mjs test/claim-store.test.js test/claim-supervisor.test.js test/claim-progress-wiring.test.js",
     "test:smoke": "node --import ./test/cleanup-tmp.mjs test/main-smoke.js webgpu && node --import ./test/cleanup-tmp.mjs test/main-smoke.js native",
     "test:mutation": "bash native/tests/mutation_test.sh",
     "dist": "npm run build:native && electron-builder --linux deb AppImage",

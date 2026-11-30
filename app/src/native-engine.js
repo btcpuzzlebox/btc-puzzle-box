@@ -34,8 +34,9 @@ export class NativeCoordinator {
     // a public-key puzzle runs Pollard's kangaroo in the main process (the page names the puzzle; the key and range come
     // from the main process's own on-chain data); every other puzzle scans its range
     const begin = opts.kangarooPuzzle
-      ? () => api.startKangaroo(opts.kangarooPuzzle)
-      : () => api.start({ rangeStart: opts.rangeStart.toString(16), rangeEnd: opts.rangeEnd.toString(16), pkh, throttle: duty });
+      ? () => api.startKangaroo(opts.kangarooPuzzle, opts.payout)
+      : () => api.start({ rangeStart: opts.rangeStart.toString(16), rangeEnd: opts.rangeEnd.toString(16), pkh, throttle: duty, puzzle: opts.puzzle, payout: opts.payout });
+    // (puzzle and payout: the main process keeps them as the claim's context, electron/native-glue.js)
     this.running = true;
 
     return new Promise((resolve) => {

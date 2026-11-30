@@ -17,11 +17,30 @@ function saveFoundKey(dir, privHex, now = new Date()) {
   return file;
 }
 
-function setupNative({ ipcMain, engine, getWebContents, isTrustedUrl, userDataDir, runner = null, kangarooTarget = null, onHit = () => {}, log = () => {} }) {
+// claims (electron/claim-supervisor.js): with it, a search needs the puzzle and a valid payout address at Start. They are
+// kept as the search's context (the target address from the main process's own puzzle table, never the page's), and a
+// key found becomes a claim record with that context at once, before the page hears of it. A later edit of the payout
+// field changes nothing; a hit just after a Stop still has its context.
+function setupNative({ ipcMain, engine, getWebContents, isTrustedUrl, userDataDir, runner = null, kangarooTarget = null, onHit = () => {}, log = () => {},
+                       claims = null, puzzleAddress = async () => null, isValidAddress = () => false }) {
+  let context = null;   // { puzzle, address, payout } of the last search started
+  const arm = async (o, source) => {
+    if (!claims) return;
+    if (!Number.isInteger(o.puzzle)) throw new Error('invalid parameters: puzzle');
+    if (typeof o.payout !== 'string' || !isValidAddress(o.payout.trim())) throw new Error('a valid payout address is required');
+    const address = await puzzleAddress(o.puzzle);
+    if (!address) throw new Error(`puzzle #${o.puzzle} is not known`);
+    context = { puzzle: o.puzzle, address, payout: o.payout.trim(), source };
+  };
   engine.on('event', (m, kind) => {
     if (m.ev === 'vhit' || m.kind === 'vanity' || kind === 'vanity') return;   // vanity traffic goes to the vanity window only
     if (m.ev === 'dp' || m.ev === 'kready') return;   // kangaroo internals: the runner handles them; the page gets 'kstats'
     if (m.ev === 'hit') {
+      // each step on its own: one failing must not skip the next
+      if (claims && context) {
+        try { const r = claims.onHit(String(m.priv), { ...context, source: m.kind === 'kangaroo' ? 'kangaroo' : 'scan' }); log(`claim in progress: ${r.id}`); }
+        catch (e) { log(`could not write the claim record: ${e.message}`); }
+      } else if (claims) log('a key was found with no search context; the page will start its claim');
       try { const f = saveFoundKey(userDataDir, String(m.priv)); log(`key safety copy written: ${f}`); }
       catch (e) { log(`could not write key safety copy: ${e.message}`); }
       try { onHit(); } catch { /* UI only */ }
@@ -34,8 +53,9 @@ function setupNative({ ipcMain, engine, getWebContents, isTrustedUrl, userDataDi
   const guard = (fn) => (e, ...a) => { if (!trusted(e)) throw new Error('untrusted sender'); return fn(...a); };
 
   ipcMain.handle('native:info', guard(() => engine.whenReady()));
-  ipcMain.handle('native:start', guard((o) => {
+  ipcMain.handle('native:start', guard(async (o) => {
     if (!o || typeof o !== 'object') throw new Error('invalid parameters');
+    await arm(o, 'scan');
     engine.startSearch({ rangeStart: o.rangeStart, rangeEnd: o.rangeEnd, pkh: o.pkh, throttle: o.throttle });
     return true;
   }));
@@ -51,6 +71,7 @@ function setupNative({ ipcMain, engine, getWebContents, isTrustedUrl, userDataDi
     if (!o || !Number.isInteger(o.puzzle)) throw new Error('invalid parameters');
     const t = await kangarooTarget(o.puzzle);
     if (!t) throw new Error(`puzzle #${o.puzzle} is not a public-key puzzle`);
+    await arm(o, 'kangaroo');
     return runner.start(t);
   }));
   ipcMain.handle('native:kangaroo-stats', guard(() => (runner ? runner.stats() : null)));
@@ -68,3 +89,4 @@ function setupNative({ ipcMain, engine, getWebContents, isTrustedUrl, userDataDi
 }
 
 module.exports = { setupNative, saveFoundKey };
+

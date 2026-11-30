@@ -32,6 +32,7 @@ const fakeElectron = {
   Menu: { buildFromTemplate: (t) => t },
   nativeImage: { createFromPath: (p) => ({ p }) },
   powerSaveBlocker: { start: () => 1, stop() {} },
+  powerMonitor: { on() {} },
   dialog: { showMessageBox: async () => ({}), showMessageBoxSync: () => 0 },
   shell: { openExternal() {} },
   session: { defaultSession: { webRequest: { onBeforeRequest() {} }, setPermissionRequestHandler() {} } },
@@ -116,7 +117,9 @@ const flatten = (items) => items.flatMap((i) => (i.submenu ? [i, ...flatten(i.su
 
   // the page's part: start a search whose target key lies in the range; expect the hit to be forwarded
   const KEY = 0x6ff95d5675a4be277en, PKH = '1b7e007865dea74525d58d20b97deb4e27a26470';
-  await rec.handlers['native:start'](good, { rangeStart: (KEY - 5000n).toString(16), rangeEnd: (KEY + 5000n).toString(16), pkh: PKH, throttle: 100 });
+  const PAY = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
+  await assert.rejects(async () => rec.handlers['native:start'](good, { rangeStart: (KEY - 5000n).toString(16), rangeEnd: (KEY + 5000n).toString(16), pkh: PKH, throttle: 100, puzzle: 71 }), /valid payout address/);
+  await rec.handlers['native:start'](good, { rangeStart: (KEY - 5000n).toString(16), rangeEnd: (KEY + 5000n).toString(16), pkh: PKH, throttle: 100, puzzle: 71, payout: PAY });
   for (let i = 0; i < 400 && !win.webContents.sent.some((m) => m[1].ev === 'hit'); i++) await sleep(100);
   const hit = win.webContents.sent.find((m) => m[1].ev === 'hit');
   assert.ok(hit && hit[0] === 'native:event' && BigInt('0x' + hit[1].priv) === KEY, 'hit forwarded to the page');
@@ -126,6 +129,16 @@ const flatten = (items) => items.flatMap((i) => (i.submenu ? [i, ...flatten(i.su
   const files = fs.readdirSync(userData).filter((f) => f.startsWith('FOUND-KEY-'));
   assert.equal(files.length, 1, 'safety copy written');
   assert.equal(fs.statSync(path.join(userData, files[0])).mode & 0o777, 0o600);
+  // the claim in progress: on disk in the app's folder at once, with the search's payout address
+  const claimFiles = fs.readdirSync(path.join(userData, 'claims')).filter((f) => /^claim-[0-9a-f]{16}\.json$/.test(f));
+  assert.equal(claimFiles.length, 1, 'claim record written');
+  const claim = JSON.parse(fs.readFileSync(path.join(userData, 'claims', claimFiles[0]), 'utf8'));
+  assert.equal(claim.state, 'unverified'); assert.equal(claim.payout, PAY); assert.equal(claim.puzzle, 71); assert.equal(BigInt('0x' + claim.priv), KEY);
+  assert.ok(rec.handlers['claim:begin'] && rec.handlers['claim:ready'], 'claim channels');
+  // Quit while it is in progress: asked, and "Keep running" keeps it running
+  const bq = { preventDefault() { bq.prevented = true; } };
+  rec.appHandlers['before-quit'](bq);
+  assert.ok(bq.prevented, 'quit refused while a claim is in progress');
 
   // clean shutdown: will-quit must stop the worker
   let quitCalls = 0; fakeElectron.app.quit = () => { quitCalls++; };

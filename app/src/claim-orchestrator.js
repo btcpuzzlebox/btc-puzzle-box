@@ -39,9 +39,11 @@ const capError = (e) => String(e && e.message ? e.message : e).slice(0, 200);
 export const orchestrateClaim = async (input, deps = {}) => {
   const {
     priv, privHex, addr, destination, fellBackToDev = false, utxos, feeRateSatPerVb,
+    puzzle,          // the puzzle's number: it goes into the backup copy
     backup = true,   // false: no encrypted backup copy (no claim key on this install, or the user switched it off)
-    online = (typeof navigator !== "undefined" ? navigator.onLine : true),
+    online = (typeof navigator !== "undefined" && typeof navigator.onLine === "boolean" ? navigator.onLine : true),
   } = input;
+  if (!Number.isInteger(Number(puzzle)) || Number(puzzle) < 1) throw new Error("orchestrateClaim: the puzzle number is required");
   const {
     buildStandard = buildSignedTx,
     buildShield   = buildShieldTx,
@@ -53,6 +55,7 @@ export const orchestrateClaim = async (input, deps = {}) => {
     wrap          = giftWrapClaim,
     publish       = publishClaim,
     now           = () => Math.floor(Date.now() / 1000),
+    onBuilt       = async () => {},   // the signed standard variant, before anything is submitted: the caller keeps it
     deadlineMs    = POOL_DEADLINE_MS,
     wrapDeadlineMs = WRAP_DEADLINE_MS,
   } = deps;
@@ -63,6 +66,7 @@ export const orchestrateClaim = async (input, deps = {}) => {
 
   const standard = buildStandard({ privBigInt: priv, userAddress: destination, utxos,
     ...(feeRateSatPerVb === undefined ? {} : { feeRateSatPerVb }) });
+  await onBuilt(standard);
 
   let shield = null;
   let tier1;
@@ -120,7 +124,7 @@ export const orchestrateClaim = async (input, deps = {}) => {
     tier1 = { attempted: false, reason: "offline" };
   }
 
-  const context = { puzzle: "71", target: addr, userAddress: destination, pubkeyHex: null, ts };
+  const context = { puzzle: String(Number(puzzle)), target: addr, userAddress: destination, pubkeyHex: null, ts };
   const payload = buildPayload({ shield, standard, tier1, context });
   let wrapped = null;
   let wrapError = null;

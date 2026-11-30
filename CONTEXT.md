@@ -1,0 +1,45 @@
+# BTC Puzzle Box
+
+A desktop app that searches the Bitcoin puzzles on the user's GPU and, if it finds a puzzle's key, claims the prize to the user's own address without ever exposing the key publicly.
+
+## Language
+
+### Searching
+
+**Key found**:
+The moment a search finds a puzzle's private key. On screen it is always "key found".
+_Avoid_: Hit (on screen), solved (that means someone else took the prize)
+
+**Payout address**:
+The user's own Bitcoin address that receives the whole prize.
+_Avoid_: Destination, target wallet, wallet
+
+**Target address**:
+The puzzle's address, holding the prize the search is trying to unlock.
+_Avoid_: Puzzle wallet, target (alone, when the payout address is also in view)
+
+### Claiming a prize
+
+**Claim**:
+The one signed transaction that moves a puzzle's whole prize to the payout address, submitted privately.
+_Avoid_: Sweep, withdrawal
+
+**Claim in progress**:
+A key found whose claim has not yet been accepted by a private pool; it is resumed and retried until it is.
+_Avoid_: Pending claim, queued claim
+
+**Claim drill**:
+An offline check of the claim code on this computer: real signing, a throwaway key, no money, no network.
+_Avoid_: Rehearsal (on screen), test claim
+
+**Claim key**:
+This install's own key pair, made on first start, to which the backup copy of a claim is encrypted. Only its private part can open a backup copy.
+_Avoid_: Nostr key, recipient key
+
+**Backup copy**:
+The encrypted copy of a signed claim (never the puzzle's key) sent to the claim key, so a claim survives the computer failing right after a hit.
+_Avoid_: Claim copy, copy of a claim, relay copy
+
+**Key copy**:
+A saved copy of the claim key file kept somewhere other than this computer, so backup copies can still be opened after the install is lost.
+_Avoid_: Key backup, backup (alone)

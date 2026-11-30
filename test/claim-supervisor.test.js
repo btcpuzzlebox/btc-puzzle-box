@@ -1,0 +1,129 @@
+'use strict';
+// electron/claim-supervisor.js with the real store, a fake clock and a scripted page: every claim in progress is run
+// once at a time, retried with backoff until a pool accepts, resumed after a restart, and waits for the page.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { createClaimStore } = require('../electron/claim-store');
+const { createClaimSupervisor, backoff, cleanUpdate } = require('../electron/claim-supervisor');
+
+const T71 = '1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU', PAY = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
+const CTX = { puzzle: 71, address: T71, payout: PAY, source: 'scan' };
+const TX = 'ab'.repeat(32);
+
+const rig = (dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'kp-sup-')), 'claims')) => {
+  const clock = { t: 1_000_000 };
+  const sent = [], notes = [], pages = [];
+  let changes = 0, accept = true;
+  const store = createClaimStore({ dir, now: () => clock.t });
+  const sup = createClaimSupervisor({
+    store, now: () => clock.t, rng: () => 0.5, setTimer: () => null, clearTimer: () => {},
+    sendToPage: (r) => { if (!accept) return false; sent.push(r); return true; },
+    ensurePage: () => pages.push(clock.t), notify: (t) => notes.push(t), onChange: () => changes++,
+  });
+  return { dir, clock, sent, notes, pages, store, sup, changes: () => changes, refuse: () => { accept = false; } };
+};
+
+test('backoff: 30 s, 1, 2, 5, 10 min, then 15 min for ever (±10%)', () => {
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 50].map((a) => backoff(a, () => 0.5)), [30e3, 60e3, 120e3, 300e3, 600e3, 900e3, 900e3, 900e3]);
+  assert.equal(backoff(1, () => 0), 27e3); assert.equal(backoff(1, () => 1), 33e3);
+});
+
+test('a key found: the record at once; the page runs it once (lease), not twice', () => {
+  const x = rig();
+  const r = x.sup.onHit('4c5ce114686a1336e07', CTX);
+  assert.equal(r.state, 'unverified'); assert.equal(x.changes(), 1); assert.ok(x.sup.busy());
+  x.sup.tick(); assert.equal(x.sent.length, 0, 'no page yet'); assert.equal(x.pages.length, 1, 'the page is asked for');
+  x.sup.ready();
+  assert.equal(x.sent.length, 1); assert.equal(x.sent[0].id, r.id); assert.ok(x.sent[0].inFlightSince);
+  x.clock.t += 60e3; x.sup.tick(); assert.equal(x.sent.length, 1, 'the lease holds');
+  // the page checks the key, signs, a pool accepts
+  x.sup.update(r.id, { verified: true });
+  x.sup.update(r.id, { signed: { standardHex: '0200ff', txid: TX, userAmount: 7 } });
+  assert.equal(x.store.get(r.id).state, 'signed');
+  x.sup.accepted(r.id, { shield: { txid: TX } });
+  assert.equal(x.sup.busy(), false);
+  x.clock.t += 3600e3; x.sup.tick(); assert.equal(x.sent.length, 1, 'never again');
+});
+
+test('refused by both pools: retried on the schedule until accepted; offline does not count', () => {
+  const x = rig(); x.sup.ready();
+  const r = x.sup.onHit('1234abcd', CTX); x.sup.tick();
+  assert.equal(x.sent.length, 1);
+  x.sup.failed(r.id, { error: 'shield: 503; slipstream: timeout' });
+  let s = x.store.get(r.id); assert.equal(s.attempts, 1); assert.equal(s.nextAttemptAt, x.clock.t + 30e3); assert.equal(s.inFlightSince, null);
+  x.clock.t += 29e3; x.sup.tick(); assert.equal(x.sent.length, 1);
+  x.clock.t += 2e3; x.sup.tick(); assert.equal(x.sent.length, 2, 'due after 30 s');
+  x.sup.failed(r.id, { error: 'offline', offline: true });
+  s = x.store.get(r.id); assert.equal(s.attempts, 1, 'offline does not count'); assert.equal(s.nextAttemptAt, x.clock.t + 10e3);
+  x.clock.t += 10e3; x.sup.tick(); assert.equal(x.sent.length, 3);
+  x.sup.failed(r.id, { error: 'both refused' });
+  assert.equal(x.store.get(r.id).nextAttemptAt, x.clock.t + 60e3);
+  // asleep for ten hours: on wake the overdue claim runs on the next tick
+  x.clock.t += 10 * 3600e3; x.sup.tick(); assert.equal(x.sent.length, 4);
+  x.sup.accepted(r.id, { slipstream: { txid: TX } }); assert.equal(x.sup.busy(), false);
+});
+
+test('the page dies mid-run: the lease runs out, that counts as a failed attempt, and it runs again', () => {
+  const x = rig(); x.sup.ready();
+  const r = x.sup.onHit('99', CTX); x.sup.tick(); assert.equal(x.sent.length, 1);
+  x.clock.t += 181e3; x.sup.tick();
+  const s = x.store.get(r.id); assert.equal(s.attempts, 1); assert.match(s.lastError, /did not finish/);
+  x.clock.t += 31e3; x.sup.tick(); assert.equal(x.sent.length, 2);
+});
+
+test('a restart resumes every claim in progress from disk; the page is waited for and asked about once', () => {
+  const a = rig(); const r1 = a.sup.onHit('aa', CTX); const r2 = a.sup.onHit('bb', { ...CTX, source: 'kangaroo', puzzle: 135, address: '16RGFo6hjq9ym6Pj7N5H7L1NR1rVPJyw2v' });
+  a.sup.update(r1.id, { verified: true });   // (no lease needed to have been taken for the test)
+  // the app crashes here; a new start on the same folder
+  const b = rig(a.dir);
+  b.sup.start(); assert.equal(b.sent.length, 0); assert.equal(b.pages.length, 1);
+  b.clock.t += 61e3; b.sup.tick(); assert.deepEqual(b.notes, ['A prize claim is waiting']);
+  b.clock.t += 61e3; b.sup.tick(); assert.equal(b.notes.length, 1, 'said once');
+  b.sup.ready();
+  assert.deepEqual(b.sent.map((r) => r.id).sort(), [r1.id, r2.id].sort());
+  assert.equal(b.sent.find((r) => r.id === r1.id).state, 'found');
+  assert.equal(b.sent.find((r) => r.id === r2.id).puzzle, 135);
+});
+
+test('the page is still loading when a claim is due: the lease is given back, it stays ready, the claim runs on the next tick', () => {
+  const x = rig(); x.sup.ready(); x.refuse();
+  const r = x.sup.onHit('cc', CTX); x.sup.tick();
+  assert.equal(x.store.get(r.id).inFlightSince, null); assert.equal(x.sup.isPageReady(), true, 'a refused send is not a page gone');
+  assert.equal(x.store.get(r.id).attempts, 0, 'not an attempt');
+});
+
+test('a signed transaction refused again and again is built afresh; the user can stop retrying (never automatic)', () => {
+  const x = rig(); x.sup.ready();
+  const r = x.sup.onHit('ab', CTX); x.sup.tick();
+  x.sup.update(r.id, { verified: true });
+  x.sup.update(r.id, { utxos: [{ txid: TX, vout: 0, value: 5 }], signed: { standardHex: '0200', txid: TX, userAmount: 4 } });
+  const fresh = x.sup.update(r.id, { rebuild: true });
+  assert.equal(fresh.state, 'found'); assert.equal(fresh.signed, null); assert.equal(fresh.utxos, null, 'fresh inputs too');
+  assert.throws(() => x.sup.dismiss(r.id, 'x'), /only an unchecked key/, 'the page cannot drop a checked claim');
+  const rec = x.sup.giveUp(r.id);
+  assert.equal(rec.state, 'dismissed'); assert.match(rec.reason, /stopped by the user/); assert.equal(x.sup.busy(), false);
+});
+
+test('the page begins a claim itself: same record as the worker’s (its payout wins), lease taken, checked', () => {
+  const x = rig(); x.sup.ready();
+  const r = x.sup.onHit('dd', CTX);
+  const b = x.sup.begin({ priv: '0xDD', verified: true }, { ...CTX, payout: '1BoatSLRHtKNngkdXEeobR76b53LETtpyT', source: 'page' });
+  assert.equal(b.id, r.id); assert.equal(b.payout, PAY); assert.equal(b.state, 'found'); assert.ok(b.inFlightSince);
+  x.sup.tick(); assert.equal(x.sent.length, 0, 'leased by the page: not sent again');
+  // a key the page found false is dismissed
+  const y = rig(); const s = y.sup.onHit('ee', CTX); y.sup.dismiss(s.id, 'CPU check failed'); assert.equal(y.sup.busy(), false);
+});
+
+test('updates from the page are checked and trimmed; the public summary has no key', () => {
+  assert.throws(() => cleanUpdate({ utxos: [{ txid: 'x', vout: 0, value: 1 }] }), /bad utxo/);
+  assert.throws(() => cleanUpdate({ signed: { standardHex: 'zz', txid: TX } }), /bad signed/);
+  assert.deepEqual(cleanUpdate({ utxos: [{ txid: TX.toUpperCase(), vout: 1, value: '5', junk: 1 }], priv: '1', payout: 'x' }), { utxos: [{ txid: TX, vout: 1, value: 5 }] });
+  const x = rig(); x.sup.ready(); const r = x.sup.onHit('ff', CTX);
+  assert.throws(() => x.sup.accepted(r.id, { shield: { txid: 'short' } }), /pool txid/);
+  assert.throws(() => x.sup.update('0000000000000000', {}), /no such claim/);
+  const sum = x.sup.summary();
+  assert.equal(sum.length, 1); assert.equal(JSON.stringify(sum).includes('"ff"'), false); assert.equal(sum[0].payout, PAY);
+});

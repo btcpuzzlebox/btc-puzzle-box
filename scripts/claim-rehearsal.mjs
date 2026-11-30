@@ -161,7 +161,7 @@ const deps = (mode) => ({
   wrap: (payload, o) => relay.giftWrapClaim(payload, { ...o, recipientHex }),
   publish: async (w) => { rec.published.push(w); return { anyAccepted: true, perRelay: {}, eventId: w.id }; },
 });
-const input = (online, dest = DESTS[0][1], fell = false) => ({ priv, privHex, addr, destination: dest, fellBackToDev: fell, utxos, online });
+const input = (online, dest = DESTS[0][1], fell = false) => ({ priv, privHex, addr, destination: dest, fellBackToDev: fell, utxos, online, puzzle: 71 });
 const decrypt = (wrap) => { const rumor = nostr.nip59.unwrapEvent(wrap, recipientSK); return { rumor, text: rumor.content }; };
 
 const A = await attempt("claim with the pools up", () => orch.orchestrateClaim(input(true), deps("ok")));

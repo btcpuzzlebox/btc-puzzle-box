@@ -1,6 +1,6 @@
 'use strict';
 const {
-  app, BrowserWindow, Tray, Menu, nativeImage, Notification, powerSaveBlocker, dialog, shell, session, ipcMain,
+  app, BrowserWindow, Tray, Menu, nativeImage, Notification, powerSaveBlocker, dialog, shell, session, ipcMain, powerMonitor,
 } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -13,6 +13,8 @@ const { isValidBitcoinAddress } = require('./address');
 const { EnginePool, listDevices, readGpuSensors } = require('./engine-pool');
 const { KangarooRunner } = require('./kangaroo-runner');
 const { runClaimDrill } = require('./claim-drill');
+const { createClaimStore } = require('./claim-store');
+const { createClaimSupervisor } = require('./claim-supervisor');
 const { saveKeyCopy, backupState, restoreKey } = require('./claim-key-backup');
 const { pathToFileURL } = require('node:url');
 const { setupNative } = require('./native-glue');
@@ -89,11 +91,19 @@ if (process.env.KRACKPOT_EXTRA_FLAGS) {
 
 // ---------------------------------------------------------------- state
 let win = null, tray = null, web = null, quitting = false, blockerId = null;
+let claims = null;   // claims in progress (electron/claim-supervisor.js), with the native engine
 let status = initialStatus();
 let gpuFatalShown = false;
 const startHidden = process.argv.includes('--hidden') || cfg.startHidden;
 
+// A claim in progress (claims.busy()) is never cut short by a relaunch: the setting is saved now and applied once the
+// claim has been accepted by a pool.
+let relaunchPending = false;
 const relaunch = () => {
+  if (claims && claims.busy()) {
+    if (!relaunchPending) notify('BTC Puzzle Box', 'The app restarts to apply this once the prize claim in progress has been accepted.');
+    relaunchPending = true; refresh(); return;
+  }
   quitting = true;
   try { native.engine?.killAll(); } catch { /* workers also exit when their stdin closes */ }
   const opts = process.env.APPIMAGE ? { execPath: process.env.APPIMAGE, args: process.argv.slice(1) } : {};
@@ -109,7 +119,7 @@ function notify(title, body, urgency = 'normal') {
 // ---------------------------------------------------------------- page / log bridge
 const pageUrl = () => {
   const q = new URLSearchParams({ console: '1' });
-  if (cfg.autoStartSearch && isValidBitcoinAddress(cfg.pay)) { q.set('autostart', '1'); q.set('pay', cfg.pay); }
+  if (cfg.autoStartSearch && isValidBitcoinAddress(cfg.pay) && !(claims && claims.busy())) { q.set('autostart', '1'); q.set('pay', cfg.pay); }
   if (cfg.throttle < 100) q.set('throttle', String(cfg.throttle));
   return `${web.origin}/?${q}`;
 };
@@ -201,13 +211,15 @@ async function setAutoStartSearch(on) {
 }
 
 // ---------------------------------------------------------------- window
+// is this URL on the app's own local server (same scheme, host and port, no user@ part)?
+const sameOrigin = (u) => { try { const x = new URL(u); return x.origin === web.origin && !x.username && !x.password; } catch { return false; } };
 function createWindow() {
   win = new BrowserWindow({
     width: 1100, height: 820, show: false, title: 'BTC Puzzle Box', icon: asset('icon.png'),
     backgroundColor: '#2a1b2e', autoHideMenuBar: true,
     webPreferences: {
       preload: useNative ? path.join(__dirname, 'preload.js') : undefined,
-      backgroundThrottling: false, contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false,
+      backgroundThrottling: false, contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: false,
     },
   });
   win.removeMenu();
@@ -221,15 +233,22 @@ function createWindow() {
     else if (/^https:\/\//.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
-  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(web.origin)) { e.preventDefault(); if (/^https:\/\//.test(url)) shell.openExternal(url); } });
+  // compare real origins: a prefix test lets "http://127.0.0.1:4001@evil.example/" or another port through
+  win.webContents.on('will-navigate', (e, url) => { if (!sameOrigin(url)) { e.preventDefault(); if (/^https:\/\//.test(url)) shell.openExternal(url); } });
 
   win.once('ready-to-show', () => { if (!startHidden) win.show(); refresh(); });
   win.on('minimize', () => { win.hide(); onHidden(); });
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); onHidden(); } });
   win.on('show', refresh);
   win.on('hide', refresh);
+  // the page runs claims only while it is loaded and has said so (claim:ready); a reload or crash ends that
+  // (a real load of the page only: the vanity tab changes the hash, which keeps the page and its claims)
+  win.webContents.on('did-start-navigation', (d) => { if (claims && d && d.isMainFrame && !d.isSameDocument) claims.pageGone(); });
+  win.on('closed', () => { if (claims) claims.pageGone(); });
+  win.webContents.on('did-finish-load', () => { if (claims) claims.tick(); });   // a claim held back while it loaded runs now
   win.webContents.on('render-process-gone', (_e, d) => {
     console.error('[Krackpot] renderer gone:', d.reason);
+    if (claims) claims.pageGone();   // reloaded below: a claim in progress resumes from its record
     if (!quitting) { status = { ...initialStatus(), phase: 'error', error: `renderer ${d.reason}` }; win.loadURL(pageUrl()); }
   });
   win.loadURL(pageUrl());
@@ -333,6 +352,7 @@ async function startNativeEngine() {
     getWebContents: () => (win && !win.isDestroyed() ? win.webContents : null),
     isTrustedUrl: (u) => u.startsWith(`${web.origin}/`),
     userDataDir: app.getPath('userData'),
+    claims, puzzleAddress, isValidAddress: isValidBitcoinAddress,
     onHit: () => {
       showWindow();
       notify('BTC Puzzle Box: puzzle key found!', 'Open the window now. A private copy of the key was also saved in the app data folder.', 'critical');
@@ -398,6 +418,7 @@ async function saveClaimKeyCopy() {
 // Not while searching (the claim's backup copy goes to the key the page was started with). The current key is kept.
 async function restoreClaimKey() {
   if (!claimKeyMod || !claimKey) throw new Error('this install has no claim key to replace');
+  if (claims && claims.busy()) throw new Error('A prize claim is in progress: the claim key can be changed once it has been accepted.');
   if (status.phase === 'searching') throw new Error('Stop the search first: a running search sends its backup copy to the current key.');
   const parent = win && !win.isDestroyed() ? win : undefined;
   const { canceled, filePaths } = await dialog.showOpenDialog(parent, { title: 'Restore a saved claim key', properties: ['openFile'], filters: [{ name: 'Claim key', extensions: ['json'] }] });
@@ -453,13 +474,85 @@ function readClaimCopiesFromTray() {
     .catch((e) => dialog.showErrorBox('BTC Puzzle Box: claim copies', e.message));
 }
 
+// ---------------------------------------------------------------- claims in progress
+// The only way a claim in progress ends without a pool accepting it: the user says so, twice. The key stays in its
+// FOUND-KEY file and the receipt says why.
+function giveUpClaims() {
+  if (!claims) return;
+  const list = claims.summary();
+  if (!list.length) return;
+  const a = dialog.showMessageBoxSync({ type: 'warning', buttons: ['Keep trying', 'Stop retrying'], defaultId: 0, cancelId: 0,
+    message: 'Stop retrying the prize claim?',
+    detail: `The claim for puzzle #${list[0].puzzle} (to ${list[0].payout}) has not been accepted by a private pool after ${list[0].attempts} attempt(s)` +
+      `${list[0].lastError ? `; last answer: ${list[0].lastError}` : ''}. If you stop, nothing is submitted any more; the private key stays in the FOUND-KEY file in the app's folder.` });
+  if (a !== 1) return;
+  const b = dialog.showMessageBoxSync({ type: 'warning', buttons: ['Go back', 'Stop retrying'], defaultId: 0, cancelId: 0,
+    message: 'Really stop? Only do this if you will submit the claim yourself, privately.' });
+  if (b !== 1) return;
+  for (const c of list) { try { claims.giveUp(c.id); } catch (e) { console.error('[Krackpot] give up:', e.message); } }
+  refresh();
+}
+// The puzzle's target address from the main process's own copy of the on-chain table, never from the page.
+let puzzleTable = null;
+async function puzzleAddress(n) {
+  puzzleTable ??= import(pathToFileURL(path.join(unpackedDir(WEB_ROOT), 'src', 'puzzle-table.js')).href);
+  const p = (await puzzleTable).PUZZLES.get(n);
+  return p ? p.address : null;
+}
+function startClaims() {
+  const store = createClaimStore({ dir: path.join(app.getPath('userData'), 'claims'), isValidAddress: isValidBitcoinAddress, log: (l) => console.log(`[Krackpot] ${l}`) });
+  const pageWc = () => (win && !win.isDestroyed() && !win.webContents.isDestroyed() ? win.webContents : null);
+  claims = createClaimSupervisor({
+    store, log: (l) => console.log(`[Krackpot] ${l}`), notify: (t, b) => notify(t, b, 'critical'),
+    sendToPage: (r) => { const wc = pageWc(); if (!wc || wc.isLoading()) return false; wc.send('claim:run', r); return true; },
+    // the first window is made by the app's own start (after the engine): before that there is nothing to bring back
+    ensurePage: () => { if (!win) return; if (win.isDestroyed()) createWindow(); else if (win.webContents.isCrashed()) win.loadURL(pageUrl()); },
+    onChange: () => {
+      if (relaunchPending && !claims.busy()) { relaunchPending = false; relaunch(); return; }
+      refresh();
+    },
+  });
+  powerMonitor.on('resume', () => claims.tick());   // after sleep: every overdue claim runs at once
+  const n = claims.active().length;
+  if (n) { console.log(`[Krackpot] ${n} claim(s) in progress: resuming`); notify('BTC Puzzle Box: resuming a prize claim', 'A key was found earlier and its claim was not accepted yet. The app is submitting it again.', 'critical'); }
+  claims.start();
+
+  const trusted = (e) => !!(e && e.senderFrame && String(e.senderFrame.url || '').startsWith(`${web.origin}/`));
+  const handle = (ch, fn) => ipcMain.handle(ch, async (e, ...a) => { if (!trusted(e)) throw new Error('untrusted sender'); return fn(...a); });
+  handle('claim:ready', () => { claims.ready(); return true; });
+  handle('claim:list', () => claims.active());
+  handle('claim:begin', async (o) => {
+    if (!o || !/^[0-9a-f]{1,64}$/i.test(String(o.priv).replace(/^0x/i, ''))) throw new Error('claim: bad private key');
+    if (!Number.isInteger(o.puzzle)) throw new Error('claim: bad puzzle');
+    const payout = String(o.payout || '').trim();
+    if (!isValidBitcoinAddress(payout)) throw new Error('a valid payout address is required');
+    const address = await puzzleAddress(o.puzzle);
+    if (!address) throw new Error(`puzzle #${o.puzzle} is not known`);
+    return claims.begin({ priv: String(o.priv).replace(/^0x/i, ''), verified: o.verified === true }, { puzzle: o.puzzle, address, payout, source: 'page' });
+  });
+  handle('claim:update', (id, o) => claims.update(String(id), o));
+  handle('claim:accepted', (id, pools) => { const r = claims.accepted(String(id), pools); notify('BTC Puzzle Box: claim accepted', `A private pool accepted the claim for puzzle #${r.puzzle}. It pays ${r.payout}.`); return r; });
+  handle('claim:failed', (id, o) => claims.failed(String(id), { error: o && o.error, offline: !!(o && o.offline) }));
+  handle('claim:dismiss', (id, reason) => claims.dismiss(String(id), reason));
+}
+
 function setEngine(name) { cfg.engine = name; cfg.nativeFallback = false; save(); relaunch(); }
 
 // ---------------------------------------------------------------- tray
 const trayIcons = {};
 const icon = (n) => (trayIcons[n] ??= nativeImage.createFromPath(asset(`tray-${n}.png`)));
 
+function claimText() {
+  if (!claims) return null;
+  let list = [];
+  try { list = claims.summary(); } catch { return null; }
+  if (!list.length) return null;
+  const c = list[0];
+  return c.running ? 'KEY FOUND: claim being submitted…' : c.attempts ? `KEY FOUND: claim not accepted yet, retrying (${c.attempts})` : 'KEY FOUND: claim in progress';
+}
 function statusText() {
+  const ct = claimText();
+  if (ct) return ct;
   if (status.hit) return 'KEY FOUND: open the window';
   switch (status.phase) {
     case 'searching': return `Searching${status.rate ? ` · ${formatRate(status.rate)}` : ''}`;
@@ -479,13 +572,15 @@ function setGpuMode(name) {
 function refresh() {
   if (!tray) return;
   const searching = status.phase === 'searching';
-  tray.setImage(icon(status.hit || (status.claim && status.claim.level === 'critical') ? 'alert' : searching ? 'running' : status.phase === 'error' ? 'alert' : status.phase === 'ready' ? 'ready' : 'idle'));
+  const claimBusy = !!(claims && claims.busy());
+  tray.setImage(icon(claimBusy || status.hit || (status.claim && status.claim.level === 'critical') ? 'alert' : searching ? 'running' : status.phase === 'error' ? 'alert' : status.phase === 'ready' ? 'ready' : 'idle'));
   tray.setToolTip(`BTC Puzzle Box: ${statusText()}`);
   const visible = !!win && win.isVisible();
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: visible ? 'Hide to tray' : 'Show BTC Puzzle Box', click: () => (visible ? win.hide() : showWindow()) },
     { type: 'separator' },
     { label: statusText(), enabled: false },
+    ...(claimBusy ? [{ label: 'Stop retrying the prize claim…', click: giveUpClaims }] : []),
     ...(status.claim && status.claim.level !== 'info' ? [{ label: `Claim: ${status.claim.msg.slice(0, 70)}`, enabled: false }] : []),
     ...(status.gpu ? [{ label: `GPU: ${status.gpu.slice(0, 60)}`, enabled: false }] : []),
     { label: `Engine: ${useNative ? 'native CUDA' : 'WebGPU (browser)'}`, enabled: false },
@@ -530,13 +625,15 @@ function refresh() {
           ...ORDER.map((n) => ({ label: n, type: 'radio', checked: profileLocked && profile === n, click: () => setGpuMode(n) })),
         ],
       },
-      { label: 'GPU diagnostics (chrome://gpu)', click: () => new BrowserWindow({ width: 1000, height: 800, title: 'chrome://gpu' }).loadURL('chrome://gpu') },
+      { label: 'GPU diagnostics (chrome://gpu)', click: () => new BrowserWindow({ width: 1000, height: 800, title: 'chrome://gpu',
+          webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true } }).loadURL('chrome://gpu') },
     ]),
     { type: 'separator' },
     { label: 'Quit BTC Puzzle Box', click: () => app.quit() },
   ]));
 
-  const wantBlock = searching && cfg.keepAwake;
+  // a claim in progress always keeps the computer awake, whatever the keep-awake setting
+  const wantBlock = (searching && cfg.keepAwake) || claimBusy;
   if (wantBlock && blockerId === null) blockerId = powerSaveBlocker.start('prevent-app-suspension');
   else if (!wantBlock && blockerId !== null) { powerSaveBlocker.stop(blockerId); blockerId = null; }
 }
@@ -545,6 +642,20 @@ function refresh() {
 app.on('second-instance', () => showWindow());
 app.on('before-quit', (e) => {
   if (quitting) return;
+  if (claims && claims.busy()) {
+    const first = dialog.showMessageBoxSync({
+      type: 'warning', buttons: ['Keep running', 'Quit anyway'], defaultId: 0, cancelId: 0,
+      message: 'A prize claim is in progress.',
+      detail: 'A key was found and its claim has not been accepted by a private pool yet. The app keeps trying while it runs.',
+    });
+    const second = first === 1 && dialog.showMessageBoxSync({
+      type: 'warning', buttons: ['Go back', 'Really quit'], defaultId: 0, cancelId: 0,
+      message: 'Really quit while the claim is not accepted?',
+      detail: 'Nothing is submitted while the app is closed. The claim is saved and resumes the next time BTC Puzzle Box starts.',
+    });
+    if (second !== 1) { e.preventDefault(); showWindow(); return; }
+    quitting = true; return;
+  }
   if (status.hit && !dialog.showMessageBoxSync({
     type: 'warning', buttons: ['Keep running', 'Quit anyway'], defaultId: 0, cancelId: 0,
     message: 'A puzzle key was found in this session.',
@@ -613,6 +724,7 @@ app.whenReady().then(async () => {
     if (typeof file !== 'string' || path.dirname(path.resolve(file)) !== dir) throw new Error('not a drill report');
     return shell.openPath(file);
   });
+  if (useNative) startClaims();   // before the engine: a key found must have somewhere to go
   if (useNative) await startNativeEngine();   // before the window: the page asks the engine for its info at once
   if (engineCfg === 'native' && !nativeBin) notify('BTC Puzzle Box', 'Native engine binary not found (build it with: make -C native). Using WebGPU.');
   tray = new Tray(icon('idle'));

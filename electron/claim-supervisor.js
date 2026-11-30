@@ -1,0 +1,145 @@
+'use strict';
+// Sees every claim in progress through to a private pool (CONTEXT.md). The page builds, signs and submits a claim, as
+// it always has; this keeps the record of it (electron/claim-store.js) and decides when the page runs it:
+//
+//   * at once when a key is found, and again at every start of the app until a pool accepted it;
+//   * after a failure, again after 30 s, 1, 2, 5 and 10 minutes, then every 15 minutes, never giving up
+//     (an offline attempt is retried after 10 s and does not count);
+//   * one run at a time per claim: a run holds a lease, and a lease that runs out (the page died mid-run) counts as a
+//     failed attempt;
+//   * the clock decides, not a long timer, so after sleep every overdue claim runs on the next tick (and on 'resume').
+//
+// When a claim is due and the page is not there (loading, crashed, window gone) it asks for the page (ensurePage) and
+// waits; after a minute it says so once. Pure Node: store, clock, timers and the page are injected.
+const BACKOFF_MS = [30e3, 60e3, 120e3, 300e3, 600e3, 900e3];
+const OFFLINE_RETRY_MS = 10e3;
+const TXID_RE = /^[0-9a-f]{64}$/i;
+const HEX_RE = /^[0-9a-f]+$/i;
+
+const backoff = (attempts, rng = Math.random) => {
+  const base = BACKOFF_MS[Math.min(Math.max(attempts, 1), BACKOFF_MS.length) - 1];
+  return Math.round(base * (0.9 + 0.2 * rng()));
+};
+
+// what the page may store in a record (anything else is dropped; sizes are capped)
+function cleanUpdate(o) {
+  const c = {};
+  if (o.verified === true) c.verified = true;
+  if (o.rebuild === true) c.rebuild = true;   // the stored transaction was refused again and again: build a fresh one
+  if (o.utxos !== undefined) {
+    if (!Array.isArray(o.utxos) || o.utxos.length > 500) throw new Error('claim: bad utxos');
+    c.utxos = o.utxos.map((u) => {
+      if (!u || !TXID_RE.test(String(u.txid)) || !Number.isInteger(u.vout) || u.vout < 0 || !Number.isSafeInteger(Number(u.value)) || Number(u.value) <= 0) throw new Error('claim: bad utxo');
+      const x = { txid: String(u.txid).toLowerCase(), vout: u.vout, value: Number(u.value) };
+      if (typeof u.prevTxHex === 'string' && HEX_RE.test(u.prevTxHex) && u.prevTxHex.length <= 400000) x.prevTxHex = u.prevTxHex;
+      return x;
+    });
+  }
+  if (o.signed !== undefined) {
+    const s = o.signed;
+    if (!s || !HEX_RE.test(String(s.standardHex)) || String(s.standardHex).length > 800000 || !TXID_RE.test(String(s.txid))) throw new Error('claim: bad signed transaction');
+    c.signed = { standardHex: String(s.standardHex).toLowerCase(), txid: String(s.txid).toLowerCase(), userAmount: Number.isSafeInteger(Number(s.userAmount)) ? Number(s.userAmount) : null };
+  }
+  return c;
+}
+
+function createClaimSupervisor({
+  store, now = () => Date.now(), setTimer = setInterval, clearTimer = clearInterval, rng = Math.random,
+  sendToPage = () => false, ensurePage = () => {}, notify = () => {}, onChange = () => {}, log = () => {},
+  tickMs = 15e3, leaseMs = 180e3, pageWaitMs = 60e3,
+} = {}) {
+  let pageReady = false, timer = null, waitingSince = null, waitNoticeSent = false;
+  const changed = () => { try { onChange(); } catch (e) { log(`claim onChange: ${e.message}`); } };
+
+  const fail = (r, error, offline) => {
+    const attempts = offline ? r.attempts : r.attempts + 1;
+    const next = store.patch(r.id, { attempts, inFlightSince: null, lastError: String(error || 'failed').slice(0, 300),
+      nextAttemptAt: now() + (offline ? OFFLINE_RETRY_MS : backoff(attempts, rng)) });
+    log(`claim ${r.id}: attempt failed (${next.lastError}); next in ${Math.round((next.nextAttemptAt - now()) / 1000)} s`);
+    return next;
+  };
+
+  const tick = () => {
+    let list;
+    try { list = store.active(); } catch (e) { log(`claim store: ${e.message}`); return; }
+    let wanted = false;
+    for (let r of list) {
+      if (r.inFlightSince) {
+        if (now() - r.inFlightSince < leaseMs) continue;
+        r = fail(r, 'the page did not finish the attempt', false);   // the page died or hung mid-run
+      }
+      if (r.nextAttemptAt && r.nextAttemptAt > now()) continue;
+      if (!pageReady) { wanted = true; continue; }
+      r = store.patch(r.id, { inFlightSince: now(), lastAttemptAt: now() });
+      let sent = false;
+      try { sent = !!sendToPage(r); } catch (e) { log(`claim ${r.id}: could not reach the page: ${e.message}`); }
+      // not taken (the page is still loading, or busy): give the lease back and try on the next tick. The page stays
+      // "ready": it said so, and only a reload or a crash (pageGone) ends that.
+      if (!sent) store.patch(r.id, { inFlightSince: null });
+    }
+    if (wanted) {
+      if (waitingSince === null) waitingSince = now();
+      try { ensurePage(); } catch (e) { log(`claim: could not bring the page back: ${e.message}`); }
+      if (!waitNoticeSent && now() - waitingSince >= pageWaitMs) {
+        waitNoticeSent = true;
+        notify('A prize claim is waiting', 'The claim resumes as soon as the app window has loaded. Open BTC Puzzle Box.');
+      }
+    } else { waitingSince = null; waitNoticeSent = false; }
+  };
+
+  const leased = (id) => {
+    const r = store.get(id);
+    if (!r) throw new Error('claim: no such claim in progress');
+    return r;
+  };
+
+  return {
+    start() {
+      // a new start of the app runs nothing yet: a lease left by the previous run (it crashed or quit mid-attempt) is void
+      try { for (const r of store.active()) if (r.inFlightSince) store.patch(r.id, { inFlightSince: null }); } catch (e) { log(`claim store: ${e.message}`); }
+      if (!timer) { timer = setTimer(tick, tickMs); timer && timer.unref && timer.unref(); }
+      tick();
+    },
+    stop() { if (timer) clearTimer(timer); timer = null; },
+    tick,
+    // the worker reported a key: the record first, before anything else (the page is told separately)
+    onHit(priv, ctx) {
+      const r = store.begin({ priv, puzzle: ctx.puzzle, address: ctx.address, payout: ctx.payout, source: ctx.source });
+      changed();
+      return r;
+    },
+    // page lifecycle: it runs claims only once its handlers are in place
+    ready() { pageReady = true; tick(); },
+    pageGone() { pageReady = false; },
+    isPageReady: () => pageReady,
+    // the page found (or was handed) a key and is about to run its claim now: the record, with the lease taken
+    begin(o, ctx) {
+      const r = store.begin({ priv: o.priv, puzzle: ctx.puzzle, address: ctx.address, payout: ctx.payout, source: ctx.source });
+      if (r.state === 'accepted' || r.state === 'dismissed') return r;
+      const held = store.patch(r.id, { inFlightSince: now(), lastAttemptAt: now(), ...(o.verified === true ? { verified: true } : {}) });
+      changed();
+      return held;
+    },
+    update(id, o) { leased(id); const r = store.patch(id, { ...cleanUpdate(o || {}), inFlightSince: now() }); changed(); return r; },
+    accepted(id, pools) {
+      leased(id);
+      const rec = store.accept(id, pools);
+      log(`claim ${id}: accepted by ${Object.keys(rec.pools).join(' and ')}`);
+      changed();
+      return rec;
+    },
+    failed(id, o = {}) { const r = fail(leased(id), o.error, o.offline === true); changed(); return r; },
+    dismiss(id, reason) { leased(id); const rec = store.dismiss(id, reason); changed(); return rec; },
+    // the user stops retrying (tray, with a confirmation): the receipt keeps why, the FOUND-KEY file keeps the key
+    giveUp(id) { leased(id); const rec = store.dismiss(id, 'stopped by the user (the key stays in its FOUND-KEY file)', { any: true }); changed(); return rec; },
+    active: () => store.active(),
+    busy: () => { try { return store.active().length > 0; } catch { return false; } },
+    // public view for the tray and the page: no key
+    summary() {
+      return store.active().map((r) => ({ id: r.id, state: r.state, puzzle: r.puzzle, payout: r.payout, attempts: r.attempts,
+        nextAttemptAt: r.nextAttemptAt, lastError: r.lastError, running: !!r.inFlightSince }));
+    },
+  };
+}
+
+module.exports = { createClaimSupervisor, backoff, cleanUpdate, BACKOFF_MS };
