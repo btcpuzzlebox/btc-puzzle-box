@@ -49,14 +49,27 @@ Your data (settings, claim key, search records, any key found) stays in `~/.conf
 
 ## Windows (preview)
 
-A Windows build runs the WebGPU engine only: there is no native CUDA engine (and so no vanity search) on Windows
-yet, and it is much slower than the Linux app on an NVIDIA card. Chromium reaches the GPU through Direct3D 12, so
+A Windows build runs the WebGPU engine, plus the CUDA engine when its worker is included (see below); WebGPU alone
+is much slower than the CUDA engine on an NVIDIA card. Chromium reaches the GPU through Direct3D 12, so
 there are no GPU modes to pick. Start at login uses Windows' own login item. The build is not code-signed, so
 Windows SmartScreen warns about an unknown publisher.
 
 Build it on Ubuntu with `npm run dist:win`: `dist/btc-puzzle-box-<version>-win-x64.zip`, unzip it anywhere and run
 `btc-puzzle-box.exe`. `npm run dist:win:installer` makes an installer (`…-setup.exe`) and needs Wine
 (`sudo apt install wine64`).
+
+**CUDA engine on Windows:** the GitHub Actions job *Windows CUDA worker* builds `puzzlebox-cuda.exe` with MSVC and
+runs the worker's tests on an MSVC build. Put that file in `native/build/` before building the Windows packages and
+they include the CUDA engine (and vanity search); without it they are WebGPU only. Windows uses a portable 128-bit type
+in the worker (`native/src/u128.h`), about a quarter slower than Linux's; `make test U128=struct` runs the whole worker
+test suite on it here.
+
+**Claim key on Windows:** its private part is sealed with DPAPI, so only your Windows account on that computer can
+open the file. Copying the file by hand is no backup: use **Save a copy…**, which writes a copy you can restore anywhere.
+
+**Code signing:** unsigned, Windows SmartScreen warns about an unknown publisher. With a code-signing certificate
+(bought in the project's name), set `WIN_CSC_LINK` (path or base64 of the .pfx) and `WIN_CSC_KEY_PASSWORD` before
+`npm run dist:win:installer`, and electron-builder signs the installer and the app. Never commit the certificate.
 
 ## Build from source (Ubuntu 26.04)
 

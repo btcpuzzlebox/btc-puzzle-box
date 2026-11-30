@@ -23,7 +23,7 @@
 
 typedef uint64_t u64;
 typedef uint32_t u32;
-typedef unsigned __int128 u128;
+#include "u128.h"   // u128: unsigned __int128 with GCC/Clang, a two-limb struct with MSVC (Windows)
 
 // Field element: 4 little-endian 64-bit limbs, always fully reduced (< p) between operations.
 struct fe { u64 v[4]; };

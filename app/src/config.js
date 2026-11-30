@@ -31,7 +31,7 @@ if (RANGE_END <= RANGE_START) {
 // pubkey and, because the key sits in a narrow range, a bot recovers it with
 // Pollard's kangaroo and front-runs the claim. Submission is private, in tiers:
 //   Tier 1  browser POSTs the signed tx to Rebar Shield's private-mempool RPC
-//   Tier 2  browser relays the encrypted signed tx to the developer over Nostr
+//   Tier 2  browser relays the signed tx over Nostr, encrypted to the install's claim key (the user's)
 //   Tier 3  UI shows manual MARA Slipstream instructions if Tier 1 errors
 // ---------------------------------------------------------------------------
 

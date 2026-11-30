@@ -18,7 +18,7 @@
 //      intended: at most one can confirm, both pay the finder the same amount, and
 //      two independent pools beat one. The 2026-07-27 dry run is the reason
 //      (Shield accepted, then did not mine it for 64 blocks).
-//   2  browser relays both variants (encrypted) to the developer over Nostr
+//   2  browser relays both variants, encrypted to the install's claim key (the user's), over Nostr
 //   3  UI concern (showManualFallback): only if BOTH 1a and 1b failed to send
 
 import { buildSignedTx, buildShieldTx } from "./prize-claim.js";

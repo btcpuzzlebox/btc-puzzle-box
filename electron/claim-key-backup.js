@@ -12,27 +12,31 @@ const crypto = require('node:crypto');
 
 const STATE = 'backup.json';
 const stateFile = (keyFile) => path.join(path.dirname(keyFile), STATE);
-const readKey = (file) => {
-  const k = JSON.parse(fs.readFileSync(file, 'utf8'));
+// parse/text: how the install's key file is read and written (scripts/claim-key.mjs parseKey / keyText: on Windows
+// the private part is sealed). The defaults read and write a plain key file.
+const plainParse = (text) => {
+  const k = JSON.parse(text);
   if (!/^npub1/.test(k.npub) || !/^nsec1/.test(k.nsec)) throw new Error('not a claim key file');
   return k;
 };
+const readKey = (file, parse = plainParse) => parse(fs.readFileSync(file, 'utf8'));
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
 // -> { npub, at, savedTo } of the recorded copy of THIS key, or null
-function backupState(keyFile) {
+function backupState(keyFile, { parse } = {}) {
   try {
-    const { npub } = readKey(keyFile);
+    const { npub } = readKey(keyFile, parse);
     const s = JSON.parse(fs.readFileSync(stateFile(keyFile), 'utf8'));
     return s && s.npub === npub && typeof s.at === 'string' && typeof s.savedTo === 'string' ? { npub, at: s.at, savedTo: s.savedTo } : null;
   } catch { return null; }
 }
 
-function saveKeyCopy({ keyFile, dest, now = () => new Date() }) {
+// The copy is always a plain key file (text(key, { seal: false })): a sealed one would open only on this computer.
+function saveKeyCopy({ keyFile, dest, now = () => new Date(), parse, text }) {
   if (typeof dest !== 'string' || !dest.trim()) throw new Error('no destination');
   const to = path.resolve(dest);
-  const src = fs.readFileSync(keyFile);
-  const key = readKey(keyFile);
+  const key = readKey(keyFile, parse);
+  const src = text ? Buffer.from(text(key, { seal: false })) : fs.readFileSync(keyFile);
   if (to === path.resolve(keyFile) || path.dirname(to) === path.dirname(path.resolve(keyFile))) throw new Error('choose a place outside the claim key folder: a copy next to the key is lost with it');
   fs.writeFileSync(to, src, { mode: 0o600, flag: 'wx' });   // wx: never overwrite anything
   const back = fs.readFileSync(to);
@@ -46,18 +50,19 @@ function saveKeyCopy({ keyFile, dest, now = () => new Date() }) {
 // (verify: encrypts a test copy to the npub and opens it with the nsec). The key this install has now is never
 // deleted: it is kept next to it as claim-key.json.replaced-<time>. The copy it came from counts as the saved copy.
 // Returns { npub, replaced (file or null), same (true when the copy IS the current key) }.
-async function restoreKey({ keyFile, source, verify, now = () => new Date() }) {
+async function restoreKey({ keyFile, source, verify, now = () => new Date(), parse, text }) {
   if (typeof source !== 'string' || !source.trim()) throw new Error('no file chosen');
   const from = path.resolve(source);
   if (from === path.resolve(keyFile)) throw new Error('that is the key this install already uses');
   let raw, k;
-  try { raw = fs.readFileSync(from); k = readKey(from); } catch (e) { throw new Error(`not a claim key file (${e.code || e.message})`); }
+  try { raw = fs.readFileSync(from); k = readKey(from, parse); } catch (e) { throw new Error(`not a claim key file (${e.code || e.message})`); }
   if (!/^npub1[02-9ac-hj-np-z]{58}$/.test(k.npub) || !/^nsec1[02-9ac-hj-np-z]{58}$/.test(k.nsec)) throw new Error('not a claim key file (bad npub / nsec)');
   let works = false;
   try { works = await verify(k.npub, k.nsec); } catch { works = false; }
   if (!works) throw new Error('this key pair does not work (its test copy could not be opened); nothing was changed');
   let current = null;
-  try { current = readKey(keyFile).npub; } catch { current = null; }
+  try { current = readKey(keyFile, parse).npub; } catch { current = null; }
+  if (text) raw = Buffer.from(text(k, { seal: true }));   // this install's file: sealed again where the app seals
   // the file it came from is a copy elsewhere, unless it sits in the key's own folder (an old .replaced key)
   const elsewhere = path.dirname(from) !== path.dirname(path.resolve(keyFile));
   const record = () => { if (elsewhere) fs.writeFileSync(stateFile(keyFile), JSON.stringify({ npub: k.npub, at: now().toISOString(), savedTo: from }, null, 1) + '\n', { mode: 0o600 }); };

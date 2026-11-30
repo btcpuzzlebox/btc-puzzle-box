@@ -189,6 +189,7 @@
             <p><strong>This install made its own claim key.</strong> If a key is ever found, an encrypted copy of the signed claim (never the key) goes to it, so the claim survives this computer failing at the wrong moment. Only the private part can open a copy, and it is only in this file:</p>
             <code id="ckey-file"></code>
             <p>Copy that file somewhere offline now (a USB stick, a password manager). Without it nobody can read a copy, you included.</p>
+            <p id="ckey-sealed" hidden>On Windows this file is locked to your Windows account, so a copy of the file itself opens nowhere else. Use <strong>Save a copy…</strong>: it writes a copy you can restore on any computer.</p>
             <button id="ckey-save" class="btn-ghost drill-btn" type="button" hidden>Save a copy…</button>
             <button id="ckey-ack" class="linklike" type="button">I've copied it myself</button>
             <span id="ckey-msg" class="ckey-msg" role="status" aria-live="polite"></span>

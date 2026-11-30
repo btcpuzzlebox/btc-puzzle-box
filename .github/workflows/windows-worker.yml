@@ -1,0 +1,52 @@
+# Builds the native CUDA worker for Windows (native/build/puzzlebox-cuda.exe) with MSVC, and runs the field-math and
+# protocol tests on an MSVC CPU build (it uses the Windows 128-bit type, native/src/u128.h). GitHub's runners have no GPU, so the worker's GPU self-test runs on a real Windows PC.
+# The .exe is kept as an artifact: put it in native/build/ before `npm run dist:win:installer` to ship the CUDA
+# engine in the Windows build. No third-party actions: NVIDIA's own installer and the runner's Visual Studio.
+name: Windows CUDA worker
+on:
+  push:
+    paths: ["native/**", ".github/workflows/windows-worker.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    env:
+      CUDA_VERSION: "12.4.1"
+      CUDA_SHORT: "12.4"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install CUDA (compiler and runtime only)
+        shell: pwsh
+        run: |
+          $url = "https://developer.download.nvidia.com/compute/cuda/$env:CUDA_VERSION/network_installers/cuda_${env:CUDA_VERSION}_windows_network.exe"
+          Invoke-WebRequest $url -OutFile cuda.exe
+          $p = Start-Process cuda.exe -ArgumentList "-s nvcc_$env:CUDA_SHORT cudart_$env:CUDA_SHORT visual_studio_integration_$env:CUDA_SHORT" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "CUDA installer exit code $($p.ExitCode)" }
+          "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v$env:CUDA_SHORT\bin" | Out-File -Append $env:GITHUB_PATH
+      - name: Build the worker and test the 128-bit type
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VS=%%i
+          call "%VS%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          cd native
+          mkdir build
+          nvcc -O3 -std=c++17 -DBATCH_HALF=256 -gencode arch=compute_75,code=sm_75 -gencode arch=compute_86,code=sm_86 -gencode arch=compute_89,code=sm_89 -gencode arch=compute_75,code=compute_75 -Xcompiler "/O2 /EHsc" -o build\puzzlebox-cuda.exe src\worker.cu || exit /b 1
+          cl /nologo /O2 /std:c++17 /EHsc /DPUZZLEBOX_CPU /DBATCH_HALF=256 /TP src\worker.cu /Fe:build\puzzlebox-cpu.exe || exit /b 1
+          build\puzzlebox-cuda.exe --help
+      - name: Field math and protocol tests on the MSVC build (CPU worker, Windows 128-bit type)
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VS=%%i
+          call "%VS%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          cd native\tests
+          python gen_vectors.py vectors.txt || exit /b 1
+          cl /nologo /O2 /std:c++17 /EHsc /TP unit_test.cpp /Fe:unit_test.exe || exit /b 1
+          unit_test.exe vectors.txt || exit /b 1
+          python protocol_test.py ..\build\puzzlebox-cpu.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: puzzlebox-cuda-windows
+          path: native/build/puzzlebox-cuda.exe
+          if-no-files-found: error

@@ -14,7 +14,7 @@ const short = (npub) => `${npub.slice(0, 12)}…${npub.slice(-6)}`;
 
 const day = (iso) => String(iso).slice(0, 10);
 
-export const initClaimSetup = async ({ storage = window.localStorage, fetchFn = (...a) => fetch(...a), bridge = globalThis.window && window.puzzleboxNative } = {}) => {
+export const initClaimSetup = async ({ storage = window.localStorage, fetchFn = (...a) => fetch(...a), bridge = globalThis.window && (window.puzzleboxNative || window.puzzleboxClaimKey) } = {}) => {
   let info = {};
   try { const r = await fetchFn("/__install.json", { cache: "no-store" }); if (r.ok) info = await r.json(); } catch { info = {}; }
   const npub = typeof info.claimNpub === "string" ? info.claimNpub : null;
@@ -35,6 +35,9 @@ export const initClaimSetup = async ({ storage = window.localStorage, fetchFn = 
     const safe = !!copy || get(ACK_KEY) === npub;
     $("ckey-setup").hidden = !npub || off || safe;
     if (info.claimKeyFile) $("ckey-file").textContent = info.claimKeyFile;
+    // Windows: the file is sealed to this Windows user, so a copy made by hand opens nowhere else: only Save a copy…
+    if ($("ckey-sealed")) $("ckey-sealed").hidden = !info.claimKeySealed;
+    if ($("ckey-ack")) $("ckey-ack").hidden = !!info.claimKeySealed && canSave;
     if ($("ckey-save")) $("ckey-save").hidden = !canSave;
     if ($("ckey-tools")) $("ckey-tools").hidden = !npub || !(bridge && typeof bridge.readClaimCopies === "function");
     if ($("ckey-copy")) {

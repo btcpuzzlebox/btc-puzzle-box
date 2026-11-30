@@ -48,7 +48,7 @@ const postJSON = async (url, body) => {
 // Pull an error message out of whatever shape the API returns. Beta API, so do not
 // assume one field: check the documented ones, then fall back to the raw body.
 // Remote-controlled text, so it is CAPPED. It reaches the hit banner and the
-// developer's Nostr payload, and an unbounded string from a hostile or merely
+// encrypted Nostr backup copy, and an unbounded string from a hostile or merely
 // broken endpoint has no business in either.
 const CAP = 200;
 const errorText = (payload, status) => {

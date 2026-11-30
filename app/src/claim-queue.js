@@ -67,7 +67,7 @@ export const getPending = () => load();
 // never gets a Tier-1 attempt at hit time (the Shield fee output needs the
 // address and feerate from /info, which needs the network), so without this the
 // user's own claim would never be submitted automatically at all and only the
-// developer's Nostr copy would go out. The standard variant carries a normal
+// encrypted Nostr backup copy (to the user's claim key) would go out. The standard variant carries a normal
 // on-chain fee, so it needs no rebuild and no private key: the queued hex goes
 // straight to the RPC. Submitted at most once — `shieldSubmitted` is persisted so
 // later drains (which keep retrying the relay) do not resubmit it.

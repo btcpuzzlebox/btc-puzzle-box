@@ -28,6 +28,15 @@ contextBridge.exposeInMainWorld('puzzleboxSettings', {
   gpuDiagnostics: () => ipcRenderer.invoke('app:gpu-diagnostics'),
 });
 
+// The claim key's tools, in every engine mode (the Windows build runs WebGPU only, and there a copy of the key can only
+// be made this way: its file is sealed to the Windows user). The same calls are also on puzzleboxNative.
+contextBridge.exposeInMainWorld('puzzleboxClaimKey', {
+  saveClaimKey: () => ipcRenderer.invoke('app:save-claim-key'),
+  restoreClaimKey: () => ipcRenderer.invoke('app:restore-claim-key'),
+  readClaimCopies: () => ipcRenderer.invoke('app:read-claim-copies'),
+  openCopiesReport: (file) => ipcRenderer.invoke('app:open-copies-report', String(file)),
+});
+
 // The native engine and the vanity tab only when the app runs the native engine: the page tells "native or WebGPU"
 // by the presence of puzzleboxNative.
 const native = ipcRenderer.sendSync('app:native-engine') === true;

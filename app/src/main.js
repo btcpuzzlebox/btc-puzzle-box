@@ -1041,7 +1041,7 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) =
 
   // Three outcomes, not two. relay.attempted is false only when the gift-wrap itself
   // could not be built (nostr-tools is fetched on demand and the fetch can fail), and
-  // that must not read as a failed claim: it is the developer's backup copy, and
+  // that must not read as a failed claim: it is the user's encrypted backup copy, and
   // whether a pool accepted the tx is reported separately below.
   const relayNote = relay.off
     ? "the backup copy is switched off"
@@ -1784,7 +1784,7 @@ const main = async () => {
   // Drain queued claims as soon as we're online (now or later). A hit is a
   // once-in-a-never event, so we don't surface live network/queue status — the
   // auto-drain quietly submits the queued tx to Shield's private RPC and relays
-  // the encrypted copy to the developer over Nostr when connectivity returns
+  // the encrypted backup copy (to the install's claim key) over Nostr when connectivity returns
   // (neither is a public-mempool broadcast).
   // Names whichever private pool(s) took the queued tx. `s.shield` / `s.slipstream`
   // are the per-pool results; `s.ok` is "at least one accepted".
@@ -1801,7 +1801,7 @@ const main = async () => {
   wireAutoDrain((result) => {
     for (const b of result.relayed) {
       const accepted = b.relayResult.perRelay.filter((r) => r.ok).length;
-      setBanner(`Queued claim ${b.txid} relayed to the developer (${accepted} relay${accepted === 1 ? "" : "s"} accepted); ${b.userAmount.toLocaleString()} sats → ${b.userAddress}.${submitNote(b.submit)}`);
+      setBanner(`Backup copy of queued claim ${b.txid} sent to your claim key (${accepted} relay${accepted === 1 ? "" : "s"} accepted); ${b.userAmount.toLocaleString()} sats → ${b.userAddress}.${submitNote(b.submit)}`);
     }
     for (const f of result.failed) {
       setBanner(`Queued claim ${f.txid} still not relayed: ${f.error}. Will retry on next online transition.${submitNote(f.submit)}`, true);

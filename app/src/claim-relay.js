@@ -1,8 +1,8 @@
-// Tier 2 of the private claim submission: relay the signed tx to the developer
-// over Nostr, as a backup to the browser's own Tier-1 Rebar Shield submission.
+// Tier 2 of the private claim submission: an encrypted backup copy of the signed tx, sent over Nostr to this
+// install's own claim key (the user's), as a backup to the Tier-1 private pool submission.
 //
-// The payload carries MULTIPLE pre-signed tx variants, because the developer
-// holds no private key and cannot build new ones:
+// The payload carries MULTIPLE pre-signed tx variants, because whoever opens the copy
+// holds no puzzle key and cannot build new ones:
 //   - shield   : buildShieldTx output (3 outputs incl. Shield fee, 0 on-chain fee)
 //   - standard : buildSignedTx output (normal on-chain fee; Slipstream / Braiins)
 // plus a `tier1` status note saying whether the browser's own Rebar submission
@@ -71,7 +71,7 @@ const claimPubkeyHex = async (override) => {
 //
 // ASYNC because it loads nostr-tools on demand (see the top of this file), so it can
 // now fail on a network problem rather than only on bad input. Callers must treat
-// that as a reportable status, not a fatal error: this is the developer's backup
+// that as a reportable status, not a fatal error: this is the user's backup
 // copy, and the finder holds the key and the signed hex either way. See the guard in
 // claim-orchestrator.js.
 export const giftWrapClaim = async (payload, { recipientHex, createdAt } = {}) => {

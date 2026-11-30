@@ -19,7 +19,9 @@ GENCODE = $(foreach a,$(ARCHS),-gencode arch=compute_$(a),code=sm_$(a)) -gencode
 endif
 NVFLAGS = -O3 -std=c++17 -DBATCH_HALF=$(HALF) $(GENCODE) \
           $(if $(CCBIN),-ccbin $(CCBIN)) $(if $(REGS),-maxrregcount=$(REGS)) -Xcompiler -pthread
-CPUFLAGS = -O2 -std=c++17 -DPUZZLEBOX_CPU -DBATCH_HALF=$(HALF) -pthread -w -x c++
+# U128=struct: use the Windows 128-bit type (src/u128.h) in a Linux build, to test it with the whole suite
+U128DEF = $(if $(filter struct,$(U128)),-DPUZZLEBOX_U128_STRUCT)
+CPUFLAGS = -O2 -std=c++17 -DPUZZLEBOX_CPU -DBATCH_HALF=$(HALF) -pthread -w -x c++ $(U128DEF)
 SRC = src/worker.cu src/kernels.h src/kangaroo.h src/fe.h src/kat.h src/vkat.h src/lowkat.h src/bkat.h
 
 all: build/puzzlebox-cuda
@@ -38,9 +40,10 @@ cpu: build/puzzlebox-cpu
 build/puzzlebox-cpu: $(SRC) Makefile build/flags.cpu
 	g++ $(CPUFLAGS) -o $@ src/worker.cu
 test: cpu
-	cd tests && python3 gen_vectors.py vectors.txt && g++ -O2 -std=c++17 -w -o unit_test unit_test.cpp && ./unit_test vectors.txt
+	cd tests && g++ -O2 -std=c++17 -w -o u128_test u128_test.cpp && ./u128_test
+	cd tests && python3 gen_vectors.py vectors.txt && g++ -O2 -std=c++17 -w $(U128DEF) -o unit_test unit_test.cpp && ./unit_test vectors.txt
 	cd tests && python3 protocol_test.py ../build/puzzlebox-cpu
 clean:
-	rm -rf build tests/unit_test tests/vectors.txt tests/worker_cpu
+	rm -rf build tests/unit_test tests/u128_test tests/vectors.txt tests/worker_cpu
 .PHONY: all info cpu test clean FORCE
 FORCE:

@@ -267,10 +267,10 @@ struct Engine {
   // scalar = B + v  (256-bit). B < 2^255 and v < 2^127 in vanity mode, so this never wraps.
   void scalar256(u128 v, u64 out[4]) const {
     u64 lo = (u64)v, hi = (u64)(v >> 64);
-    unsigned __int128 t = (unsigned __int128)B[0] + lo; out[0] = (u64)t;
-    t = (unsigned __int128)B[1] + hi + (u64)(t >> 64); out[1] = (u64)t;
-    t = (unsigned __int128)B[2] + (u64)(t >> 64); out[2] = (u64)t;
-    t = (unsigned __int128)B[3] + (u64)(t >> 64); out[3] = (u64)t;
+    u128 t = (u128)B[0] + lo; out[0] = (u64)t;
+    t = (u128)B[1] + hi + (u64)(t >> 64); out[1] = (u64)t;
+    t = (u128)B[2] + (u64)(t >> 64); out[2] = (u64)t;
+    t = (u128)B[3] + (u64)(t >> 64); out[3] = (u64)t;
   }
   bool upload_target(const u32 t[5]) { memcpy(consts.target, t, sizeof(consts.target)); return be.set_consts(consts); }
 
@@ -760,7 +760,7 @@ static bool lt256(const u64 a[4], const u64 b[4]) { for (int i = 3; i >= 0; i--)
 static void rand_below(const u64 bound[4], u64 out[4]) {   // uniform in [0, bound), bound > 0
   static std::random_device rd;
   int top = 3; while (top > 0 && bound[top] == 0) top--;
-  const int bits = 64 - __builtin_clzll(bound[top]);
+  const int bits = 64 - kp_clz64(bound[top]);
   const u64 mask = bits == 64 ? ~0ULL : ((1ULL << bits) - 1);
   for (;;) {
     for (int i = 0; i < 4; i++) out[i] = i <= top ? (((u64)rd() << 32) | rd()) : 0;

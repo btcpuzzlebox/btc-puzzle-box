@@ -58,7 +58,7 @@ KP_HD KP_INLINE u32 kp_parity(u32 v) {
 #ifdef __CUDA_ARCH__
   return (u32)__popc(v) & 1u;
 #else
-  return (u32)__builtin_popcount(v) & 1u;
+  return (u32)kp_popcount32(v) & 1u;
 #endif
 }
 KP_HD KP_INLINE bool lin_match(const SearchConsts& c, const u32 b[5]) {

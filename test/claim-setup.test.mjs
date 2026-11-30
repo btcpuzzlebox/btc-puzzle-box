@@ -155,7 +155,7 @@ test("main process: Save a copy… is a trusted-sender IPC call, in the tray too
   const h = main.slice(main.indexOf("ipcMain.handle('app:save-claim-key'"), main.indexOf("ipcMain.handle('app:open-drill-report'"));
   assert.match(h, /untrusted sender/); assert.match(h, /\{ at: rec\.at, savedTo: rec\.savedTo \}/);
   assert.match(main, /label: 'Save a copy of the claim key…'/);
-  assert.match(main, /claimKeyCopy: claimKey \? backupState\(claimKey\.file\) : null/);
+  assert.match(main, /claimKeyCopy: claimKey \? backupState\(claimKey\.file, keyIo\(\)\) : null/);
   assert.match(fs.readFileSync(new URL("../electron/preload.js", import.meta.url), "utf8"), /saveClaimKey: \(\) => ipcRenderer\.invoke\('app:save-claim-key'\)/);
   const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.ok(!pkg.build.files || pkg.build.files.some((f) => /^electron\/?(\*\*)?/.test(f)), "electron/ ships");

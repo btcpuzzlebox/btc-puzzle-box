@@ -1,6 +1,6 @@
 'use strict';
 const {
-  app, BrowserWindow, Tray, Menu, nativeImage, Notification, powerSaveBlocker, dialog, shell, session, ipcMain, powerMonitor,
+  app, BrowserWindow, Tray, Menu, nativeImage, Notification, powerSaveBlocker, dialog, shell, session, ipcMain, powerMonitor, safeStorage,
 } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -35,9 +35,10 @@ const { cfg, save } = loadConfig(app.getPath('userData'));
 // ---------------------------------------------------------------- engine selection
 // "native": a CUDA worker process does the search (native/); "webgpu": the page does it in Chromium.
 // auto = native when the worker binary exists, and WebGPU for one launch after a native failure.
+const WORKER = process.platform === 'win32' ? 'puzzlebox-cuda.exe' : 'puzzlebox-cuda';   // Windows: built by CI (.github/workflows)
 const nativeBin = [process.env.PUZZLEBOX_NATIVE_BIN,
-  path.join(process.resourcesPath || '', 'native', 'puzzlebox-cuda'),
-  path.join(ROOT, 'native', 'build', 'puzzlebox-cuda')]
+  path.join(process.resourcesPath || '', 'native', WORKER),
+  path.join(ROOT, 'native', 'build', WORKER)]
   .filter(Boolean).find((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } });
 const ENGINES = ['auto', 'native', 'webgpu'];
 const engineCfg = ENGINES.includes(process.env.PUZZLEBOX_ENGINE) ? process.env.PUZZLEBOX_ENGINE
@@ -399,6 +400,8 @@ async function startNativeEngine() {
 let drillRunning = null;
 let claimKey = null;   // { npub, file, created } of this install (scripts/claim-key.mjs ensureKey)
 let claimKeyMod = null;   // scripts/claim-key.mjs (selfTest, readCopies, copiesReport)
+// how the key file is read and written: on Windows its private part is sealed (DPAPI), see scripts/claim-key.mjs
+const keyIo = () => (claimKeyMod ? { parse: claimKeyMod.parseKey, text: claimKeyMod.keyText } : {});
 function startClaimDrill(source = 'tray') {
   if (drillRunning) return drillRunning;
   drillRunning = runClaimDrill({ root: unpackedDir(ROOT), dest: isValidBitcoinAddress(cfg.pay) ? cfg.pay : '', npub: claimKey ? claimKey.npub : '', reportDir: path.join(app.getPath('userData'), 'claim-drills') })
@@ -431,7 +434,7 @@ async function saveClaimKeyCopy() {
     buttonLabel: 'Save copy', properties: ['createDirectory', 'showOverwriteConfirmation'],
   });
   if (canceled || !filePath) return null;
-  const rec = saveKeyCopy({ keyFile: claimKey.file, dest: filePath });
+  const rec = saveKeyCopy({ keyFile: claimKey.file, dest: filePath, ...keyIo() });
   console.log(`[PuzzleBox] claim key copy saved to ${rec.savedTo}`);
   refresh();
   return rec;
@@ -459,12 +462,12 @@ async function restoreClaimKey() {
   // the dialogs may have been open for minutes: a key may have been found, or a search started, meanwhile
   if (claims && claims.busy()) throw new Error('A prize claim is in progress: the claim key can be changed once it has been accepted.');
   if (status.phase === 'searching') throw new Error('Stop the search first: a running search sends its backup copy to the current key.');
-  const r = await restoreKey({ keyFile: claimKey.file, source: filePaths[0], verify: claimKeyMod.selfTest });
+  const r = await restoreKey({ keyFile: claimKey.file, source: filePaths[0], verify: claimKeyMod.selfTest, ...keyIo() });
   claimKey = { npub: r.npub, file: claimKey.file, created: false };
   console.log(`[PuzzleBox] claim key restored: ${r.npub}${r.replaced ? ` (previous key kept as ${r.replaced})` : ' (it was already this key)'}`);
   if (!r.same && win && !win.isDestroyed()) win.webContents.reload();   // the page picks up the new recipient
   refresh();
-  const c = backupState(claimKey.file);
+  const c = backupState(claimKey.file, keyIo());
   return { npub: r.npub, replaced: r.replaced, same: r.same, copy: c ? { at: c.at, savedTo: c.savedTo } : null };
 }
 
@@ -675,7 +678,7 @@ function refresh() {
     { label: `Engine: ${useNative ? 'native CUDA' : 'WebGPU (browser)'}`, enabled: false },
     { label: 'Vanity address search…', click: () => showVanityTab() },
     { label: drillRunning ? 'Claim drill: running…' : 'Run claim drill (offline check of the claim)', enabled: !drillRunning, click: () => startClaimDrill('tray') },
-    { label: claimKey ? `Claim key: ${claimKey.npub.slice(0, 12)}…${claimKey.npub.slice(-6)}${backupState(claimKey.file) ? ' (copy saved)' : ' (NO COPY SAVED YET)'}` : 'Claim key: none (no backup copy)', enabled: false },
+    { label: claimKey ? `Claim key: ${claimKey.npub.slice(0, 12)}…${claimKey.npub.slice(-6)}${backupState(claimKey.file, keyIo()) ? ' (copy saved)' : ' (NO COPY SAVED YET)'}` : 'Claim key: none (no backup copy)', enabled: false },
     ...(claimKey ? [{ label: 'Save a copy of the claim key…', click: () => saveClaimKeyCopy().catch((e) => dialog.showErrorBox('BTC Puzzle Box: claim key copy', e.message)) },
                     { label: 'Restore a saved claim key…', click: () => restoreClaimKey().catch((e) => dialog.showErrorBox('BTC Puzzle Box: restore claim key', e.message)) },
                     { label: 'Check for backup copies (asks the claim relays)…', click: readClaimCopiesFromTray }] : []),
@@ -738,11 +741,17 @@ app.whenReady().then(async () => {
   // this install's claim key (made on first start, never overwritten; yours is kept): the page gets its PUBLIC part only
   try {
     claimKeyMod = await import(pathToFileURL(path.join(unpackedDir(ROOT), 'scripts', 'claim-key.mjs')).href);
+    // Windows: file permissions do not keep other programs out of the key file, so its private part is sealed with
+    // DPAPI: only this Windows user on this computer can open it. (Linux keeps the 0600 file.)
+    if (process.platform === 'win32' && safeStorage.isEncryptionAvailable()) {
+      claimKeyMod.setKeySealer({ seal: (t) => safeStorage.encryptString(t).toString('base64'), open: (b) => safeStorage.decryptString(Buffer.from(b, 'base64')) });
+    }
     claimKey = await claimKeyMod.ensureKey(path.join(app.getPath('userData'), 'claim-key'));
     console.log(`[PuzzleBox] claim key: ${claimKey.npub}${claimKey.created ? ' (new)' : ''}`);
     if (claimKey.damaged) notify('BTC Puzzle Box: the claim key file was damaged', `It was set aside as ${path.basename(claimKey.damaged)} and a new claim key was made. Save a copy of the new one.`, 'critical');
   } catch (e) { claimKey = null; console.error('[PuzzleBox] no claim key (the backup copy of a claim is off):', e.message); }
-  const install = () => ({ claimNpub: claimKey ? claimKey.npub : null, claimKeyFile: claimKey ? claimKey.file : null, claimKeyCopy: claimKey ? backupState(claimKey.file) : null });
+  const keySealed = () => { try { return !!(claimKey && claimKeyMod && claimKeyMod.isSealed(fs.readFileSync(claimKey.file, 'utf8'))); } catch { return false; } };
+  const install = () => ({ claimNpub: claimKey ? claimKey.npub : null, claimKeyFile: claimKey ? claimKey.file : null, claimKeySealed: keySealed(), claimKeyCopy: claimKey ? backupState(claimKey.file, keyIo()) : null });
   try {
     web = await startServer({ root: WEB_ROOT, port: cfg.port, onLog: onLogLine, install });
   } catch {

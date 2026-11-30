@@ -27,10 +27,34 @@ export const DEFAULT_KEY_FILE = path.join(DIR, "claim-key.json");
 export const keyFile = (dir = DIR) => path.join(dir, "claim-key.json");
 
 
-const load = (file = FILE) => {
-  const k = JSON.parse(fs.readFileSync(file, "utf8"));
-  if (!/^npub1/.test(k.npub) || !/^nsec1/.test(k.nsec)) throw new Error(`${FILE} is damaged`);
+// Sealing the private part at rest. On Windows the app sets a sealer (electron/main.js: DPAPI through Electron's
+// safeStorage), so the file holds nsecSealed, which only this Windows user on this computer can open, instead of nsec.
+// Elsewhere (Linux: the 0600 file), and in this script run from a terminal, there is none and the file holds nsec.
+// A copy the user saves is always written unsealed (keyText(k, { seal: false })): it must open on another computer.
+let sealer = null;
+export const setKeySealer = (s) => { sealer = s && typeof s.seal === "function" && typeof s.open === "function" ? s : null; };
+export const isSealed = (text) => { try { return typeof JSON.parse(text).nsecSealed === "string"; } catch { return false; } };
+export const parseKey = (text) => {
+  const k = JSON.parse(text);
+  if (typeof k.nsecSealed === "string") {
+    if (!sealer) throw new Error("the claim key is sealed to a Windows account; it opens only in the app, for the user who made it");
+    k.nsec = sealer.open(k.nsecSealed); delete k.nsecSealed;
+  }
+  if (!/^npub1/.test(k.npub) || !/^nsec1/.test(k.nsec)) throw new Error("not a claim key file");
   return k;
+};
+export const keyText = (k, { seal = true } = {}) => {
+  const o = { ...k }; delete o.nsecSealed;
+  if (seal && sealer) { o.nsecSealed = sealer.seal(o.nsec); delete o.nsec; }
+  return JSON.stringify(o, null, 1) + "\n";
+};
+const load = (file = FILE) => parseKey(fs.readFileSync(file, "utf8"));
+// write a key file in one step (temp file, flushed, renamed): never a torn or half-sealed file
+const writeAtomic = (file, text) => {
+  const tmp = `${file}.tmp-${process.pid}`;
+  const fd = fs.openSync(tmp, "w", 0o600);
+  try { fs.writeSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  fs.renameSync(tmp, file);
 };
 
 // encrypt a test copy to the public key and open it with the private key: the pair works end to end
@@ -53,8 +77,14 @@ export async function ensureKey(dir = DIR) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   let damaged = null;
   if (fs.existsSync(file)) {
-    try { return { npub: load(file).npub, file, created: false, damaged: null }; }
-    catch {
+    const text = fs.readFileSync(file, "utf8");
+    try {
+      const k = parseKey(text);
+      if (sealer && !isSealed(text)) writeAtomic(file, keyText(k));   // a key from before sealing: sealed now, in place
+      return { npub: k.npub, file, created: false, damaged: null };
+    } catch (e) {
+      // a sealed key that does not open here (another Windows user or computer) is not damaged: never set it aside
+      if (isSealed(text)) throw new Error(`the claim key could not be opened (${e.message}); it was left as it is`);
       damaged = `${file}.damaged-${new Date().toISOString().replace(/[:.]/g, "-")}`;
       fs.renameSync(file, damaged);
     }
@@ -66,7 +96,7 @@ export async function ensureKey(dir = DIR) {
   if (!(await selfTest(k.npub, k.nsec))) throw new Error("a new claim key failed its own test; it was not kept");
   const tmp = `${file}.tmp-${process.pid}`;
   const fd = fs.openSync(tmp, "wx", 0o600);
-  try { fs.writeSync(fd, JSON.stringify(k, null, 1) + "\n"); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  try { fs.writeSync(fd, keyText(k)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
   try { fs.linkSync(tmp, file); } finally { fs.unlinkSync(tmp); }   // EEXIST if another start made one meanwhile: kept
   return { npub: k.npub, file, created: true, damaged };
 }

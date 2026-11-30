@@ -1,3 +1,18 @@
+> **Status at 4.28.0 (2026-11-30).** This review was written for v4.0.2. Each finding, checked against the code now:
+>
+> | Finding | Now |
+> |---|---|
+> | Stale UTXO snapshot | **Fixed** in 4.0.2: `app/src/utxo-refresh.js` re-reads and checks the inputs before a claim. |
+> | Disclosure vs. developer output | **Gone.** There is no developer output: the whole prize, minus the fee, pays the user's payout address. |
+> | Claim libraries fetched from esm.sh at hit time | **Fixed.** Vendored in `app/vendor/` (`npm run vendor:claim`, checked by `vendor:check`); esm.sh is only a fallback when they were never vendored, and the app warns about it. |
+> | Pool reliability, no playbook for an unmined claim | **Mitigated.** Two pools in parallel, the desktop app retries a claim in progress until a pool accepts it (`electron/claim-supervisor.js`), and claim watch warns after 3, 6 and 12 blocks with escalating advice (CLAIM-WATCH.md). A third private route is still open. |
+> | Offline queue sends the standard hex to Shield's RPC | **Open** in the browser and WebGPU path: whether Shield mines a transaction that does not pay its fee output is still unverified. The desktop claim supervisor submits to both pools. |
+> | Queue entry holds the private key | **Fixed:** the entry holds no key (`claim-orchestrator.js`). |
+> | Found key unencrypted in localStorage | **Open, deliberate:** the key found is kept so it is never lost; the page says where it is. The claim key itself is now sealed with DPAPI on Windows (after 4.28.0). |
+> | Encrypted copy said to go "to the developer" | **Fixed** in comments and one on-screen banner: the copy goes to the install's own claim key. |
+>
+> The rest of this file is the original review, kept as written.
+
 # BTC Puzzle Box v4.0.2: code review, performance, claim check
 
 Scope: the `kfix.zip` you sent (app logic + the Electron wrapper). Nothing here could be run on a GPU
