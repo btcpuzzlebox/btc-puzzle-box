@@ -41,7 +41,7 @@ body { min-height: 100vh; background: var(--bg); }
 
 /* ---- Top bar ---- */
 .topbar::after { left: 0; right: 0; height: 1px; background: var(--line); }
-#odds::before, #faq::before { background: var(--line); height: 1px; }
+.odds-inner::before, .faq-inner::before { background: var(--line); height: 1px; }
 .brand-name { font: 700 18px/1 var(--font-body); letter-spacing: -0.01em; white-space: nowrap; }
 .brand-mark { width: 30px; height: 30px; }
 .brand-mark > polygon { fill: var(--text); }
@@ -291,23 +291,24 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 #telemetry .metric { padding: 10px 14px; }
 .metric .val { font-size: 22px; margin-top: 4px; }
 #gpu-panel, #kangaroo-panel { margin-top: 12px; }
-.odds-inner { max-width: 1240px; padding: 20px; }
+.odds-inner, .faq-inner { --gut: 20px; }
+.odds-inner { max-width: 1240px; padding: 20px var(--gut); }
 .odds-head { margin-bottom: 14px; }
-.race { gap: 10px; }
+.race { row-gap: 10px; }
 .odds-tag { margin-top: 14px; }
-.faq-inner { max-width: 1240px; padding: 20px 20px 28px; }
+.faq-inner { max-width: 1240px; padding: 20px var(--gut) 28px; }
 .faq-inner h2 { margin-bottom: 12px; }
 .faq-grid { gap: 16px 28px; }
 .footer { padding: 12px 20px; }
 .footer::before { left: 20px; right: 20px; }
-#odds::before, #faq::before { left: 20px; right: 20px; }
 @media (max-width: 640px) {
   .topbar { padding: 10px 16px; }
   .hero-map { padding: 14px 16px 0; }
   .hero-map #cov-map { height: 72px; }
   .body { padding: 14px 16px 20px; }
   .prize { font-size: 64px; }
-  .odds-inner, .faq-inner { padding-left: 16px; padding-right: 16px; }
+  .odds-inner, .faq-inner { --gut: 16px; }
+  .race { row-gap: 16px; }
 }
 /* The puzzle's target address, centred in the axis row under the map */
 .hero-map .cov-axis { align-items: baseline; gap: 4px 16px; }
