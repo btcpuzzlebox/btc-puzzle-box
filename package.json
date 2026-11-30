@@ -5,7 +5,7 @@
   "description": "BTC Puzzle Box: Bitcoin puzzle and vanity address search as an Ubuntu tray app (native CUDA engine or WebGPU)",
   "author": "BTC Puzzle Box <btcpuzzlebox@proton.me>",
   "homepage": "localhost",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "private": true,
   "main": "electron/main.js",
   "desktopName": "btc-puzzle-box",

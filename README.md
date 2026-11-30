@@ -126,3 +126,14 @@ Nothing about the person who built the app is inside it:
   the Payout notice asks the user to copy the key file offline; the backup copy can be switched off there. The tray menu
   shows the key and opens its folder. `npm run claim-key -- check | read` checks the key and decrypts copies sent to it.
 - **Claim drill:** rehearses paying the install's payout address, with the relay copy addressed to the install's key.
+
+## License and disclaimer
+
+BTC Puzzle Box is released under the [MIT License](LICENSE).
+
+It comes with **no warranty**. The Bitcoin puzzles are a public challenge with tiny odds: most people who run
+this will never find a key, and the electricity it uses costs real money. The app never holds your money or
+anyone's private keys on a server. A key it finds stays on your computer, and the claim pays only the payout
+address you enter. To claim a prize it talks to public block explorers (mempool.space, blockstream.info), two
+private mining pools (Rebar Shield, MARA Slipstream) and Nostr relays (for the encrypted backup copy); nothing else
+leaves your computer. Use it at your own risk.
