@@ -65,6 +65,16 @@ export const createCoverage = ({ storage = null, puzzle, address, rangeStart, ra
   };
 };
 
+// The chance of finding the key within `seconds` at `rate` keys/s, searching a range of `size` keys. The search samples
+// with replacement (every chunk starts at a fresh random point), so hits are a Poisson process:
+// P = 1 - exp(-rate * seconds / size), computed with expm1 so a tiny chance does not round to 0.
+export const chanceWithin = (rate, seconds, size) => {
+  const n = Number(size);
+  if (!(rate > 0) || !(seconds > 0) || !(n > 0)) return 0;
+  return -Math.expm1(-(rate * seconds) / n);
+};
+export const DAY_S = 86400, YEAR_S = 365.25 * 86400;
+
 // "0.000000012%" / "1 in 8.3 billion": readable forms of a tiny probability
 export const describeChance = (p) => {
   if (!(p > 0)) return { percent: "0%", oneIn: "none yet" };

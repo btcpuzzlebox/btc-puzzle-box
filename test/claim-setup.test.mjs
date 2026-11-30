@@ -74,3 +74,89 @@ test("the local server serves the install's public settings only", async () => {
     assert.ok(!JSON.stringify(j).includes("nsec"));
   } finally { await web.close(); }
 });
+
+// ---- a copy of the claim key somewhere else (electron/claim-key-backup.js and the page note)
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const keyDir = () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "kp-ckey-")), kd = path.join(d, "claim-key");
+  fs.mkdirSync(kd, { mode: 0o700 });
+  const file = path.join(kd, "claim-key.json");
+  fs.writeFileSync(file, JSON.stringify({ npub: NPUB, nsec: "nsec1" + "q".repeat(58), note: "test" }) + "\n", { mode: 0o600 });
+  return { d, file };
+};
+
+test("key copy: byte for byte, 0600, recorded with no secret; never overwrites, never next to the key", () => {
+  const { saveKeyCopy, backupState } = require("../electron/claim-key-backup.js");
+  const { d, file } = keyDir();
+  assert.equal(backupState(file), null, "no copy yet");
+  const dest = path.join(d, "usb", "copy.json"); fs.mkdirSync(path.dirname(dest));
+  const rec = saveKeyCopy({ keyFile: file, dest, now: () => new Date("2026-11-30T10:00:00Z") });
+  assert.deepEqual(rec, { npub: NPUB, at: "2026-11-30T10:00:00.000Z", savedTo: dest });
+  assert.ok(fs.readFileSync(dest).equals(fs.readFileSync(file)));
+  assert.equal(fs.statSync(dest).mode & 0o777, 0o600);
+  assert.deepEqual(backupState(file), rec);
+  const state = fs.readFileSync(path.join(path.dirname(file), "backup.json"), "utf8");
+  assert.ok(!state.includes("nsec"), "the record holds no secret");
+  const before = fs.readFileSync(dest, "utf8"); fs.writeFileSync(dest, "something else");
+  assert.throws(() => saveKeyCopy({ keyFile: file, dest }), /EEXIST/); assert.equal(fs.readFileSync(dest, "utf8"), "something else", "an existing file is never overwritten");
+  fs.writeFileSync(dest, before);
+  assert.throws(() => saveKeyCopy({ keyFile: file, dest: path.join(path.dirname(file), "copy.json") }), /outside the claim key folder/);
+  assert.throws(() => saveKeyCopy({ keyFile: file, dest: file }), /outside the claim key folder/);
+  assert.throws(() => saveKeyCopy({ keyFile: file, dest: "" }), /no destination/);
+  // a new key (another npub) is not covered by the old record
+  fs.writeFileSync(file, JSON.stringify({ npub: NPUB.slice(0, -1) + "x", nsec: "nsec1" + "p".repeat(58) }));
+  assert.equal(backupState(file), null);
+});
+
+test("page: a recorded copy means no note; no copy means the note, Save a copy… records one, Start reminds until then", async () => {
+  const install = (copy) => async () => ({ ok: true, json: async () => ({ claimNpub: NPUB, claimKeyFile: "/k/claim-key.json", claimKeyCopy: copy }) });
+  // already saved (the app recorded it)
+  let els = fakeDom();
+  let c = await initClaimSetup({ storage: mem(), fetchFn: install({ npub: NPUB, at: "2026-11-01T00:00:00Z", savedTo: "/media/usb/k.json" }) });
+  assert.equal(els["ckey-setup"].hidden, true); assert.match(els["ckey-copy"].textContent, /saved 2026-11-01 to \/media\/usb\/k\.json/);
+  assert.equal(c.remind(), false, "nothing to remind");
+  // a record for another key does not count
+  els = fakeDom();
+  c = await initClaimSetup({ storage: mem(), fetchFn: install({ npub: "npub1other", at: "x", savedTo: "/y" }) });
+  assert.equal(els["ckey-setup"].hidden, false); assert.equal(els["ckey-copy"].textContent, "Key copy: none saved yet");
+  assert.equal(els["ckey-save"].hidden, true, "no desktop bridge: no Save button, the manual route stays");
+  // with the desktop bridge
+  els = fakeDom();
+  const cls = new Set(); document.getElementById("ckey-setup").classList = { add: (x) => cls.add(x), remove: (x) => cls.delete(x) };
+  let answer = null;
+  const bridge = { saveClaimKey: async () => { if (answer instanceof Error) throw answer; return answer; } };
+  c = await initClaimSetup({ storage: mem(), fetchFn: install(null), bridge });
+  assert.equal(els["ckey-save"].hidden, false);
+  els["ckey-setup"].hidden = true;
+  assert.equal(c.remind(), true); assert.equal(els["ckey-setup"].hidden, false); assert.ok(cls.has("attention"), "Start brings the note back, marked");
+  await els["ckey-save"].handlers.click();                 // cancelled dialog: nothing changes
+  assert.equal(c.hasCopy(), false); assert.equal(els["ckey-setup"].hidden, false);
+  answer = new Error("Error invoking remote method 'app:save-claim-key': Error: choose a place outside the claim key folder");
+  await els["ckey-save"].handlers.click();
+  assert.equal(els["ckey-msg"].textContent, "Not saved: choose a place outside the claim key folder"); assert.equal(c.hasCopy(), false);
+  answer = { at: "2026-11-30T10:00:00.000Z", savedTo: "/media/usb/k.json" };
+  await els["ckey-save"].handlers.click();
+  assert.equal(c.hasCopy(), true); assert.equal(els["ckey-setup"].hidden, true); assert.ok(!cls.has("attention"));
+  assert.match(els["ckey-copy"].textContent, /saved 2026-11-30 to \/media\/usb\/k\.json/);
+  assert.equal(c.remind(), false);
+  // "I've copied it myself" also ends the reminders
+  els = fakeDom();
+  c = await initClaimSetup({ storage: mem(), fetchFn: install(null) });
+  els["ckey-ack"].handlers.click();
+  assert.equal(c.remind(), false); assert.equal(els["ckey-copy"].textContent, "Key copy: you said you saved one yourself");
+  delete globalThis.document;
+});
+
+test("main process: Save a copy… is a trusted-sender IPC call, in the tray too, and the page is told only where and when", () => {
+  const main = fs.readFileSync(new URL("../electron/main.js", import.meta.url), "utf8");
+  const h = main.slice(main.indexOf("ipcMain.handle('app:save-claim-key'"), main.indexOf("ipcMain.handle('app:open-drill-report'"));
+  assert.match(h, /untrusted sender/); assert.match(h, /\{ at: rec\.at, savedTo: rec\.savedTo \}/);
+  assert.match(main, /label: 'Save a copy of the claim key…'/);
+  assert.match(main, /claimKeyCopy: claimKey \? backupState\(claimKey\.file\) : null/);
+  assert.match(fs.readFileSync(new URL("../electron/preload.js", import.meta.url), "utf8"), /saveClaimKey: \(\) => ipcRenderer\.invoke\('app:save-claim-key'\)/);
+  const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.ok(!pkg.build.files || pkg.build.files.some((f) => /^electron\/?(\*\*)?/.test(f)), "electron/ ships");
+});

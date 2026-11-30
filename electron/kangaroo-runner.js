@@ -23,6 +23,17 @@ const LIB = path.join(SRC, 'kangaroo.js');
 const SECP = path.join(SRC, 'reference', 'secp.js');
 const hex = (v) => v.toString(16);
 
+// The parameters file holds the jump table and the work done; it is rewritten every few seconds for days. Written in
+// place, a power cut mid-write leaves it empty or torn, the next start no longer recognises the store and sets every
+// stored point aside (the work is lost to the count). So: a temp file, flushed to disk, then renamed over the old one
+// (rename is atomic): the file is always either the old version or the new one.
+function writeMeta(file, meta) {
+  const tmp = `${file}.tmp`;
+  const fd = fs.openSync(tmp, 'w', 0o600);
+  try { fs.writeSync(fd, JSON.stringify(meta, null, 1) + '\n'); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  fs.renameSync(tmp, file);
+}
+
 class KangarooRunner extends EventEmitter {
   constructor({ pool, dir, log = () => {}, now = () => Date.now(), checkEvery = 256, flushMs = 2000, statsMs = 1000 } = {}) {
     super();
@@ -61,7 +72,7 @@ class KangarooRunner extends EventEmitter {
       if (fs.existsSync(f.dps)) fs.renameSync(f.dps, `${f.dps}.old-${this.now()}`);
       meta = { v: 1, puzzle, pubkey, start: hex(start), end: hex(end), paramsId: params.paramsId, kangaroos: params.kangaroos, dpBits: params.dpBits,
                jumps: params.jumps.map(hex), jumpsAllSessions: '0', created: new Date(this.now()).toISOString() };
-      fs.writeFileSync(f.meta, JSON.stringify(meta, null, 1) + '\n', { mode: 0o600 });
+      writeMeta(f.meta, meta);
     }
     const store = new DpFileStore({ file: f.dps, resolve: (sc, e) => lib.resolveCollision(sc, e, Q) });
     const run = { puzzle, pubkey, Q, params, store, meta, f, dpSeen: 0, jumpsBase: BigInt(meta.jumpsAllSessions || '0'),
@@ -108,7 +119,7 @@ class KangarooRunner extends EventEmitter {
     r.lastFlush = this.now();
     try {
       r.meta.jumpsAllSessions = (r.jumpsBase + r.sessionJumps).toString();
-      fs.writeFileSync(r.f.meta, JSON.stringify(r.meta, null, 1) + '\n', { mode: 0o600 });
+      writeMeta(r.f.meta, r.meta);
     } catch (e) { this.log(`kangaroo store write failed: ${e.message}`); }
   }
 
@@ -143,7 +154,7 @@ class KangarooRunner extends EventEmitter {
     if (k < r.params.start || k > r.params.end) { this.log(`kangaroo: a collision gave a key outside the range (ignored)`); return; }
     r.found = k;
     this._flush(true);
-    try { r.meta.found = new Date(this.now()).toISOString(); fs.writeFileSync(r.f.meta, JSON.stringify(r.meta, null, 1) + '\n', { mode: 0o600 }); } catch { /* the hit below carries the key */ }
+    try { r.meta.found = new Date(this.now()).toISOString(); writeMeta(r.f.meta, r.meta); } catch { /* the hit below carries the key */ }
     const priv = k.toString(16);
     this.pool.off('event', this._onEvent);
     clearInterval(this._statsTimer);
@@ -155,4 +166,4 @@ class KangarooRunner extends EventEmitter {
   }
 }
 
-module.exports = { KangarooRunner };
+module.exports = { KangarooRunner, writeMeta };

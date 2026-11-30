@@ -82,6 +82,8 @@
       <div><span class="label">Keys checked</span><span class="cov-v" id="cov-keys">0</span></div>
       <div><span class="label">Of the range</span><span class="cov-v" id="cov-frac">0%</span></div>
       <div><span class="label">Chance it would have turned up</span><span class="cov-v" id="cov-chance">none yet</span></div>
+      <div><span class="label">Chance per day, at this speed</span><span class="cov-v" id="cov-day">—</span></div>
+      <div><span class="label">Chance per year, at this speed</span><span class="cov-v" id="cov-year">—</span></div>
     </div>
     <canvas id="cov-map" width="800" height="150" role="img" aria-label="Where in the range the searched chunks landed"></canvas>
     <div class="cov-axis"><span id="cov-axis-lo"></span><span id="cov-axis-hi"></span></div>
@@ -183,8 +185,11 @@
             <p><strong>This install made its own claim key.</strong> If a key is ever found, an encrypted copy of the signed claim (never the key) goes to it, so the claim survives this computer failing at the wrong moment. Only the private part can open a copy, and it is only in this file:</p>
             <code id="ckey-file"></code>
             <p>Copy that file somewhere offline now (a USB stick, a password manager). Without it nobody can read a copy, you included.</p>
-            <button id="ckey-ack" class="btn-ghost drill-btn" type="button">I've saved a copy</button>
+            <button id="ckey-save" class="btn-ghost drill-btn" type="button" hidden>Save a copy…</button>
+            <button id="ckey-ack" class="linklike" type="button">I've copied it myself</button>
+            <span id="ckey-msg" class="ckey-msg" role="status" aria-live="polite"></span>
           </div>
+          <div id="ckey-copy" class="ckey-copy" hidden></div>
         </div>
         <!-- Claim drill (desktop app): the real claim code, offline, checked independently. -->
         <div id="drill" class="drill" hidden>

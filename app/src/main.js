@@ -28,7 +28,7 @@ import { initGpuPanel } from "./gpu-panel.js";
 import { initPuzzlePicker } from "./puzzle-picker.js";
 import { createSolvedWatch } from "./solved-watch.js";
 import { cachedUtxos } from "./puzzle-select.js";
-import { createCoverage, describeChance, COVERAGE_BUCKETS } from "./coverage.js";
+import { createCoverage, describeChance, chanceWithin, DAY_S, YEAR_S, COVERAGE_BUCKETS } from "./coverage.js";
 import { PUZZLE_NUMBER, SEARCH_METHOD } from "./config.js";
 import { initKangarooPanel } from "./kangaroo-panel.js";
 
@@ -461,6 +461,7 @@ showLifetime();   // module scripts run after the DOM is parsed, so the tile exi
 // Search record for the chosen puzzle: keys checked across sessions and where the chunks landed (app/src/coverage.js).
 const coverage = createCoverage({ storage: lifetimeStore, puzzle: PUZZLE_NUMBER, address: TARGET_ADDRESS, rangeStart: RANGE_START, rangeEnd: RANGE_END });
 let coverageDrawnAt = 0;
+let coverageRate = 0;   // keys/s of the running (or last) search, for the per-day / per-year chance
 const showCoverage = (force = false) => {
   const t = performance.now();
   if (!force && t - coverageDrawnAt < 1000) return;
@@ -471,6 +472,11 @@ const showCoverage = (force = false) => {
   set("cov-keys", fmtBig(s.keys));
   set("cov-frac", ch.percent);
   set("cov-chance", ch.oneIn);
+  // what this computer's real speed buys: the plain answer to "what are my chances?"
+  if (coverageRate > 0) {
+    const day = describeChance(chanceWithin(coverageRate, DAY_S, s.size)), year = describeChance(chanceWithin(coverageRate, YEAR_S, s.size));
+    set("cov-day", day.oneIn); set("cov-year", year.oneIn);
+  }
   set("cov-axis-lo", "0x" + RANGE_START.toString(16));
   set("cov-axis-hi", "0x" + RANGE_END.toString(16));
   const cv = document.getElementById("cov-map");
@@ -791,7 +797,8 @@ let adapterRef = null;
 const NATIVE_ENGINE = typeof window !== "undefined" && !!window.krackpotNative;
 if (NATIVE_ENGINE) { const l = document.getElementById("vanity-link"); if (l) l.hidden = false; }
 if (NATIVE_ENGINE) initGpuPanel().catch((e) => console.warn("GPU panel:", e));
-initClaimSetup().catch((e) => console.warn("claim key setup:", e));   // this install's claim key: the backup copy's recipient
+let claimSetup = null;   // this install's claim key: the backup copy's recipient, and the reminder to copy the key
+initClaimSetup().then((c) => { claimSetup = c; }).catch((e) => console.warn("claim key setup:", e));
 // Claim drill: the real claim code run offline in the main process (electron/claim-drill.js), result shown here.
 if (NATIVE_ENGINE && typeof window.krackpotNative.claimDrill === "function") {
   const box = document.getElementById("drill"), btn = document.getElementById("drill-run"), res = document.getElementById("drill-result"), rep = document.getElementById("drill-report");
@@ -1377,6 +1384,7 @@ const wireSearch = () => {
       }
       searchPayout = pay;
     }
+    claimSetup?.remind();   // no copy of the claim key saved yet: show the note again (the search still starts)
     if (KANGAROO && !NATIVE_ENGINE) {
       setBanner(`Puzzle #${PUZZLE_NUMBER} is searched with the kangaroo method, which needs the desktop app's native CUDA engine. Pick a puzzle up to #120 to search in the browser.`, true);
       startBtn.disabled = false;
@@ -1438,6 +1446,7 @@ const wireSearch = () => {
           $("m-total").textContent = fmtBig(totalChecked);
           if (!KANGAROO) {
             lifetime.observe(totalChecked); showLifetime();
+            if (rate > 0) coverageRate = rate;
             coverage.observe({ sessionTotal: totalChecked, chunkStart: chunkPriv }); showCoverage();
           }
           $("m-range").textContent = "0x" + chunkPriv.toString(16) + "  +" + chunkSpan;

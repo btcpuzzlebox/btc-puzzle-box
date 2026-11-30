@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('krackpotNative', {
   kangarooStats: () => ipcRenderer.invoke('native:kangaroo-stats'),
   claimDrill: () => ipcRenderer.invoke('app:claim-drill'),
   openDrillReport: (file) => ipcRenderer.invoke('app:open-drill-report', String(file)),
+  saveClaimKey: () => ipcRenderer.invoke('app:save-claim-key'),
   setGpu: (o) => ipcRenderer.invoke('native:gpu-set', { index: Number(o.index) | 0,
     ...(typeof o.enabled === 'boolean' ? { enabled: o.enabled } : {}), ...(o.duty === null || Number.isInteger(o.duty) ? { duty: o.duty } : {}) }),
   // cb receives every worker event ({ev:'progress'|'hit'|'stopped'|'status'|...}); returns an unsubscribe function.

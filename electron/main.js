@@ -13,6 +13,7 @@ const { isValidBitcoinAddress } = require('./address');
 const { EnginePool, listDevices, readGpuSensors } = require('./engine-pool');
 const { KangarooRunner } = require('./kangaroo-runner');
 const { runClaimDrill } = require('./claim-drill');
+const { saveKeyCopy, backupState } = require('./claim-key-backup');
 const { pathToFileURL } = require('node:url');
 const { setupNative } = require('./native-glue');
 const { setupVanity, unpackedDir } = require('./vanity');
@@ -387,6 +388,22 @@ function startClaimDrill(source = 'tray') {
   return drillRunning;
 }
 
+// A copy of the claim key somewhere else (electron/claim-key-backup.js): without it a lost key file means no copy of a
+// claim can ever be opened. Asks where, then copies, reads back and records it. Returns the record, or null if cancelled.
+async function saveClaimKeyCopy() {
+  if (!claimKey) throw new Error('this install has no claim key');
+  const { canceled, filePath } = await dialog.showSaveDialog(win && !win.isDestroyed() ? win : undefined, {
+    title: 'Save a copy of the claim key',
+    defaultPath: path.join(app.getPath('home'), `btc-puzzle-box-claim-key-${claimKey.npub.slice(5, 13)}.json`),
+    buttonLabel: 'Save copy', properties: ['createDirectory', 'showOverwriteConfirmation'],
+  });
+  if (canceled || !filePath) return null;
+  const rec = saveKeyCopy({ keyFile: claimKey.file, dest: filePath });
+  console.log(`[Krackpot] claim key copy saved to ${rec.savedTo}`);
+  refresh();
+  return rec;
+}
+
 function setEngine(name) { cfg.engine = name; cfg.nativeFallback = false; save(); relaunch(); }
 
 // ---------------------------------------------------------------- tray
@@ -425,7 +442,8 @@ function refresh() {
     { label: `Engine: ${useNative ? 'native CUDA' : 'WebGPU (browser)'}`, enabled: false },
     { label: 'Vanity address search…', click: () => openVanityWindow() },
     { label: drillRunning ? 'Claim drill: running…' : 'Run claim drill (offline check of the claim)', enabled: !drillRunning, click: () => startClaimDrill('tray') },
-    { label: claimKey ? `Claim key: ${claimKey.npub.slice(0, 12)}…${claimKey.npub.slice(-6)}` : 'Claim key: none (no backup copy)', enabled: false },
+    { label: claimKey ? `Claim key: ${claimKey.npub.slice(0, 12)}…${claimKey.npub.slice(-6)}${backupState(claimKey.file) ? ' (copy saved)' : ' (NO COPY SAVED YET)'}` : 'Claim key: none (no backup copy)', enabled: false },
+    ...(claimKey ? [{ label: 'Save a copy of the claim key…', click: () => saveClaimKeyCopy().catch((e) => dialog.showErrorBox('BTC Puzzle Box: claim key copy', e.message)) }] : []),
     ...(claimKey ? [{ label: 'Open claim key folder (back it up offline)', click: () => shell.openPath(path.dirname(claimKey.file)) }] : []),
     ...(cfg.lastDrill ? [{ label: `Last claim drill: ${cfg.lastDrill.ok ? 'passed' : 'FAILED'} ${String(cfg.lastDrill.summary).split(' ')[0]}, ${String(cfg.lastDrill.at).slice(0, 10)}`, enabled: false }] : []),
     { type: 'separator' },
@@ -506,7 +524,7 @@ app.whenReady().then(async () => {
     claimKey = await ensureKey(path.join(app.getPath('userData'), 'claim-key'));
     console.log(`[Krackpot] claim key: ${claimKey.npub}${claimKey.created ? ' (new)' : ''}`);
   } catch (e) { claimKey = null; console.error('[Krackpot] no claim key (the backup copy of a claim is off):', e.message); }
-  const install = () => ({ claimNpub: claimKey ? claimKey.npub : null, claimKeyFile: claimKey ? claimKey.file : null });
+  const install = () => ({ claimNpub: claimKey ? claimKey.npub : null, claimKeyFile: claimKey ? claimKey.file : null, claimKeyCopy: claimKey ? backupState(claimKey.file) : null });
   try {
     web = await startServer({ root: WEB_ROOT, port: cfg.port, onLog: onLogLine, install });
   } catch {
@@ -518,6 +536,11 @@ app.whenReady().then(async () => {
   ipcMain.handle('app:claim-drill', (e) => {
     if (!e || !e.senderFrame || !String(e.senderFrame.url || '').startsWith(`${web.origin}/`)) throw new Error('untrusted sender');
     return startClaimDrill('page').then((r) => ({ ok: r.ok, summary: r.summary, failed: r.failed || [], dest: r.dest, at: r.at, error: r.error || null, reportFile: r.reportFile || null }));
+  });
+  ipcMain.handle('app:save-claim-key', async (e) => {
+    if (!e || !e.senderFrame || !String(e.senderFrame.url || '').startsWith(`${web.origin}/`)) throw new Error('untrusted sender');
+    const rec = await saveClaimKeyCopy();
+    return rec ? { at: rec.at, savedTo: rec.savedTo } : null;
   });
   ipcMain.handle('app:open-drill-report', (e, file) => {
     if (!e || !e.senderFrame || !String(e.senderFrame.url || '').startsWith(`${web.origin}/`)) throw new Error('untrusted sender');

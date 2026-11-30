@@ -218,6 +218,11 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .ckey-line .linklike { font-size: 13px; }
 .ckey-setup { margin-top: 10px; padding: 12px 14px; border-radius: var(--r-ctl); background: var(--deep); border: 1px solid var(--accent); color: var(--text); }
 .ckey-setup p { margin: 0 0 8px; line-height: 1.5; }
+.ckey-setup.attention { border-color: var(--fail); box-shadow: 0 0 0 2px color-mix(in srgb, var(--fail) 35%, transparent); }
+.ckey-setup .linklike { margin-left: 10px; font-size: 13px; }
+.ckey-msg { display: block; margin-top: 6px; color: var(--fail); }
+.ckey-msg:empty { display: none; }
+.ckey-copy { margin-top: 6px; color: var(--muted); overflow-wrap: anywhere; }
 .ckey-setup code { display: block; margin: 0 0 8px; font-family: var(--font-mono); overflow-wrap: anywhere; color: var(--accent); }
 #tab-pause-notice .tp-label, #claim-status .tp-label { font: 700 13px/1.2 var(--font-body); letter-spacing: 0; color: var(--text); }
 

@@ -60,3 +60,24 @@ test("a damaged or foreign record is ignored, never trusted", () => {
   assert.doesNotThrow(() => { c.observe({ sessionTotal: 5n, chunkStart: R71.rangeStart }); c.flush(); });
   assert.throws(() => createCoverage({ ...R71, rangeEnd: R71.rangeStart - 1n }), /empty range/);
 });
+
+test("chance within a time at a speed: Poisson (sampling with replacement), tiny chances do not round to zero", async () => {
+  const { chanceWithin, DAY_S, YEAR_S, describeChance } = await import("../app/src/coverage.js");
+  const N71 = 2n ** 70n;
+  // RTX 4050-ish: 1.2 billion keys/s on #71
+  const day = chanceWithin(1.2e9, DAY_S, N71), year = chanceWithin(1.2e9, YEAR_S, N71);
+  assert.ok(Math.abs(day - 1.2e9 * 86400 / 2 ** 70) / day < 1e-6, "tiny: about rate*t/N");
+  assert.ok(year > 300 * day && year < 366 * day);
+  assert.match(describeChance(day).oneIn, /^1 in 11 million$/);
+  // the median: the time for a 50% chance is N*ln2/rate
+  assert.ok(Math.abs(chanceWithin(1, Math.LN2 * 1000, 1000) - 0.5) < 1e-12);
+  assert.ok(chanceWithin(1e12, YEAR_S, 1000n) === 1, "a small range is certain");
+  for (const [r, t, n] of [[0, 1, 10n], [-1, 1, 10n], [1, 0, 10n], [NaN, 1, 10n], [1, 1, 0n]]) assert.equal(chanceWithin(r, t, n), 0);
+});
+
+test("the page shows the per-day and per-year chance from the live speed", async () => {
+  const fs = await import("node:fs");
+  const html = fs.readFileSync(new URL("../app/index.html", import.meta.url), "utf8"), js = fs.readFileSync(new URL("../app/src/main.js", import.meta.url), "utf8");
+  for (const id of ["cov-day", "cov-year"]) { assert.ok(html.includes(`id="${id}"`), id); assert.ok(js.includes(`set("${id}"`), id); }
+  assert.match(js, /if \(rate > 0\) coverageRate = rate;/);
+});

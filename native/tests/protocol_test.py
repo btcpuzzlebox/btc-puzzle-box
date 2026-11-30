@@ -38,7 +38,7 @@ s = w.wait('stopped'); ok(s['reason'] == 'hit', 'session stops itself after a hi
 # not-in-range target: runs, reports progress, then stop works promptly
 other = hash160(key + 10**9).hex()
 w.send(f"start {key-5000:x} {key+5000:x} {other} 100")
-p = w.wait('progress', 30); ok(int(p['total']) > 0 and p['span'] == '4112', f"progress events: total={p['total']} span={p['span']}")
+p = w.wait('progress', 30); ok(int(p['total']) > 0 and p['span'] == str(16 * int(r['batchKeys'])), f"progress events: total={p['total']} span={p['span']}")
 t0 = time.time(); w.send('stop'); s = w.wait('stopped', 20); ok(time.time() - t0 < 10, f"stop honoured in {time.time()-t0:.2f}s ({s['reason']})")
 
 # rapid stop+start must run the NEW session (regression for the stop/start race)
@@ -49,7 +49,7 @@ h = w.wait('hit', 60); ok(int(h['priv'], 16) == key, 'rapid stop+start runs the 
 w.send('start zz 10 abc 100'); e = w.wait('error', 5); ok('bad start' in e['msg'], 'malformed start rejected')
 w.send(f"start 1000 2000 {pkh} 100"); e = w.wait('error', 5); ok('2^16' in e['msg'], 'range below 2^16 refused')
 low = 0x10100; lpkh = hash160(low).hex()
-w.send(f"start 10000 {0x10000+5000:x} {lpkh} 100"); h = w.wait('hit', 60); ok(int(h['priv'], 16) == low, 'a low key (just above 2^16) is found'); w.wait('stopped', 10)
+w.send(f"start 10000 {0x10000+20000:x} {lpkh} 100"); h = w.wait('hit', 60); ok(int(h['priv'], 16) == low, 'a low key (just above 2^16) is found'); w.wait('stopped', 10)
 w.send(f"start {key-5000:x} {key-4900:x} {pkh} 100"); e = w.wait('error', 5); ok('smaller than one chunk' in e['msg'], 'range smaller than a chunk refused')
 
 # ---- stop/start event hygiene (no stale or duplicate 'stopped' events)

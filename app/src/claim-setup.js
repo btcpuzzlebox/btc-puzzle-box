@@ -2,6 +2,9 @@
 // its PUBLIC part (GET /__install.json); the page sets it as the backup copy's recipient, shows a one-time setup note with
 // where the private part is (to be backed up offline), and lets the user switch the backup copy off and on.
 // Outside the app (no /__install.json) there is no key, so no backup copy.
+// The key file itself needs a copy somewhere else: if it is lost, no backup copy can ever be opened. "Save a copy…" (desktop
+// app, electron/claim-key-backup.js) writes one and the app records it; until then, or until the user says they made one
+// themselves, the note stays, and starting a search brings it back to their attention (remind()).
 import { setClaimRecipient } from "./claim-relay.js";
 
 export const BACKUP_KEY = "puzzlebox.claimBackup";        // "off" = no backup copy
@@ -9,10 +12,14 @@ export const ACK_KEY = "puzzlebox.claimKeyAcked";         // the npub whose file
 
 const short = (npub) => `${npub.slice(0, 12)}…${npub.slice(-6)}`;
 
-export const initClaimSetup = async ({ storage = window.localStorage, fetchFn = (...a) => fetch(...a) } = {}) => {
+const day = (iso) => String(iso).slice(0, 10);
+
+export const initClaimSetup = async ({ storage = window.localStorage, fetchFn = (...a) => fetch(...a), bridge = globalThis.window && window.krackpotNative } = {}) => {
   let info = {};
   try { const r = await fetchFn("/__install.json", { cache: "no-store" }); if (r.ok) info = await r.json(); } catch { info = {}; }
   const npub = typeof info.claimNpub === "string" ? info.claimNpub : null;
+  let copy = info.claimKeyCopy && info.claimKeyCopy.npub === npub ? info.claimKeyCopy : null;   // recorded by the app
+  const canSave = !!(bridge && typeof bridge.saveClaimKey === "function");
   const get = (k) => { try { return storage.getItem(k); } catch { return null; } };
   const put = (k, v) => { try { v === null ? storage.removeItem(k) : storage.setItem(k, v); } catch { /* not remembered */ } };
   const $ = (id) => document.getElementById(id);
@@ -25,8 +32,14 @@ export const initClaimSetup = async ({ storage = window.localStorage, fetchFn = 
     $("ckey-status").textContent = !npub ? "off (this install has no claim key)" : off ? "off" : `on, encrypted to your claim key ${short(npub)}`;
     $("ckey-toggle").hidden = !npub;
     $("ckey-toggle").textContent = off ? "Turn on" : "Turn off";
-    $("ckey-setup").hidden = !npub || off || get(ACK_KEY) === npub;
+    const safe = !!copy || get(ACK_KEY) === npub;
+    $("ckey-setup").hidden = !npub || off || safe;
     if (info.claimKeyFile) $("ckey-file").textContent = info.claimKeyFile;
+    if ($("ckey-save")) $("ckey-save").hidden = !canSave;
+    if ($("ckey-copy")) {
+      $("ckey-copy").hidden = !npub || off;
+      $("ckey-copy").textContent = copy ? `Key copy saved ${day(copy.at)} to ${copy.savedTo}` : safe ? "Key copy: you said you saved one yourself" : "Key copy: none saved yet";
+    }
     return active;
   };
   $("ckey-toggle")?.addEventListener("click", () => {
@@ -35,6 +48,21 @@ export const initClaimSetup = async ({ storage = window.localStorage, fetchFn = 
     apply();
   });
   $("ckey-ack")?.addEventListener("click", () => { put(ACK_KEY, npub); apply(); });
+  $("ckey-save")?.addEventListener("click", async () => {
+    const msg = $("ckey-msg");
+    try {
+      const r = await bridge.saveClaimKey();
+      if (r && typeof r.savedTo === "string") { copy = { npub, at: r.at, savedTo: r.savedTo }; if (msg) msg.textContent = ""; $("ckey-setup").classList?.remove("attention"); }
+    } catch (e) { if (msg) msg.textContent = `Not saved: ${String(e && e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "")}`; }
+    apply();
+  });
   apply();
-  return { npub, active: () => (get(BACKUP_KEY) === "off" ? null : npub) };
+  // starting a search without a key copy: show the note again, marked
+  const remind = () => {
+    if (!npub || get(BACKUP_KEY) === "off" || copy || get(ACK_KEY) === npub) return false;
+    const n = $("ckey-setup"); if (!n) return false;
+    n.hidden = false; n.classList?.add("attention");
+    return true;
+  };
+  return { npub, active: () => (get(BACKUP_KEY) === "off" ? null : npub), hasCopy: () => !!copy, remind };
 };

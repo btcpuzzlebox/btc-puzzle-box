@@ -3,10 +3,10 @@
 #   make cpu        CPU reference worker -> build/krackpot-cpu (no GPU/CUDA needed; for tests)
 #   make test       unit tests + protocol tests against the CPU worker (no GPU needed)
 #   make info       compile the GPU worker with register/spill statistics
-# Variables:  HALF=128 (batch half-size; try 64 or 192)   ARCH=89 (auto-detected from nvidia-smi)
+# Variables:  HALF=256 (batch half-size: 256 measured ~3.5% faster than 128 on an RTX 4050, alternating runs; try 128 or 512)   ARCH=89 (auto-detected from nvidia-smi)
 #             CCBIN=g++-14 (host compiler, if nvcc rejects your default gcc as too new)   REGS=N (-maxrregcount)
 NVCC  ?= nvcc
-HALF  ?= 128
+HALF  ?= 256
 ARCH  ?= $(shell nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -1 | tr -d '. \r')
 ifeq ($(ARCH),)
 ARCH = 89

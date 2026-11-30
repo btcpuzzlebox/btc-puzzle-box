@@ -86,3 +86,37 @@ test('a distinguished point that does not match its distance stops the search (k
   const recs = fs.readFileSync(path.join(dir, 'puzzle-36.dpb'));
   for (let i = 0; i < recs.length; i += REC) assert.notEqual(DpFileStore.decode(recs.subarray(i, i + REC)).x, 0xabcdefn, 'the bad point was not stored');
 });
+
+test('a crash while the parameters file is written loses nothing: the next start resumes with every point and the work done', async () => {
+  const s = await secp();
+  const { EventEmitter } = require('node:events');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kp-kang-'));
+  const fakePool = () => { const p = new EventEmitter(); Object.assign(p, { kind: null, kangaroosPerGpu: () => [{ index: 0, kangaroos: 1024 }], startKangaroo: () => { p.kind = 'kangaroo'; }, stopSearch: () => { p.kind = null; }, reseed: () => {} }); return p; };
+  const start = 1n << 35n, end = (1n << 36n) - 1n, pubkey = compressed(s, s.scalarMul(start + 3n));
+  const pool = fakePool();
+  const runner = new KangarooRunner({ pool, dir, checkEvery: 1, flushMs: 0 });
+  await runner.start({ puzzle: 36, pubkey, start, end });
+  for (const d of [111n, 222n, 333n]) runner._event({ ev: 'dp', gpu: 0, i: 0, t: 0, x: s.scalarMul(d)[0].toString(16), d: d.toString(16) }, 'kangaroo');
+  runner._event({ ev: 'kprogress', jumps: '5000000', rate: 1 }, 'kangaroo');
+  runner._flush(true);
+  const file = path.join(dir, 'puzzle-36.json'), good = fs.readFileSync(file, 'utf8');
+  assert.equal(JSON.parse(good).jumpsAllSessions, '5000000');
+
+  // the power goes out halfway through the next write
+  runner._event({ ev: 'kprogress', jumps: '6000000', rate: 1 }, 'kangaroo');
+  const writeSync = fs.writeSync, writeFileSync = fs.writeFileSync;
+  fs.writeSync = (fd, str) => { writeSync(fd, String(str).slice(0, 40)); throw new Error('power cut'); };
+  fs.writeFileSync = (f, data, o) => { writeFileSync(f, String(data).slice(0, 40), o); throw new Error('power cut'); };
+  try { runner._flush(true); } finally { fs.writeSync = writeSync; fs.writeFileSync = writeFileSync; }
+  assert.equal(fs.readFileSync(file, 'utf8'), good, 'the parameters file is untouched (only the temp file is torn)');
+  runner.run.store.close(); runner.run = null; runner.pool.off('event', runner._onEvent); clearInterval(runner._statsTimer);   // the app died
+
+  const r2 = new KangarooRunner({ pool: fakePool(), dir, flushMs: 0 });
+  const st = await r2.start({ puzzle: 36, pubkey, start, end });
+  assert.equal(st.dps, 3, 'every stored point is loaded');
+  assert.equal(st.jumpsAll, '5000000', 'the work done up to the last good write still counts');
+  assert.ok(!fs.readdirSync(dir).some((f) => f.includes('.old-')), 'nothing was set aside');
+  r2.stop();
+  assert.ok(!fs.existsSync(`${file}.tmp`), 'a good write leaves no temp file');
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+});
