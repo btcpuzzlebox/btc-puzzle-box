@@ -3,9 +3,9 @@
 import { buildPlan, estimate, fmtDuration } from "./vanity-pattern.js";
 import { markRunning } from "./tabs.js";
 
-const api = typeof window !== "undefined" ? window.krackpotVanity : undefined;
+const api = typeof window !== "undefined" ? window.puzzleboxVanity : undefined;
 const $ = (id) => document.getElementById(id);
-const RATE_KEY = "krackpot.vanity.rate";
+const RATE_KEY = "puzzlebox.vanity.rate";
 const DEFAULT_RATE = 4e8;     // typical for a laptop RTX 4050 until this machine has been measured
 
 const store = {

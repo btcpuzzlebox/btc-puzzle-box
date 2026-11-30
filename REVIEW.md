@@ -1,4 +1,4 @@
-# Krackpot v4.0.2: code review, performance, claim check
+# BTC Puzzle Box v4.0.2: code review, performance, claim check
 
 Scope: the `kfix.zip` you sent (app logic + the Electron wrapper). Nothing here could be run on a GPU
 or against live services (sandbox has neither), so each item says whether it was **verified**
@@ -55,7 +55,7 @@ UTXO snapshot) which I fixed, and a few things can only be proven by a live dry 
   `claim-orchestrator.js` puts `privHex` into `queueEntry`. The key is also stored deliberately in
   `recoveredKeys`, so nothing new leaks, but the comment is wrong. Either drop `privHex` from the entry
   or fix the comment.
-- The key lives unencrypted in localStorage (Electron: `~/.config/Krackpot/`). Deliberate, but worth one
+- The key lives unencrypted in localStorage (Electron: `~/.config/BTC Puzzle Box/`). Deliberate, but worth one
   line in the UI.
 - Referenced but **missing from the zip**: `sw.js`, `docs/`, `scripts/` (capture-utxos, verify-claim-key).
   Re-run `scripts/capture-utxos.mjs` before every release.
@@ -90,7 +90,7 @@ I deliberately did **not** change the kernel blind: a silent miscompile is a mis
 ### Ubuntu/Electron specifics
 - **Hybrid laptops (Intel/AMD iGPU + NVIDIA):** the app already requests `high-performance`, but check the
   adapter name in the tray menu. If it shows the iGPU, launch with
-  `__NV_PRIME_RENDER_OFFLOAD=1 __VK_LAYER_NV_optimus=NVIDIA_only krackpot` (or `DRI_PRIME=1` on AMD).
+  `__NV_PRIME_RENDER_OFFLOAD=1 __VK_LAYER_NV_optimus=NVIDIA_only puzzlebox` (or `DRI_PRIME=1` on AMD).
   An iGPU is typically 5-20x slower.
 - Run hidden in the tray: a visible window competes for the same GPU with page compositing and CSS animation.
 - The Electron binary was **not downloaded** in the `node_modules` you sent (`node_modules/electron/dist`

@@ -76,7 +76,7 @@ test("the scheduler polls at the interval and stops after 'solved'", async () =>
 test("the desktop app turns both alerts into notifications that bring the window up", () => {
   const { parseClaimLine, claimNotification } = require("../electron/status.js");
   for (const kind of ["puzzle-solved", "puzzle-spending"]) {
-    const n = claimNotification(parseClaimLine(`[Krackpot] CLAIM critical ${kind} Puzzle #140 was solved by someone else.`));
+    const n = claimNotification(parseClaimLine(`[PuzzleBox] CLAIM critical ${kind} Puzzle #140 was solved by someone else.`));
     assert.ok(n && n.raise && n.urgency === "critical", kind);
     assert.match(n.title, /solved by someone else|claiming this puzzle/);
   }

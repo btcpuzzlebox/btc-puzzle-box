@@ -7,7 +7,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { NativeEngine } = require('../electron/native');
 
-const BIN = path.join(__dirname, '..', 'native', 'build', 'krackpot-cpu');
+const BIN = path.join(__dirname, '..', 'native', 'build', 'puzzlebox-cpu');
 const have = fs.existsSync(BIN);
 const ARGS = ['--threads', '8', '--chunk-batches', '2'];
 const KEY = 0x6ff95d5675a4be277en;
@@ -21,7 +21,7 @@ const once = (eng, pred, ms = 60000) => new Promise((res, rej) => {
 });
 const quiet = () => {};
 
-test('ready, search, hit', { skip: !have && 'build native/build/krackpot-cpu first' }, async () => {
+test('ready, search, hit', { skip: !have && 'build native/build/puzzlebox-cpu first' }, async () => {
   const eng = new NativeEngine({ bin: BIN, args: ARGS, log: quiet });
   const info = await eng.start();
   assert.match(info.selftest, /known-answer/);
@@ -62,7 +62,7 @@ test('invalid parameters never reach the worker', () => {
 });
 
 test('missing binary is a permanent error, not a restart loop', async () => {
-  const eng = new NativeEngine({ bin: '/nonexistent/krackpot', log: quiet });
+  const eng = new NativeEngine({ bin: '/nonexistent/puzzlebox', log: quiet });
   await assert.rejects(eng.start(), /cannot start native engine/);
   assert.equal(eng.restarts.length, 0);
 });
@@ -86,6 +86,6 @@ test('the GPU worker is built for RTX 20, 30 and 40 (+ PTX for newer cards) and 
   assert.match(mk, /^ARCHS \?= 75 86 89$/m); assert.match(mk, /^PTX\s+\?= 75$/m);
   assert.match(mk, /\$\(foreach a,\$\(ARCHS\),-gencode arch=compute_\$\(a\),code=sm_\$\(a\)\) -gencode arch=compute_\$\(PTX\),code=compute_\$\(PTX\)/);
   assert.ok(!/nvidia-smi/.test(mk.split('\n').filter((l) => !l.startsWith('#')).join('\n')), 'no longer built for the build machine\'s GPU only');
-  assert.match(mk, /^build\/krackpot-cuda: \$\(SRC\) Makefile build\/flags\.cuda$/m);
-  assert.match(mk, /^build\/krackpot-cpu: \$\(SRC\) Makefile build\/flags\.cpu$/m);
+  assert.match(mk, /^build\/puzzlebox-cuda: \$\(SRC\) Makefile build\/flags\.cuda$/m);
+  assert.match(mk, /^build\/puzzlebox-cpu: \$\(SRC\) Makefile build\/flags\.cpu$/m);
 });

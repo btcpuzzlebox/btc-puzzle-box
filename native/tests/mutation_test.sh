@@ -18,7 +18,7 @@ PYEOF
 }
 run() {
   mutate "$2" "$3" "$4" || return
-  g++ -O1 -std=c++17 -DKRACKPOT_CPU -pthread -w -x c++ -o "$MUT/w" "$MUT/src/worker.cu" 2>"$MUT/err.txt" || { echo "BUILD ERROR  $1"; head -3 "$MUT/err.txt"; return; }
+  g++ -O1 -std=c++17 -DPUZZLEBOX_CPU -pthread -w -x c++ -o "$MUT/w" "$MUT/src/worker.cu" 2>"$MUT/err.txt" || { echo "BUILD ERROR  $1"; head -3 "$MUT/err.txt"; return; }
   out=$("$MUT/w" --selftest-only --threads 8 --chunk-batches 2 2>&1 | head -1)
   if [[ "$out" == *'"ev":"fatal"'* ]]; then echo "CAUGHT       $1"; caught=$((caught+1)); else echo "NOT CAUGHT   $1"; missed=$((missed+1)); fi
 }

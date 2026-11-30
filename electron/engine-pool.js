@@ -86,7 +86,7 @@ function explainSlowdown(s, { appName = 'BTC Puzzle Box' } = {}) {
   const others = Array.isArray(s.others) ? s.others : [];
   if (others.length) {
     const names = [...new Set(others.map((o) => o.name))];
-    const isUs = names.every((n) => /krackpot|puzzle/i.test(n));
+    const isUs = names.every((n) => /puzzlebox|puzzle/i.test(n));
     out.push({ level: 'warn', text: isUs
       ? `Another copy of ${appName} (or its search) is also using this GPU, so each gets only part of it.`
       : `Shared: ${names.slice(0, 3).join(', ')}${names.length > 3 ? '…' : ''} ${names.length === 1 ? 'is' : 'are'} also using this GPU, so the search runs slower.` });

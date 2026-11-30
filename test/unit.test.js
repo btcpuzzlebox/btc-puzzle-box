@@ -19,15 +19,15 @@ test('addresses', () => {
 
 test('status parsing', () => {
   let s = initialStatus();
-  for (const l of ['[Krackpot] Console mode: starting capability check on app start', '[Krackpot] GPU adapter: nvidia ada',
-    '[Krackpot] RESULT capability check PASSED']) s = reduceStatus(s, l);
+  for (const l of ['[PuzzleBox] Console mode: starting capability check on app start', '[PuzzleBox] GPU adapter: nvidia ada',
+    '[PuzzleBox] RESULT capability check PASSED']) s = reduceStatus(s, l);
   assert.equal(s.phase, 'ready'); assert.equal(s.gpu, 'nvidia ada');
-  s = reduceStatus(s, '[Krackpot] SEARCH START range=0x1..0x2 target=1x');
-  s = reduceStatus(s, '[Krackpot] CHECKED total=123456 keys, rate=2,500,000,000 keys/s, chunk=0xabc');
+  s = reduceStatus(s, '[PuzzleBox] SEARCH START range=0x1..0x2 target=1x');
+  s = reduceStatus(s, '[PuzzleBox] CHECKED total=123456 keys, rate=2,500,000,000 keys/s, chunk=0xabc');
   assert.equal(s.phase, 'searching'); assert.equal(s.rate, 2.5e9); assert.equal(formatRate(s.rate), '2.5 Gkeys/s');
-  s = reduceStatus(s, '[Krackpot] CHECKED total=1 keys, rate=—, chunk=0x1'); assert.equal(s.rate, null);
-  s = reduceStatus(s, '[Krackpot] HIT verified priv=0xdead address=1x'); assert.ok(s.hit);
-  s = reduceStatus(s, '[Krackpot] ERROR  WebGPU unavailable, x'); assert.equal(s.phase, 'error');
+  s = reduceStatus(s, '[PuzzleBox] CHECKED total=1 keys, rate=—, chunk=0x1'); assert.equal(s.rate, null);
+  s = reduceStatus(s, '[PuzzleBox] HIT verified priv=0xdead address=1x'); assert.ok(s.hit);
+  s = reduceStatus(s, '[PuzzleBox] ERROR  WebGPU unavailable, x'); assert.equal(s.phase, 'error');
   assert.ok(!redact('HIT verified priv=0xdeadBEEF address=1x').includes('dead'));
 });
 
@@ -49,18 +49,18 @@ test('server', async () => {
     assert.ok(!r.body.toString().includes('require('), p);
   }
   r = await req('GET', '/', { headers: { host: 'evil.example' } }); assert.equal(r.code, 403);
-  r = await req('POST', '/__krackpot_log', { body: JSON.stringify({ line: '[Krackpot] hi' }) }); assert.equal(r.code, 204);
-  r = await req('POST', '/__krackpot_log', { body: '{}', headers: { origin: 'http://evil.example' } }); assert.equal(r.code, 404);
+  r = await req('POST', '/__puzzlebox_log', { body: JSON.stringify({ line: '[PuzzleBox] hi' }) }); assert.equal(r.code, 204);
+  r = await req('POST', '/__puzzlebox_log', { body: '{}', headers: { origin: 'http://evil.example' } }); assert.equal(r.code, 404);
   r = await req('POST', '/other', { body: '{}' }); assert.equal(r.code, 404);
-  assert.deepEqual(lines, ['[Krackpot] hi']);
+  assert.deepEqual(lines, ['[PuzzleBox] hi']);
   await srv.close();
 });
 
 test('claim-watch log lines: parsed, mapped to notifications, and only warn/critical/success notify', () => {
-  const line = (lvl, kind, msg) => `[Krackpot] CLAIM ${lvl} ${kind} ${msg}`;
+  const line = (lvl, kind, msg) => `[PuzzleBox] CLAIM ${lvl} ${kind} ${msg}`;
   assert.deepEqual(parseClaimLine(line('critical', 'lost-race', 'ALERT: prize input x:0 was spent')), { level: 'critical', kind: 'lost-race', msg: 'ALERT: prize input x:0 was spent' });
-  assert.equal(parseClaimLine('[Krackpot] SEARCH START range=1'), null);
-  assert.equal(parseClaimLine('[Krackpot] CLAIM bogus kind msg'), null);
+  assert.equal(parseClaimLine('[PuzzleBox] SEARCH START range=1'), null);
+  assert.equal(parseClaimLine('[PuzzleBox] CLAIM bogus kind msg'), null);
   assert.equal(claimNotification(parseClaimLine(line('info', 'started', 'Watching'))), null, 'info stays in the log');
   const lost = claimNotification(parseClaimLine(line('critical', 'lost-race', 'ALERT')));
   assert.equal(lost.urgency, 'critical'); assert.equal(lost.raise, true); assert.match(lost.title, /may have been taken/);

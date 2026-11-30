@@ -66,7 +66,7 @@ export const submitToShield = async (rawHex, expectedTxid) => {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       jsonrpc: "2.0",
-      id: "krackpot-claim",
+      id: "puzzlebox-claim",
       method: "sendrawtransaction",
       params: [rawHex],
     }),

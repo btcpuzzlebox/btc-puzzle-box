@@ -33,7 +33,7 @@ function saveConfig(file, cfg) {
     const tmp = `${file}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(cfg, null, 2), { mode: 0o600 });
     fs.renameSync(tmp, file);
-  } catch (e) { console.error('[Krackpot] could not save config:', e.message); }
+  } catch (e) { console.error('[PuzzleBox] could not save config:', e.message); }
 }
 
 module.exports = { loadConfig, DEFAULTS };

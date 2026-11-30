@@ -9,27 +9,27 @@ pipeline (UTXO refresh, Shield/Slipstream, Nostr relay, queue). Only the search 
 Electron main (tray, hidden window)
  ├─ electron/native.js      spawns + supervises the worker, resumes the search after a crash
  ├─ electron/native-glue.js IPC with sender checks; writes a private safety copy of any key found
- ├─ page (app/)             NativeCoordinator -> window.krackpotNative -> IPC     (claim logic lives here)
- └─ native/build/krackpot-cuda   line protocol on stdin/stdout, CUDA kernels
+ ├─ page (app/)             NativeCoordinator -> window.puzzleboxNative -> IPC     (claim logic lives here)
+ └─ native/build/puzzlebox-cuda   line protocol on stdin/stdout, CUDA kernels
 ```
 
 ## Build (Ubuntu 26.04, NVIDIA driver already installed)
 
 ```bash
 sudo apt install build-essential nvidia-cuda-toolkit      # or NVIDIA's own toolkit from developer.nvidia.com
-make -C native                                            # builds native/build/krackpot-cuda for your GPU
+make -C native                                            # builds native/build/puzzlebox-cuda for your GPU
 #   if nvcc rejects your default gcc as too new:  make -C native CCBIN=g++-14
-./native/build/krackpot-cuda --selftest-only              # must print {"ev":"ready", ... "selftest":"12 known-answer cases + negative control"}
-./native/build/krackpot-cuda --bench 20                   # prints progress lines; "rate" is keys per second
+./native/build/puzzlebox-cuda --selftest-only              # must print {"ev":"ready", ... "selftest":"12 known-answer cases + negative control"}
+./native/build/puzzlebox-cuda --bench 20                   # prints progress lines; "rate" is keys per second
 ```
 
 Then `npm install`, `node node_modules/electron/install.js` (if the Electron binary was not downloaded), and
 `npm start` for a trial or `npm run dist:deb` for the package (it builds the worker first and ships it inside).
 
 Engine choice: tray menu > Engine (Auto = native when the binary exists; falls back to WebGPU for one launch
-if the native engine fails). Environment overrides: `KRACKPOT_ENGINE=native|webgpu|auto`,
-`KRACKPOT_NATIVE_BIN=/path/to/worker` (e.g. `native/build/krackpot-cpu` to try the whole app without a GPU),
-`KRACKPOT_NATIVE_ARGS="--blocks-per-sm 6 --target-ms 60"`.
+if the native engine fails). Environment overrides: `PUZZLEBOX_ENGINE=native|webgpu|auto`,
+`PUZZLEBOX_NATIVE_BIN=/path/to/worker` (e.g. `native/build/puzzlebox-cpu` to try the whole app without a GPU),
+`PUZZLEBOX_NATIVE_ARGS="--blocks-per-sm 6 --target-ms 60"`.
 
 ## Tuning (this is where your measurements matter)
 
@@ -70,7 +70,7 @@ Verified here, on the CPU, with the **same source files** the GPU compiles (`fe.
 - **Two independent verifications of every hit**: the worker re-derives the hash160 on the CPU, then the page
   re-derives the address with its own JS code (`secp.js`, `ripemd160.js`) and checks the range.
 - **Safety copy**: the moment the worker reports a hit, the main process writes it to
-  `~/.config/Krackpot/FOUND-KEY-<time>.txt` (mode 0600, never overwritten), before the page does anything.
+  `~/.config/BTC Puzzle Box/FOUND-KEY-<time>.txt` (mode 0600, never overwritten), before the page does anything.
 - The worker exits when the app does (stdin closing is treated as quit), so it never keeps the GPU busy
   as an orphan.
 
@@ -86,7 +86,7 @@ Verified here, on the CPU, with the **same source files** the GPU compiles (`fe.
 ## Several GPUs
 
 The app runs one worker per enabled GPU (`electron/engine-pool.js`); to the rest of the app the pool looks like a single
-engine. At start it asks the worker for the devices (`krackpot-cuda --list-devices`, one JSON line with index, name,
+engine. At start it asks the worker for the devices (`puzzlebox-cuda --list-devices`, one JSON line with index, name,
 memory and PCI bus id).
 
 - Puzzle search: every enabled GPU searches the whole range on its own random chunks (each worker already samples at

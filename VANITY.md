@@ -19,7 +19,7 @@ and **Stop puzzle search** there stops it, using the Puzzle tab's own Stop, so S
 ## Where the keys are
 Each address is written to its own file the moment it is verified, **before** the page is told:
 
-    ~/.config/Krackpot/vanity-keys/VANITY-<address>-<time>.txt      (folder 0700, file 0600, never overwritten)
+    ~/.config/BTC Puzzle Box/vanity-keys/VANITY-<address>-<time>.txt      (folder 0700, file 0600, never overwritten)
 
 The file holds the address, the private key as **WIF** (compressed; any wallet's "import private key" takes it) and as hex.
 "Open keys folder" opens it. Back these files up: lose one and the address is gone. Anyone who can read one can spend from it.
@@ -43,7 +43,7 @@ The file holds the address, the private key as **WIF** (compressed; any wallet's
 - About 3.5% of addresses use a shorter encoding and are not searched for prefixes: at most that much speed, never a wrong match.
 - Case-insensitive matching: the GPU tests a short list of windows / remainders (one per spelling, merged where they touch); the worker's start-up self-test plants known keys through these too, with answers from the Python reference.
 - Limits: suffix up to 7 characters, 11 pattern characters in total, up to 1000 addresses per run. Mainnet, compressed keys: `1…` (P2PKH) or `bc1q…` (P2WPKH, see below).
-- The puzzle kernel is a separate instantiation of the same code and is unchanged; check with `./native/build/krackpot-cuda --bench 20`.
+- The puzzle kernel is a separate instantiation of the same code and is unchanged; check with `./native/build/puzzlebox-cuda --bench 20`.
 
 ## bc1q (native SegWit) addresses
 - Type the characters after the fixed `bc1q`. Bech32 has **one case** (capitals are accepted and mean the same address,

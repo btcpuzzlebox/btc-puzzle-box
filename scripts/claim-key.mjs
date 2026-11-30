@@ -5,7 +5,7 @@
 // dies right after a hit, the claim can still be submitted. Only the holder of the claim key's PRIVATE part (nsec) can
 // read it. Keep that part offline; the app only ever needs the public part (npub).
 //
-//   node scripts/claim-key.mjs new      make a dedicated key pair (once), stored 0600 in ~/.config/Krackpot/claim-key/;
+//   node scripts/claim-key.mjs new      make a dedicated key pair (once), stored 0600 in ~/.config/BTC Puzzle Box/claim-key/;
 //                                       proves it works (encrypts a test copy to the npub, decrypts it with the nsec),
 //                                       prints the npub only
 //   node scripts/claim-key.mjs check    does the stored key pair work (and print its npub)?
@@ -18,8 +18,12 @@ import { loadNostrTools } from "../app/src/claim-libs.js";
 import { giftWrapClaim, buildClaimPayload } from "../app/src/claim-relay.js";
 import { CLAIM_RELAYS } from "../app/src/config.js";
 
-const DIR = process.env.CLAIM_KEY_DIR || path.join(os.homedir(), ".config", "Krackpot", "claim-key");
+// the app's data folder; before its first start after the rename the key is still in the old one (~/.config/Krackpot)
+const NEW_DIR = path.join(os.homedir(), ".config", "BTC Puzzle Box", "claim-key");
+const OLD_DIR = path.join(os.homedir(), ".config", "Krackpot", "claim-key");
+const DIR = process.env.CLAIM_KEY_DIR || (!fs.existsSync(NEW_DIR) && fs.existsSync(OLD_DIR) ? OLD_DIR : NEW_DIR);
 const FILE = path.join(DIR, "claim-key.json");
+export const DEFAULT_KEY_FILE = path.join(DIR, "claim-key.json");
 export const keyFile = (dir = DIR) => path.join(dir, "claim-key.json");
 
 

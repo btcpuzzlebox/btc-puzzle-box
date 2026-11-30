@@ -14,7 +14,7 @@ const short = (npub) => `${npub.slice(0, 12)}…${npub.slice(-6)}`;
 
 const day = (iso) => String(iso).slice(0, 10);
 
-export const initClaimSetup = async ({ storage = window.localStorage, fetchFn = (...a) => fetch(...a), bridge = globalThis.window && window.krackpotNative } = {}) => {
+export const initClaimSetup = async ({ storage = window.localStorage, fetchFn = (...a) => fetch(...a), bridge = globalThis.window && window.puzzleboxNative } = {}) => {
   let info = {};
   try { const r = await fetchFn("/__install.json", { cache: "no-store" }); if (r.ok) info = await r.json(); } catch { info = {}; }
   const npub = typeof info.claimNpub === "string" ? info.claimNpub : null;

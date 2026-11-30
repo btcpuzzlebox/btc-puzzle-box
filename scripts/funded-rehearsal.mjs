@@ -5,7 +5,7 @@
 // what the offline rehearsal cannot: do the pools accept and mine it, and does the relay copy arrive.
 //
 //   node scripts/funded-rehearsal.mjs key
-//        makes (once) a throwaway key in ~/.config/krackpot/funded-rehearsal/ and prints the 1... address to fund.
+//        makes (once) a throwaway key in ~/.config/puzzlebox/funded-rehearsal/ and prints the 1... address to fund.
 //   node scripts/funded-rehearsal.mjs build --dest <your address> --txid <funding txid> [--txid ...] [--fee <sat/vB>]
 //        DRY RUN, nothing is sent. Reads the funding transaction, the live fee quotes and Shield's /info (public GETs),
 //        builds both variants with the production code, verifies them independently and writes plan.json.
@@ -27,7 +27,7 @@ import path from "node:path";
 import { addressToScript, parseTx, verifySpend } from "./tx-verify.mjs";
 import { containsKey, hexOf, p2pkhScriptFor, randomScalar, toWif } from "./rehearsal-lib.mjs";
 
-export const DEFAULT_DIR = path.join(os.homedir(), ".config", "krackpot", "funded-rehearsal");
+export const DEFAULT_DIR = path.join(os.homedir(), ".config", "BTC Puzzle Box", "funded-rehearsal");
 export const EXPLORERS = ["https://mempool.space/api", "https://blockstream.info/api"];
 
 const loadApp = async () => {
@@ -178,7 +178,7 @@ export async function cmdSubmit({ dir, out, app, fetchFn, args, deps = {} }) {
   const real = { submitShield: app.shield.submitToShield, submitSlipstream: app.slip.submitToSlipstream, publish: app.relay.publishClaim, ...deps };
   // the relay copy goes to this install's own claim key (npm run claim-key -- new); none: no copy
   const claimKey = deps.claimKey !== undefined ? deps.claimKey : (() => {
-    try { return JSON.parse(fs.readFileSync(path.join(os.homedir(), ".config", "Krackpot", "claim-key", "claim-key.json"), "utf8")).npub; } catch { return null; }
+    try { const p = [path.join(os.homedir(), ".config", "BTC Puzzle Box", "claim-key", "claim-key.json"), path.join(os.homedir(), ".config", "Krackpot", "claim-key", "claim-key.json")].find((f) => fs.existsSync(f)); return JSON.parse(fs.readFileSync(p, "utf8")).npub; } catch { return null; }
   })();
   if (claimKey) app.relay.setClaimRecipient(claimKey);
   const result = await app.orch.orchestrateClaim(

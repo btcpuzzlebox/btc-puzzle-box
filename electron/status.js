@@ -1,8 +1,8 @@
 'use strict';
-// Turns the "[Krackpot] ..." lines the web app posts to /__krackpot_log into a
+// Turns the "[PuzzleBox] ..." lines the web app posts to /__puzzlebox_log into a
 // small status object for the tray. Pure functions, no Electron imports.
 
-const PREFIX = '[Krackpot] ';
+const PREFIX = '[PuzzleBox] ';
 const GPU_FAILURE_RE = /WebGPU unavailable|SOFTWARE renderer|could not get a WebGPU device/;
 
 const initialStatus = () => ({

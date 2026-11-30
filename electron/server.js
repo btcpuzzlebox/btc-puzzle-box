@@ -1,6 +1,6 @@
 'use strict';
 // Tiny loopback HTTP server that serves ./app and accepts the app's log bridge.
-// Replaces krackpot_server.py so no Python is needed. The web app is served from
+// Replaces the old Python server so no Python is needed. The web app is served from
 // http://127.0.0.1 exactly as before, so WebGPU / secure-context behaviour is unchanged.
 const http = require('node:http');
 const fs = require('node:fs');
@@ -34,7 +34,7 @@ function startServer({ root, port = 0, onLog = () => {}, install = () => ({}) })
 
     if (req.method === 'POST') {
       const origin = req.headers.origin;
-      if (pathname !== '/__krackpot_log' || (origin && origin !== `http://127.0.0.1:${actualPort}`)) {
+      if (pathname !== '/__puzzlebox_log' || (origin && origin !== `http://127.0.0.1:${actualPort}`)) {
         return send(res, 404, 'not found');
       }
       let size = 0; const chunks = [];

@@ -65,7 +65,7 @@ Payout notice (desktop app with the native engine). It runs in a separate proces
 which makes every network API throw, so it cannot reach the network even by mistake. When a valid payout address is set,
 the transactions pay that address (as `--dest` above), so the drill rehearses the claim you would really get; otherwise
 the test addresses are used. The result shows in a dialog or under the button; the full report (every check) is saved,
-readable only by you, in `~/.config/Krackpot/claim-drills/`, and the last result is shown in the tray menu.
+readable only by you, in `~/.config/BTC Puzzle Box/claim-drills/`, and the last result is shown in the tray menu.
 Run it after installing a new version, and now and then: it takes a few seconds.
 
 ## Funded rehearsal (real money, small amounts)
@@ -76,7 +76,7 @@ second output of its own variant; the relay copy goes to `CLAIM_NPUB`.
 
 ```bash
 npm run rehearse:funded -- key
-#   -> a throwaway key in ~/.config/krackpot/funded-rehearsal/key.json (0600) and the 1... address to fund.
+#   -> a throwaway key in ~/.config/puzzlebox/funded-rehearsal/key.json (0600) and the 1... address to fund.
 #      Send it e.g. 50000 sats from your wallet and wait for one confirmation.
 npm run rehearse:funded -- build --dest <your address> --txid <funding txid>
 #   -> DRY RUN. Reads the funding tx, live fee quotes and Shield's /info (public GETs), builds both variants with the

@@ -1,6 +1,6 @@
 # Native worker build.
-#   make            GPU worker  -> build/krackpot-cuda   (needs the CUDA toolkit: nvcc)
-#   make cpu        CPU reference worker -> build/krackpot-cpu (no GPU/CUDA needed; for tests)
+#   make            GPU worker  -> build/puzzlebox-cuda   (needs the CUDA toolkit: nvcc)
+#   make cpu        CPU reference worker -> build/puzzlebox-cpu (no GPU/CUDA needed; for tests)
 #   make test       unit tests + protocol tests against the CPU worker (no GPU needed)
 #   make info       compile the GPU worker with register/spill statistics
 # Variables:  HALF=256 (batch half-size: 256 measured ~3.5% faster than 128 on an RTX 4050, alternating runs; try 128 or 512)
@@ -19,10 +19,10 @@ GENCODE = $(foreach a,$(ARCHS),-gencode arch=compute_$(a),code=sm_$(a)) -gencode
 endif
 NVFLAGS = -O3 -std=c++17 -DBATCH_HALF=$(HALF) $(GENCODE) \
           $(if $(CCBIN),-ccbin $(CCBIN)) $(if $(REGS),-maxrregcount=$(REGS)) -Xcompiler -pthread
-CPUFLAGS = -O2 -std=c++17 -DKRACKPOT_CPU -DBATCH_HALF=$(HALF) -pthread -w -x c++
+CPUFLAGS = -O2 -std=c++17 -DPUZZLEBOX_CPU -DBATCH_HALF=$(HALF) -pthread -w -x c++
 SRC = src/worker.cu src/kernels.h src/kangaroo.h src/fe.h src/kat.h src/vkat.h src/lowkat.h src/bkat.h
 
-all: build/krackpot-cuda
+all: build/puzzlebox-cuda
 # the exact compiler command, rewritten only when it changes: the binaries depend on it
 build/flags.cuda: FORCE
 	@mkdir -p build
@@ -30,16 +30,16 @@ build/flags.cuda: FORCE
 build/flags.cpu: FORCE
 	@mkdir -p build
 	@echo 'g++ $(CPUFLAGS)' | cmp -s - $@ || echo 'g++ $(CPUFLAGS)' > $@
-build/krackpot-cuda: $(SRC) Makefile build/flags.cuda
+build/puzzlebox-cuda: $(SRC) Makefile build/flags.cuda
 	$(NVCC) $(NVFLAGS) -o $@ src/worker.cu
 info: $(SRC) Makefile build/flags.cuda
-	$(NVCC) $(NVFLAGS) -Xptxas -v -o build/krackpot-cuda src/worker.cu
-cpu: build/krackpot-cpu
-build/krackpot-cpu: $(SRC) Makefile build/flags.cpu
+	$(NVCC) $(NVFLAGS) -Xptxas -v -o build/puzzlebox-cuda src/worker.cu
+cpu: build/puzzlebox-cpu
+build/puzzlebox-cpu: $(SRC) Makefile build/flags.cpu
 	g++ $(CPUFLAGS) -o $@ src/worker.cu
 test: cpu
 	cd tests && python3 gen_vectors.py vectors.txt && g++ -O2 -std=c++17 -w -o unit_test unit_test.cpp && ./unit_test vectors.txt
-	cd tests && python3 protocol_test.py ../build/krackpot-cpu
+	cd tests && python3 protocol_test.py ../build/puzzlebox-cpu
 clean:
 	rm -rf build tests/unit_test tests/vectors.txt tests/worker_cpu
 .PHONY: all info cpu test clean FORCE

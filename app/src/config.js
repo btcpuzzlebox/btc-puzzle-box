@@ -54,7 +54,7 @@ export const SLIPSTREAM_SYSTEM_URL = "https://slipstream.mara.com/api/system";
 
 // Tier 2 — Nostr relay of an encrypted backup copy of the signed claim transactions (never the key) to this install's
 // OWN claim key. There is no built-in key: each install makes one on first start (scripts/claim-key.mjs ensureKey, kept
-// 0600 in ~/.config/Krackpot/claim-key/), and the page learns its public part from the app (GET /__install.json).
+// 0600 in ~/.config/BTC Puzzle Box/claim-key/), and the page learns its public part from the app (GET /__install.json).
 export const CLAIM_RELAYS = [
   "wss://relay.damus.io",
   "wss://nos.lol",

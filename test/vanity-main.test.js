@@ -10,7 +10,7 @@ const { NativeEngine } = require('../electron/native');
 const { setupVanity, saveVanityKey, listVanityKeys, verifyVanityHit, toWif } = require('../electron/vanity');
 
 const ROOT = path.join(__dirname, '..');
-const BIN = path.join(ROOT, 'native', 'build', 'krackpot-cpu');
+const BIN = path.join(ROOT, 'native', 'build', 'puzzlebox-cpu');
 const have = fs.existsSync(BIN);
 const ARGS = ['--threads', '8', '--chunk-batches', '2'];
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'kp-vanity-'));
@@ -61,7 +61,7 @@ test('key files: private, never overwritten, listed newest first, junk ignored',
   assert.deepEqual(listVanityKeys(path.join(dir, 'missing')), []);
 });
 
-test('end to end with the real worker: recomputed plan, verified keys saved to files BEFORE the page hears of them', { skip: !have && 'build native/build/krackpot-cpu first' }, async () => {
+test('end to end with the real worker: recomputed plan, verified keys saved to files BEFORE the page hears of them', { skip: !have && 'build native/build/puzzlebox-cpu first' }, async () => {
   const dir = tmp(), ipc = mkIpc(), sent = [], logs = [];
   const eng = new NativeEngine({ bin: BIN, args: ARGS, log: (l) => logs.push(l) });
   await eng.start();
@@ -168,8 +168,8 @@ test('the puzzle page never sees vanity traffic and cannot stop a vanity search'
 
 test('packaged app: page modules are imported from app.asar.unpacked', () => {
   const { unpackedDir } = require('../electron/vanity');
-  assert.equal(unpackedDir('/opt/Krackpot/resources/app.asar'), '/opt/Krackpot/resources/app.asar.unpacked');
-  assert.equal(unpackedDir('/opt/Krackpot/resources/app.asar/'), '/opt/Krackpot/resources/app.asar.unpacked/');
+  assert.equal(unpackedDir('/opt/BTC Puzzle Box/resources/app.asar'), '/opt/BTC Puzzle Box/resources/app.asar.unpacked');
+  assert.equal(unpackedDir('/opt/BTC Puzzle Box/resources/app.asar/'), '/opt/BTC Puzzle Box/resources/app.asar.unpacked/');
   assert.equal(unpackedDir('/home/u/kfix'), '/home/u/kfix');
   assert.equal(unpackedDir('/home/u/my.asar-files/kfix'), '/home/u/my.asar-files/kfix');
   const pj = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));

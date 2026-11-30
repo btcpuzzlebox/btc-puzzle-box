@@ -42,15 +42,15 @@ const origLoad = Module._load;
 Module._load = function (req, ...rest) { return req === 'electron' ? fakeElectron : origLoad.call(this, req, ...rest); };
 
 const ROOT = path.join(__dirname, '..');
-process.env.KRACKPOT_ENGINE = mode;
+process.env.PUZZLEBOX_ENGINE = mode;
 // never touch the real ~/.config/autostart; plant an entry from before the rename to check it is moved over
 const xdg = fs.mkdtempSync(path.join(os.tmpdir(), 'kp-smoke-xdg-'));
 process.env.XDG_CONFIG_HOME = xdg;
 fs.mkdirSync(path.join(xdg, 'autostart'));
 fs.writeFileSync(path.join(xdg, 'autostart', 'krackpot.desktop'), '[Desktop Entry]\nName=Krackpot\nExec="/opt/Krackpot/krackpot" --hidden\n');
 if (mode === 'native') {
-  process.env.KRACKPOT_NATIVE_BIN = path.join(ROOT, 'native', 'build', 'krackpot-cpu');
-  process.env.KRACKPOT_NATIVE_ARGS = '--threads 8 --chunk-batches 2';
+  process.env.PUZZLEBOX_NATIVE_BIN = path.join(ROOT, 'native', 'build', 'puzzlebox-cpu');
+  process.env.PUZZLEBOX_NATIVE_ARGS = '--threads 8 --chunk-batches 2';
 }
 require('../electron/main.js');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -71,7 +71,7 @@ const flatten = (items) => items.flatMap((i) => (i.submenu ? [i, ...flatten(i.su
   for (const it of flatten(menu)) assert.ok(it && (it.label || it.type === 'separator'), 'no empty/undefined menu items');
   const labels = flatten(menu).map((i) => i.label).filter(Boolean);
   // renamed app, same data folder: settings and saved keys from before the rename stay where they were
-  assert.deepEqual(rec.paths, [['userData', path.join(userData, 'Krackpot')]], 'data folder pinned to Krackpot');
+  assert.deepEqual(rec.paths, [['userData', path.join(userData, 'BTC Puzzle Box')]], 'data folder: BTC Puzzle Box');
   assert.ok(!fs.existsSync(path.join(xdg, 'autostart', 'krackpot.desktop')), 'old autostart entry removed');
   const auto = fs.readFileSync(path.join(xdg, 'autostart', 'btc-puzzle-box.desktop'), 'utf8');
   assert.match(auto, /Name=BTC Puzzle Box/); assert.doesNotMatch(auto, /opt\/Krackpot/);
@@ -80,7 +80,7 @@ const flatten = (items) => items.flatMap((i) => (i.submenu ? [i, ...flatten(i.su
 
   if (mode === 'webgpu') {
     assert.ok(web('enable-unsafe-webgpu'), 'WebGPU switches present'); assert.equal(rec.hwAccelOff, false);
-    // the preload is there for claims in progress, but it says "no native engine": no krackpotNative in the page
+    // the preload is there for claims in progress, but it says "no native engine": no puzzleboxNative in the page
     assert.match(String(win.opts.webPreferences.preload), /preload\.js$/);
     { const ev = {}; rec.handlers['app:native-engine'](ev); assert.equal(ev.returnValue, false, 'no native bridge in webgpu mode'); }
     assert.ok(rec.handlers['claim:begin'] && rec.handlers['claim:ready'], 'claims in progress work in webgpu mode too');
@@ -106,15 +106,15 @@ const flatten = (items) => items.flatMap((i) => (i.submenu ? [i, ...flatten(i.su
   const http = require('node:http');
   const postLog = (line) => new Promise((resolve, reject) => {
     const body = JSON.stringify({ line });
-    const q = http.request(`${origin}/__krackpot_log`, { method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+    const q = http.request(`${origin}/__puzzlebox_log`, { method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
     q.on('error', reject); q.end(body);
   });
   const notesBefore = rec.notes.length;
-  assert.equal(await postLog('[Krackpot] CLAIM info started Watching the claim on public explorers'), 204);
+  assert.equal(await postLog('[PuzzleBox] CLAIM info started Watching the claim on public explorers'), 204);
   assert.equal(rec.notes.length, notesBefore, 'an informational claim event must not notify'); assert.equal(win.visible, false);
-  await postLog('[Krackpot] CLAIM success confirmed CONFIRMED: the standard transaction is in block 100 (1 confirmation).');
+  await postLog('[PuzzleBox] CLAIM success confirmed CONFIRMED: the standard transaction is in block 100 (1 confirmation).');
   assert.equal(rec.notes.length, notesBefore + 1); assert.match(rec.notes.at(-1).title, /claim confirmed/); assert.equal(win.visible, false, 'confirmation does not pop the window');
-  await postLog('[Krackpot] CLAIM critical lost-race ALERT: prize input a:0 was spent by transaction b, which is NOT yours');
+  await postLog('[PuzzleBox] CLAIM critical lost-race ALERT: prize input a:0 was spent by transaction b, which is NOT yours');
   assert.equal(rec.notes.at(-1).urgency, 'critical'); assert.match(rec.notes.at(-1).title, /prize may have been taken/); assert.equal(win.visible, true, 'a lost race raises the window');
   assert.ok(rec.trayIcons.length > 0); win.visible = false;
 

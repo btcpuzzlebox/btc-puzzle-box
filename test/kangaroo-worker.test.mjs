@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { kangarooParams, DpStore } from "../app/src/kangaroo.js";
 import { scalarMul } from "../app/src/reference/secp.js";
 
-const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "native", "build", "krackpot-cpu");
+const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "native", "build", "puzzlebox-cpu");
 const have = fs.existsSync(BIN);
 const hex = (v) => v.toString(16);
 const line = (Q, start, p, over = {}) => ["kangaroo", over.qx || Q[0].toString(16).padStart(64, "0"), over.qy || Q[1].toString(16).padStart(64, "0"),
@@ -24,7 +24,7 @@ const worker = () => {
   return { w, send: (l) => w.stdin.write(l + "\n"), on: (f) => { subs.add(f); return () => subs.delete(f); }, next, quit: () => { try { w.stdin.write("quit\n"); w.stdin.end(); } catch {} } };
 };
 
-test("the worker's walk finds a random key in a 36-bit range (checked by the reference store)", { skip: !have && "build native/build/krackpot-cpu first", timeout: 120000 }, async (t) => {
+test("the worker's walk finds a random key in a 36-bit range (checked by the reference store)", { skip: !have && "build native/build/puzzlebox-cpu first", timeout: 120000 }, async (t) => {
   const W = worker(); t.after(() => W.quit());
   await W.next((m) => m.ev === "ready");
   const start = 1n << 35n, end = (1n << 36n) - 1n;

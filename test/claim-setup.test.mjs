@@ -44,7 +44,7 @@ const mem = () => { const m = new Map(); return { m, getItem: (k) => (m.has(k) ?
 test("setup: the install's key becomes the recipient; the first-run note shows until saved; the copy can be switched off", async () => {
   const els = fakeDom(), st = mem();
   globalThis.confirm = () => true;
-  const fetchFn = async (u) => { assert.equal(u, "/__install.json"); return { ok: true, json: async () => ({ claimNpub: NPUB, claimKeyFile: "/home/u/.config/Krackpot/claim-key/claim-key.json" }) }; };
+  const fetchFn = async (u) => { assert.equal(u, "/__install.json"); return { ok: true, json: async () => ({ claimNpub: NPUB, claimKeyFile: "/home/u/.config/BTC Puzzle Box/claim-key/claim-key.json" }) }; };
   await initClaimSetup({ storage: st, fetchFn });
   assert.equal(claimRecipient(), NPUB);
   assert.equal(els["ckey-setup"].hidden, false, "first run: the backup note shows");

@@ -1,5 +1,5 @@
 // GPU panel (desktop app, native engine): one row per GPU with on/off, duty, live speed, keys checked and, when
-// nvidia-smi is available, temperature, load and power. Talks only to window.krackpotNative (gpus, setGpu, on).
+// nvidia-smi is available, temperature, load and power. Talks only to window.puzzleboxNative (gpus, setGpu, on).
 // Everything from the driver is shown with textContent, never as HTML.
 
 const DUTIES = [["", "Tray"], ["100", "100%"], ["75", "75%"], ["50", "50%"], ["25", "25%"]];
@@ -9,7 +9,7 @@ const fmtCount = (s) => { try { return BigInt(s).toLocaleString(); } catch { ret
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 
-export const initGpuPanel = async (api = globalThis.krackpotNative, root = document.getElementById("gpu-panel")) => {
+export const initGpuPanel = async (api = globalThis.puzzleboxNative, root = document.getElementById("gpu-panel")) => {
   if (!api || typeof api.gpus !== "function" || !root) return null;
   const list = root.querySelector("#gpu-list"), note = root.querySelector("#gpu-note");
   const rows = new Map();

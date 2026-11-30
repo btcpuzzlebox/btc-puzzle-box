@@ -3,7 +3,7 @@
 // (EnginePool + KangarooRunner + the CUDA worker, every GPU) on puzzle #75's public key, then checks the key it finds
 // against the puzzle's address. Expected work ~2^38 jumps: about 20 minutes at 250 M jumps/s on one RTX 4050.
 //
-//   node scripts/kangaroo-proof.mjs [--puzzle 75] [--bin native/build/krackpot-cuda] [--dir <store folder>]
+//   node scripts/kangaroo-proof.mjs [--puzzle 75] [--bin native/build/puzzlebox-cuda] [--dir <store folder>]
 //
 // Nothing is sent anywhere. The store goes to a temporary folder unless --dir is given (then a stopped run resumes).
 import fs from "node:fs";
@@ -21,7 +21,7 @@ const { puzzleRange } = await import(path.join(root, "app", "src", "puzzles.js")
 const { privToAddress } = await import(path.join(root, "app", "src", "reference", "address.js"));
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
-const n = Number(arg("--puzzle", "75")), bin = path.resolve(root, arg("--bin", "native/build/krackpot-cuda"));
+const n = Number(arg("--puzzle", "75")), bin = path.resolve(root, arg("--bin", "native/build/puzzlebox-cuda"));
 const dir = arg("--dir") ? path.resolve(arg("--dir")) : fs.mkdtempSync(path.join(os.tmpdir(), "kangaroo-proof-"));
 const p = PUZZLE_PUBKEYS.get(n);
 if (!p) { console.error(`puzzle #${n} has no stored public key`); process.exit(2); }

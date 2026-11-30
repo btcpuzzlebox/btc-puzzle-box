@@ -29,10 +29,10 @@ test('main: nothing cuts a claim in progress short', () => {
   assert.match(main, /\n  startClaims\(\);[^\n]*\n\s*if \(useNative\) await startNativeEngine\(\)/, 'in every engine mode, before the engine');
   assert.match(main, /preload: path\.join\(__dirname, 'preload\.js'\),/, 'the preload is always there');
   // the claim bridge in every mode; the native and vanity bridges only with the native engine
-  assert.match(pre, /^contextBridge\.exposeInMainWorld\('krackpotClaims'/m);
-  assert.match(pre, /^if \(native\) contextBridge\.exposeInMainWorld\('krackpotNative'/m);
-  assert.match(pre, /^if \(native\) contextBridge\.exposeInMainWorld\('krackpotVanity'/m);
-  assert.match(page, /window\.krackpotClaims && typeof window\.krackpotClaims\.claimBegin === "function"/);
+  assert.match(pre, /^contextBridge\.exposeInMainWorld\('puzzleboxClaims'/m);
+  assert.match(pre, /^if \(native\) contextBridge\.exposeInMainWorld\('puzzleboxNative'/m);
+  assert.match(pre, /^if \(native\) contextBridge\.exposeInMainWorld\('puzzleboxVanity'/m);
+  assert.match(page, /window\.puzzleboxClaims && typeof window\.puzzleboxClaims\.claimBegin === "function"/);
   assert.match(main, /!\(claims && claims\.busy\(\)\)\) \{ q\.set\('autostart'/, 'no autostart over a claim');
   assert.match(main, /d\.isMainFrame && !d\.isSameDocument\) claims\.pageGone\(\)/, 'the vanity tab (hash) is not a reload');
 });
@@ -57,7 +57,7 @@ test('page: the signed transaction is kept before it is submitted; every outcome
   // no modal dialog over a claim in progress: it would block the page and every retry
   assert.match(page, /if \(!report\) try \{\s*alert\(/);
   assert.match(page, /claimApi\.claimReady\(\)/);
-  assert.ok(page.indexOf('claimApi.claimReady()') < page.indexOf('await window.krackpotNative.info()'), 'ready before the engine check: a claim needs no GPU');
+  assert.ok(page.indexOf('claimApi.claimReady()') < page.indexOf('await window.puzzleboxNative.info()'), 'ready before the engine check: a claim needs no GPU');
 });
 
 test('a pool that already has the transaction counts as accepted (shared by the page and the queue)', async () => {

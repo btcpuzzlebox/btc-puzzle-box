@@ -40,7 +40,7 @@ test("the desktop app swaps browser wording for its own; FAQ text fits both", ()
   assert.ok(swapped.length >= 4);
   for (const t of swapped) assert.ok(!/browser|WebGPU/i.test(t), t);
   assert.match(page, /for \(const el of document\.querySelectorAll\("\[data-desktop\]"\)\) el\.textContent = el\.dataset\.desktop;/);
-  assert.match(page, /const DESKTOP_APP = typeof window !== "undefined" && !!window\.krackpotApp;/);
+  assert.match(page, /const DESKTOP_APP = typeof window !== "undefined" && !!window\.puzzleboxApp;/);
   assert.ok(!/stays in your browser|never leaves your browser/.test(html), "FAQ says device, not browser");
 });
 
@@ -48,7 +48,7 @@ test("the GPU engine did not start: its own card and a restart button (never bro
   assert.match(page, /const GPU_STATUS_NATIVE_FAILED = \{\s*title: "The GPU engine didn't start"/);
   assert.match(page, /if \(desktop && \(NATIVE_ENGINE \|\| nativeFailedEarlier\)\)/);
   assert.match(html, /<button id="gpu-retry" type="button"[^>]*hidden>Restart the app and try again<\/button>/);
-  assert.match(pre, /contextBridge\.exposeInMainWorld\('krackpotApp', \{\s*restart: \(\) => ipcRenderer\.invoke\('app:restart'\),\s*\}\)/);
+  assert.match(pre, /contextBridge\.exposeInMainWorld\('puzzleboxApp', \{\s*restart: \(\) => ipcRenderer\.invoke\('app:restart'\),\s*\}\)/);
   const h = main.slice(main.indexOf("ipcMain.handle('app:restart'"), main.indexOf("ipcMain.handle('app:restart'") + 400);
   assert.match(h, /sameOrigin\(/, "only the app's page"); assert.match(h, /relaunch\(\)/, "the same relaunch that waits for a claim in progress");
   assert.match(main, /if \(fallbackNow\) q\.set\('native', 'failed'\)/);

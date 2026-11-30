@@ -1,4 +1,4 @@
-// NativeCoordinator against a fake window.krackpotNative, verifying hits with the REAL JS reference.
+// NativeCoordinator against a fake window.puzzleboxNative, verifying hits with the REAL JS reference.
 import test from "node:test";
 import assert from "node:assert";
 import { NativeCoordinator } from "../app/src/native-engine.js";

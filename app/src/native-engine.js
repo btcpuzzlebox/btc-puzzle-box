@@ -1,7 +1,7 @@
 // Drop-in replacement for SearchCoordinator when the page runs inside the BTC Puzzle Box tray app and the
 // search is done by the native CUDA worker. The page keeps owning everything that matters: payout
 // handling, hit verification and the whole claim pipeline. This class only translates between the
-// SearchCoordinator contract (setup / start / stop, onProgress / onHit) and window.krackpotNative.
+// SearchCoordinator contract (setup / start / stop, onProgress / onHit) and window.puzzleboxNative.
 //
 // Every hit is re-derived here with the independent JS reference (secp.js + ripemd160.js) before it is
 // reported as verified, exactly like the WebGPU path. The worker has already checked it with its own
@@ -12,7 +12,7 @@ import { decodeP2PKH } from "./reference/base58.js";
 const toHex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 
 export class NativeCoordinator {
-  constructor(api = globalThis.krackpotNative) {
+  constructor(api = globalThis.puzzleboxNative) {
     this.api = api;
     this.running = false;
     this.throttlePct = 100;
@@ -24,7 +24,7 @@ export class NativeCoordinator {
   async setup() { await this.api.info(); }
 
   notify(msg, isError = false) {
-    try { globalThis.dispatchEvent?.(new CustomEvent("krackpot-native-message", { detail: { msg, isError } })); } catch { /* UI only */ }
+    try { globalThis.dispatchEvent?.(new CustomEvent("puzzlebox-native-message", { detail: { msg, isError } })); } catch { /* UI only */ }
   }
 
   async start(opts) {

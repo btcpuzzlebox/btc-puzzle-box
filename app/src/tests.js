@@ -799,17 +799,17 @@ const consoleBridge = (line) => {
   // Send test progress back to the local launcher. Fire-and-forget so a logging failure can
   // never interfere with a WebGPU test.
   try {
-    fetch("/__krackpot_log", {
+    fetch("/__puzzlebox_log", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ line: `[Krackpot] ${line}` }),
+      body: JSON.stringify({ line: `[PuzzleBox] ${line}` }),
       keepalive: true,
     }).catch(() => {});
   } catch {}
 };
 const consoleTest = (line, ...args) => {
   if (CONSOLE_MODE) {
-    console.log(`[Krackpot] ${line}`, ...args);
+    console.log(`[PuzzleBox] ${line}`, ...args);
     consoleBridge(line);
   }
 };

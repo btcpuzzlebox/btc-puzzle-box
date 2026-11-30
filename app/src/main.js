@@ -63,12 +63,12 @@ const feeTracker = createFeeTracker({
 
 const terminalLog = (line) => {
   if (!CONSOLE_MODE) return;
-  console.log(`[Krackpot] ${line}`);
+  console.log(`[PuzzleBox] ${line}`);
   try {
-    fetch("/__krackpot_log", {
+    fetch("/__puzzlebox_log", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ line: `[Krackpot] ${line}` }),
+      body: JSON.stringify({ line: `[PuzzleBox] ${line}` }),
       keepalive: true,
     }).catch(() => {});
   } catch {}
@@ -260,7 +260,7 @@ const GPU_STATUS_ADRENO = {
 // story shows the bare error instead.
 const showInitFailure = (e) => {
   // the desktop app: its own engines, its own advice, and a restart button (the main process starts the engine)
-  const desktop = typeof window !== "undefined" && !!window.krackpotApp;
+  const desktop = typeof window !== "undefined" && !!window.puzzleboxApp;
   const nativeFailedEarlier = new URLSearchParams(location.search).get("native") === "failed";
   if (desktop && (NATIVE_ENGINE || nativeFailedEarlier)) {
     setGpuStatus(NATIVE_ENGINE ? GPU_STATUS_NATIVE_FAILED : GPU_STATUS_DESKTOP_NO_GPU);
@@ -271,7 +271,7 @@ const showInitFailure = (e) => {
       btn.dataset.wired = "1"; btn.hidden = false;
       btn.addEventListener("click", async () => {
         btn.disabled = true; btn.textContent = "Restarting…";
-        try { const r = await window.krackpotApp.restart(); if (r === "deferred") btn.textContent = "Restarts once the prize claim is accepted"; }
+        try { const r = await window.puzzleboxApp.restart(); if (r === "deferred") btn.textContent = "Restarts once the prize claim is accepted"; }
         catch { btn.disabled = false; btn.textContent = "Restart the app and try again"; }
       });
     }
@@ -505,11 +505,11 @@ try {
 // brand line falls back to a condensed sans; size and colour still land.)
 (() => {
   const brand = "font:800 46px/1.1 'Anton','Arial Narrow',sans-serif;color:#f0b43c;letter-spacing:1px";
-  // Group the card under the KRACKPOT header so it reads as one block, indented
+  // Group the card under the PUZZLE BOX header so it reads as one block, indented
   // and set apart from the normal-weight runtime logs. Body lines keep the
   // console's default colour (theme-safe) but go bold.
   const note = "font-weight:bold";
-  console.group("%cKRACKPOT", brand);
+  console.group("%cPUZZLE BOX", brand);
   console.log("%cUnminified on purpose. No build step, no bundler: what you read here is what runs.", note);
   console.log("%cStart at src/main.js. The search kernel (secp256k1, SHA-256, RIPEMD-160) is src/shaders/search.js.", note);
   console.groupEnd();
@@ -757,19 +757,19 @@ let adapterRef = null;
 // Running inside the BTC Puzzle Box tray app with the native CUDA engine: the search is done by a separate
 // worker process (see native/), so the WebGPU adapter, WGSL capability check and shader setup are skipped.
 // The claim pipeline below is shared by both engines.
-const NATIVE_ENGINE = typeof window !== "undefined" && !!window.krackpotNative;
+const NATIVE_ENGINE = typeof window !== "undefined" && !!window.puzzleboxNative;
 if (NATIVE_ENGINE) initGpuPanel().catch((e) => console.warn("GPU panel:", e));
 let claimSetup = null;   // this install's claim key: the backup copy's recipient, and the reminder to copy the key
 initClaimSetup().then((c) => { claimSetup = c; }).catch((e) => console.warn("claim key setup:", e));
 // Claim drill: the real claim code run offline in the main process (electron/claim-drill.js), result shown here.
-if (NATIVE_ENGINE && typeof window.krackpotNative.claimDrill === "function") {
+if (NATIVE_ENGINE && typeof window.puzzleboxNative.claimDrill === "function") {
   const box = document.getElementById("drill"), btn = document.getElementById("drill-run"), res = document.getElementById("drill-result"), rep = document.getElementById("drill-report");
   if (box) box.hidden = false;
   let report = null;
   btn?.addEventListener("click", async () => {
     btn.disabled = true; rep.hidden = true; res.className = "drill-result"; res.textContent = "Running the claim drill…";
     try {
-      const r = await window.krackpotNative.claimDrill();
+      const r = await window.puzzleboxNative.claimDrill();
       report = r.reportFile;
       res.className = `drill-result ${r.ok ? "ok" : "bad"}`;
       res.textContent = r.ok
@@ -779,7 +779,7 @@ if (NATIVE_ENGINE && typeof window.krackpotNative.claimDrill === "function") {
     } catch (e) { res.className = "drill-result bad"; res.textContent = `The drill could not run: ${e.message}`; }
     finally { btn.disabled = false; }
   });
-  rep?.addEventListener("click", () => { if (report) window.krackpotNative.openDrillReport(report).catch(() => {}); });
+  rep?.addEventListener("click", () => { if (report) window.puzzleboxNative.openDrillReport(report).catch(() => {}); });
 }
 let coordinator = null;
 
@@ -1115,7 +1115,7 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) =
 // The main process keeps every claim in progress on disk and hands it to this page to run (claim:run) at once, after a
 // restart, and again after a failure until a private pool accepts it. This page reports what happened. Each claim runs
 // once at a time here too (single flight per id).
-const claimApi = (typeof window !== "undefined" && window.krackpotClaims && typeof window.krackpotClaims.claimBegin === "function") ? window.krackpotClaims : null;
+const claimApi = (typeof window !== "undefined" && window.puzzleboxClaims && typeof window.puzzleboxClaims.claimBegin === "function") ? window.puzzleboxClaims : null;
 const claimRuns = new Map();
 const claimReporter = (record) => {
   const safe = (p) => p.catch((e) => console.warn("claim report failed:", e));
@@ -1747,7 +1747,7 @@ const wireTabVisibilityNotice = () => {
 
 // The desktop app says what it really does (no "your browser", no WebGPU): an element's data-desktop text replaces its
 // text there. The browser page keeps the text in the HTML.
-const DESKTOP_APP = typeof window !== "undefined" && !!window.krackpotApp;
+const DESKTOP_APP = typeof window !== "undefined" && !!window.puzzleboxApp;
 const applyDesktopWording = () => {
   if (!DESKTOP_APP) return;
   for (const el of document.querySelectorAll("[data-desktop]")) el.textContent = el.dataset.desktop;
@@ -1828,11 +1828,11 @@ const main = async () => {
 
   if (NATIVE_ENGINE) {
     // Surface engine messages (worker restarts, errors) in the page's banner.
-    window.addEventListener("krackpot-native-message", (ev) => setBanner(ev.detail.msg, !!ev.detail.isError));
+    window.addEventListener("puzzlebox-native-message", (ev) => setBanner(ev.detail.msg, !!ev.detail.isError));
   }
   try {
     if (NATIVE_ENGINE) {
-      const info = await window.krackpotNative.info();   // resolves once the worker passed its self-test
+      const info = await window.puzzleboxNative.info();   // resolves once the worker passed its self-test
       $("m-gpu").textContent = `${info.gpu} · native CUDA`;
       terminalLog(`GPU adapter: ${info.gpu} (native CUDA engine, ${info.threads} threads)`);
       terminalLog(`Native self-test: ${info.selftest}`);
@@ -1911,7 +1911,7 @@ const main = async () => {
   if (NATIVE_ENGINE) {
     // Same lines the tray app's status parser expects from the WebGPU path.
     terminalLog("Console mode: starting capability check on app start");
-    try { navigator.locks?.request("krackpot-background", () => new Promise(() => {})); } catch { /* optional */ }
+    try { navigator.locks?.request("puzzlebox-background", () => new Promise(() => {})); } catch { /* optional */ }
     terminalLog("RESULT capability check PASSED");
     $("start-search").disabled = false;
     $("start-hint").hidden = true;
@@ -1919,7 +1919,7 @@ const main = async () => {
     terminalLog("Console mode: starting capability check on app start");
     // Holding a Web Lock marks the page as doing real work, so Chrome does not freeze it while
     // the window is minimized or hidden. Held for the life of the page.
-    try { navigator.locks?.request("krackpot-background", () => new Promise(() => {})); }
+    try { navigator.locks?.request("puzzlebox-background", () => new Promise(() => {})); }
     catch { /* not available: the search still runs, only the freeze protection is lost */ }
     $("tests-heading").textContent = "Checking capability of your processor…";
     const ok = await runCapabilityCheck({ includeDiagnostics: false });

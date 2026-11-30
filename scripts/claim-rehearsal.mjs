@@ -57,9 +57,9 @@ const USER_DESTS = [["P2PKH", "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2"], ["P2SH", "3
   ["P2TR", "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0"]];
 const DESTS = opt("--dest") ? [["your address", opt("--dest")]] : USER_DESTS;
 // this install's claim key (--npub, or the key file `npm run claim-key -- new` makes); none: the relay copy is not rehearsed
-const CLAIM_KEY = (() => {
+const CLAIM_KEY = await (async () => {
   if (opt("--npub")) return opt("--npub");
-  try { return JSON.parse(fs.readFileSync(`${process.env.HOME}/.config/Krackpot/claim-key/claim-key.json`, "utf8")).npub; } catch { return null; }
+  try { return JSON.parse(fs.readFileSync((await import("./claim-key.mjs")).DEFAULT_KEY_FILE, "utf8")).npub; } catch { return null; }
 })();
 const SHIELD_ADDR = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";   // stands in for Shield's fee address (the real one comes from /info)
 

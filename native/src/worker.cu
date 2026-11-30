@@ -1,4 +1,4 @@
-// krackpot-cuda: the search worker. Speaks a line protocol on stdin/stdout so the Electron tray app can
+// puzzlebox-cuda: the search worker. Speaks a line protocol on stdin/stdout so the Electron tray app can
 // drive it and keep all claiming logic where it already lives (the page).
 //
 //   stdin  (one command per line):  start <rangeStartHex> <rangeEndHex> <hash160Hex> <dutyPercent>
@@ -10,7 +10,7 @@
 //                                   stop | throttle <percent> | quit
 //   stdout (one JSON object per line): ready | progress | hit | vhit | kready | dp | kprogress | stopped | error | fatal | reject | log
 //
-// Built two ways from this single file:  nvcc -> GPU engine;  g++ -DKRACKPOT_CPU -> CPU reference engine
+// Built two ways from this single file:  nvcc -> GPU engine;  g++ -DPUZZLEBOX_CPU -> CPU reference engine
 // (used by the tests; identical kernels, run sequentially).
 #include <algorithm>
 #include <atomic>
@@ -36,7 +36,7 @@
 #include "lowkat.h"
 #include "bkat.h"
 
-#ifndef KRACKPOT_CPU
+#ifndef PUZZLEBOX_CPU
 #include <cuda_runtime.h>
 #endif
 
@@ -86,7 +86,7 @@ struct Backend {
   std::string name, err;
   u32 default_threads = 0, st_small = 0, st_big = 0;
   u32 cap = 0;
-#ifndef KRACKPOT_CPU
+#ifndef PUZZLEBOX_CPU
   int dev = 0, sm = 0;
   fe *dx = nullptr, *dy = nullptr;
   HitRec* dhits = nullptr; u32* dcnt = nullptr;
@@ -851,7 +851,7 @@ static bool run_kangaroo(Engine& en, const Cmd& cmd) {
 
 // --list-devices: one JSON line describing every device this build can use, then exit. No self-test, no allocation.
 static int list_devices() {
-#ifdef KRACKPOT_CPU
+#ifdef PUZZLEBOX_CPU
   emit("{\"ev\":\"devices\",\"devices\":[{\"index\":0,\"name\":\"CPU reference\",\"memMB\":0,\"sm\":0,\"pci\":\"\"}]}");
 #else
   int n = 0; cudaError_t e = cudaGetDeviceCount(&n);
@@ -884,7 +884,7 @@ int main(int argc, char** argv) {
     else if (a == "--selftest-only") selftest_only = true;
     else if (a == "--bench") bench_s = atoi(nx().c_str());
     else if (a == "--list-devices") return list_devices();
-    else if (a == "--help") { puts("krackpot-cuda [--list-devices] [--device N] [--blocks-per-sm N] [--threads N] [--chunk-batches N] [--target-ms N] [--selftest-only] [--bench SECONDS]"); return 0; }
+    else if (a == "--help") { puts("puzzlebox-cuda [--list-devices] [--device N] [--blocks-per-sm N] [--threads N] [--chunk-batches N] [--target-ms N] [--selftest-only] [--bench SECONDS]"); return 0; }
   }
   if (!en.be.init(device, bps)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc("GPU init failed: " + en.be.err).c_str()); return 3; }
   en.threads = threads_override > 0 ? (u32)std::min<long>(threads_override, 1L << OFF_BITS) : std::min<u32>(en.be.default_threads, 1u << OFF_BITS);
@@ -895,7 +895,7 @@ int main(int argc, char** argv) {
   if (!en.build_consts((u128)BATCH_KEYS * en.chunk_batches)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.err).c_str()); return 3; }
   emit("{\"ev\":\"ready\",\"gpu\":\"%s\",\"selftest\":\"%s\",\"threads\":%u,\"batchKeys\":%d,\"chunkKeys\":\"%s\",\"engine\":\"%s\"}",
        jesc(en.be.name).c_str(), jesc(detail).c_str(), en.threads, BATCH_KEYS, dec128((u128)en.threads * en.S).c_str(),
-#ifdef KRACKPOT_CPU
+#ifdef PUZZLEBOX_CPU
        "cpu"
 #else
        "cuda"

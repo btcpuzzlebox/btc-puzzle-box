@@ -19,10 +19,11 @@ const { saveKeyCopy, backupState, restoreKey } = require('./claim-key-backup');
 const { pathToFileURL } = require('node:url');
 const { setupNative } = require('./native-glue');
 const { setupVanity, unpackedDir } = require('./vanity');
+const { resolveDataFolder } = require('./data-folder');
 
-// Keep the data folder from before the rename (Krackpot -> BTC Puzzle Box): settings, saved keys and page state
-// live in ~/.config/Krackpot. Electron would otherwise derive a new, empty folder from the new product name.
-app.setPath('userData', path.join(app.getPath('appData'), 'Krackpot'));
+// The data folder: ~/.config/BTC Puzzle Box. A folder from before the rename is moved there once (electron/data-folder.js),
+// so the claim key, claims in progress and saved keys come along; if it cannot be moved, it keeps being used.
+app.setPath('userData', resolveDataFolder(app.getPath('appData'), { log: (l) => console.log(`[PuzzleBox] ${l}`) }));
 
 if (!app.requestSingleInstanceLock()) { app.exit(0); return; }
 
@@ -34,12 +35,12 @@ const { cfg, save } = loadConfig(app.getPath('userData'));
 // ---------------------------------------------------------------- engine selection
 // "native": a CUDA worker process does the search (native/); "webgpu": the page does it in Chromium.
 // auto = native when the worker binary exists, and WebGPU for one launch after a native failure.
-const nativeBin = [process.env.KRACKPOT_NATIVE_BIN,
-  path.join(process.resourcesPath || '', 'native', 'krackpot-cuda'),
-  path.join(ROOT, 'native', 'build', 'krackpot-cuda')]
+const nativeBin = [process.env.PUZZLEBOX_NATIVE_BIN,
+  path.join(process.resourcesPath || '', 'native', 'puzzlebox-cuda'),
+  path.join(ROOT, 'native', 'build', 'puzzlebox-cuda')]
   .filter(Boolean).find((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } });
 const ENGINES = ['auto', 'native', 'webgpu'];
-const engineCfg = ENGINES.includes(process.env.KRACKPOT_ENGINE) ? process.env.KRACKPOT_ENGINE
+const engineCfg = ENGINES.includes(process.env.PUZZLEBOX_ENGINE) ? process.env.PUZZLEBOX_ENGINE
   : (ENGINES.includes(cfg.engine) ? cfg.engine : 'auto');
 const fallbackNow = engineCfg === 'auto' && cfg.nativeFallback;
 if (cfg.nativeFallback) { cfg.nativeFallback = false; save(); }
@@ -62,7 +63,7 @@ const PROFILES = {
 };
 const ORDER = Object.keys(PROFILES);
 
-const envProfile = process.env.KRACKPOT_GPU_PROFILE;
+const envProfile = process.env.PUZZLEBOX_GPU_PROFILE;
 const profileLocked = !!envProfile || cfg.gpu.locked;
 let profile = envProfile && PROFILES[envProfile] ? envProfile : (PROFILES[cfg.gpu.profile] ? cfg.gpu.profile : 'default');
 
@@ -82,8 +83,8 @@ if (useNative) {
   if (PROFILES[profile].features.length) sw('enable-features', PROFILES[profile].features.join(','));
   for (const [k, v] of PROFILES[profile].switches) sw(k, v);
 }
-if (process.env.KRACKPOT_EXTRA_FLAGS) {
-  for (const f of process.env.KRACKPOT_EXTRA_FLAGS.split(/\s+/).filter(Boolean)) {
+if (process.env.PUZZLEBOX_EXTRA_FLAGS) {
+  for (const f of process.env.PUZZLEBOX_EXTRA_FLAGS.split(/\s+/).filter(Boolean)) {
     const [k, v] = f.replace(/^--/, '').split('=');
     sw(k, v);
   }
@@ -159,7 +160,7 @@ function handleGpuFailure(raw) {
   if (next) {
     cfg.gpu = { profile: next, tried, locked: false };
     save();
-    console.log(`[Krackpot] GPU profile '${profile}' failed; relaunching with '${next}'`);
+    console.log(`[PuzzleBox] GPU profile '${profile}' failed; relaunching with '${next}'`);
     relaunch();
     return;
   }
@@ -171,7 +172,7 @@ function handleGpuFailure(raw) {
   dialog.showMessageBox(win, {
     type: 'error', title: 'BTC Puzzle Box: no usable GPU',
     message: 'Chromium could not get a real WebGPU adapter with any GPU mode.',
-    detail: `Tried: ${tried.join(', ')}.\nLast error: ${redact(raw).replace(/^\[Krackpot\]\s*/, '')}\n\n` +
+    detail: `Tried: ${tried.join(', ')}.\nLast error: ${redact(raw).replace(/^\[PuzzleBox\]\s*/, '')}\n\n` +
       'Check that Vulkan works:  sudo apt install mesa-vulkan-drivers vulkan-tools && vulkaninfo --summary\n' +
       'NVIDIA users need the proprietary driver (its Vulkan ICD). Use the tray menu > "GPU diagnostics" for chrome://gpu.',
   }).catch(() => {});
@@ -248,7 +249,7 @@ function createWindow() {
   win.on('closed', () => { if (claims) claims.pageGone(); });
   win.webContents.on('did-finish-load', () => { if (claims) claims.tick(); });   // a claim held back while it loaded runs now
   win.webContents.on('render-process-gone', (_e, d) => {
-    console.error('[Krackpot] renderer gone:', d.reason);
+    console.error('[PuzzleBox] renderer gone:', d.reason);
     if (claims) claims.pageGone();   // reloaded below: a claim in progress resumes from its record
     if (!quitting) { status = { ...initialStatus(), phase: 'error', error: `renderer ${d.reason}` }; win.loadURL(pageUrl()); }
   });
@@ -299,7 +300,7 @@ function writeAutostart() {
 // An autostart entry made before the rename points at the old program path: replace it with one for this app.
 function migrateAutostart() {
   try { if (fs.existsSync(OLD_AUTOSTART_FILE)) { writeAutostart(); fs.rmSync(OLD_AUTOSTART_FILE, { force: true }); } }
-  catch (e) { console.error('[Krackpot] could not move the login autostart entry:', e.message); }
+  catch (e) { console.error('[PuzzleBox] could not move the login autostart entry:', e.message); }
 }
 function setLoginAutostart(on) {
   try {
@@ -311,7 +312,7 @@ function setLoginAutostart(on) {
 
 // ---------------------------------------------------------------- native engine
 function onNativeFatal(msg) {
-  console.error('[Krackpot] native engine unavailable:', msg);
+  console.error('[PuzzleBox] native engine unavailable:', msg);
   if (engineCfg === 'auto') {
     cfg.nativeFallback = true; save();
     notify('BTC Puzzle Box: native CUDA engine unavailable', `${msg}. Using the WebGPU engine for this session.`);
@@ -326,10 +327,10 @@ function onNativeFatal(msg) {
 }
 
 async function startNativeEngine() {
-  const extra = (process.env.KRACKPOT_NATIVE_ARGS || '').split(/\s+/).filter(Boolean);
+  const extra = (process.env.PUZZLEBOX_NATIVE_ARGS || '').split(/\s+/).filter(Boolean);
   // one worker per enabled GPU; with one GPU this is exactly the single engine it always was
   const devices = await listDevices(nativeBin);
-  console.log(`[Krackpot] GPUs: ${devices.map((d) => `${d.index} ${d.name}`).join(', ')}`);
+  console.log(`[PuzzleBox] GPUs: ${devices.map((d) => `${d.index} ${d.name}`).join(', ')}`);
   native.engine = new EnginePool({
     bin: nativeBin, args: extra, devices, settings: cfg.gpus || {},
     onSettings: (s) => { cfg.gpus = s; save(); },
@@ -382,7 +383,7 @@ function startClaimDrill(source = 'tray') {
   drillRunning = runClaimDrill({ root: unpackedDir(ROOT), dest: isValidBitcoinAddress(cfg.pay) ? cfg.pay : '', npub: claimKey ? claimKey.npub : '', reportDir: path.join(app.getPath('userData'), 'claim-drills') })
     .then((r) => {
       cfg.lastDrill = { at: r.at, ok: r.ok, summary: r.summary, dest: r.dest }; save();
-      console.log(`[Krackpot] claim drill: ${r.ok ? 'PASSED' : 'FAILED'} ${r.summary}${r.reportFile ? ` (${r.reportFile})` : ''}`);
+      console.log(`[PuzzleBox] claim drill: ${r.ok ? 'PASSED' : 'FAILED'} ${r.summary}${r.reportFile ? ` (${r.reportFile})` : ''}`);
       if (source === 'tray') {
         dialog.showMessageBox({
           type: r.ok ? 'info' : 'error', title: 'BTC Puzzle Box: claim drill',
@@ -410,7 +411,7 @@ async function saveClaimKeyCopy() {
   });
   if (canceled || !filePath) return null;
   const rec = saveKeyCopy({ keyFile: claimKey.file, dest: filePath });
-  console.log(`[Krackpot] claim key copy saved to ${rec.savedTo}`);
+  console.log(`[PuzzleBox] claim key copy saved to ${rec.savedTo}`);
   refresh();
   return rec;
 }
@@ -439,7 +440,7 @@ async function restoreClaimKey() {
   if (status.phase === 'searching') throw new Error('Stop the search first: a running search sends its backup copy to the current key.');
   const r = await restoreKey({ keyFile: claimKey.file, source: filePaths[0], verify: claimKeyMod.selfTest });
   claimKey = { npub: r.npub, file: claimKey.file, created: false };
-  console.log(`[Krackpot] claim key restored: ${r.npub}${r.replaced ? ` (previous key kept as ${r.replaced})` : ' (it was already this key)'}`);
+  console.log(`[PuzzleBox] claim key restored: ${r.npub}${r.replaced ? ` (previous key kept as ${r.replaced})` : ' (it was already this key)'}`);
   if (!r.same && win && !win.isDestroyed()) win.webContents.reload();   // the page picks up the new recipient
   refresh();
   const c = backupState(claimKey.file);
@@ -493,7 +494,7 @@ function giveUpClaims() {
   const b = dialog.showMessageBoxSync({ type: 'warning', buttons: ['Go back', 'Stop retrying'], defaultId: 0, cancelId: 0,
     message: 'Really stop? Only do this if you will submit the claim yourself, privately.' });
   if (b !== 1) return;
-  for (const c of list) { try { claims.giveUp(c.id); } catch (e) { console.error('[Krackpot] give up:', e.message); } }
+  for (const c of list) { try { claims.giveUp(c.id); } catch (e) { console.error('[PuzzleBox] give up:', e.message); } }
   refresh();
 }
 // The puzzle's target address from the main process's own copy of the on-chain table, never from the page.
@@ -513,10 +514,10 @@ function startClaims() {
     relaunch();
     return deferred ? 'deferred' : 'restarting';
   });
-  const store = createClaimStore({ dir: path.join(app.getPath('userData'), 'claims'), isValidAddress: isValidBitcoinAddress, log: (l) => console.log(`[Krackpot] ${l}`) });
+  const store = createClaimStore({ dir: path.join(app.getPath('userData'), 'claims'), isValidAddress: isValidBitcoinAddress, log: (l) => console.log(`[PuzzleBox] ${l}`) });
   const pageWc = () => (win && !win.isDestroyed() && !win.webContents.isDestroyed() ? win.webContents : null);
   claims = createClaimSupervisor({
-    store, log: (l) => console.log(`[Krackpot] ${l}`), notify: (t, b) => notify(t, b, 'critical'),
+    store, log: (l) => console.log(`[PuzzleBox] ${l}`), notify: (t, b) => notify(t, b, 'critical'),
     sendToPage: (r) => { const wc = pageWc(); if (!wc || wc.isLoading()) return false; wc.send('claim:run', r); return true; },
     // the first window is made by the app's own start (after the engine): before that there is nothing to bring back
     ensurePage: () => { if (!win) return; if (win.isDestroyed()) createWindow(); else if (win.webContents.isCrashed()) win.loadURL(pageUrl()); },
@@ -527,7 +528,7 @@ function startClaims() {
   });
   powerMonitor.on('resume', () => claims.tick());   // after sleep: every overdue claim runs at once
   const n = claims.active().length;
-  if (n) { console.log(`[Krackpot] ${n} claim(s) in progress: resuming`); notify('BTC Puzzle Box: resuming a prize claim', 'A key was found earlier and its claim was not accepted yet. The app is submitting it again.', 'critical'); }
+  if (n) { console.log(`[PuzzleBox] ${n} claim(s) in progress: resuming`); notify('BTC Puzzle Box: resuming a prize claim', 'A key was found earlier and its claim was not accepted yet. The app is submitting it again.', 'critical'); }
   claims.start();
 
   const trusted = (e) => !!(e && e.senderFrame && String(e.senderFrame.url || '').startsWith(`${web.origin}/`));
@@ -697,9 +698,9 @@ app.whenReady().then(async () => {
   try {
     claimKeyMod = await import(pathToFileURL(path.join(unpackedDir(ROOT), 'scripts', 'claim-key.mjs')).href);
     claimKey = await claimKeyMod.ensureKey(path.join(app.getPath('userData'), 'claim-key'));
-    console.log(`[Krackpot] claim key: ${claimKey.npub}${claimKey.created ? ' (new)' : ''}`);
+    console.log(`[PuzzleBox] claim key: ${claimKey.npub}${claimKey.created ? ' (new)' : ''}`);
     if (claimKey.damaged) notify('BTC Puzzle Box: the claim key file was damaged', `It was set aside as ${path.basename(claimKey.damaged)} and a new claim key was made. Save a copy of the new one.`, 'critical');
-  } catch (e) { claimKey = null; console.error('[Krackpot] no claim key (the backup copy of a claim is off):', e.message); }
+  } catch (e) { claimKey = null; console.error('[PuzzleBox] no claim key (the backup copy of a claim is off):', e.message); }
   const install = () => ({ claimNpub: claimKey ? claimKey.npub : null, claimKeyFile: claimKey ? claimKey.file : null, claimKeyCopy: claimKey ? backupState(claimKey.file) : null });
   try {
     web = await startServer({ root: WEB_ROOT, port: cfg.port, onLog: onLogLine, install });
@@ -707,7 +708,7 @@ app.whenReady().then(async () => {
     web = await startServer({ root: WEB_ROOT, port: 0, onLog: onLogLine, install });
   }
   if (cfg.port !== web.port) { cfg.port = web.port; save(); }
-  console.log(`[Krackpot] app served at ${web.origin} (GPU profile: ${profile}${profileLocked ? ', locked' : ''})`);
+  console.log(`[PuzzleBox] app served at ${web.origin} (GPU profile: ${profile}${profileLocked ? ', locked' : ''})`);
 
   ipcMain.handle('app:claim-drill', (e) => {
     if (!e || !e.senderFrame || !String(e.senderFrame.url || '').startsWith(`${web.origin}/`)) throw new Error('untrusted sender');
@@ -748,5 +749,5 @@ app.whenReady().then(async () => {
 });
 
 app.on('child-process-gone', (_e, d) => {
-  if (d.type === 'GPU') console.error('[Krackpot] GPU process gone:', d.reason);
+  if (d.type === 'GPU') console.error('[PuzzleBox] GPU process gone:', d.reason);
 });

@@ -165,7 +165,7 @@ test('device listing: parses the worker, falls back to one GPU on any failure', 
   }
 });
 
-const BIN = path.join(__dirname, '..', 'native', 'build', 'krackpot-cpu');
+const BIN = path.join(__dirname, '..', 'native', 'build', 'puzzlebox-cpu');
 test('two REAL CPU workers as two "GPUs": both search, the hit is found and the other worker stops', { skip: !fs.existsSync(BIN) && 'build first', timeout: 120000 }, async (t) => {
   const devs = await listDevices(BIN);
   assert.equal(devs[0].name, 'CPU reference');
@@ -187,7 +187,7 @@ test('slowdowns: driver reasons, clocks and other programs on the GPU, explained
   const out = {
     '--query-gpu=pci.bus_id,temperature.gpu,utilization.gpu,power.draw': '00000000:01:00.0, 84, 100, 45.1\n00000000:02:00.0, 60, 99, 120\n',
     '--query-gpu=pci.bus_id,clocks_throttle_reasons.active,clocks.sm,clocks.max.sm': '00000000:01:00.0, 0x0000000000000024, 1500, 3105\n00000000:02:00.0, 0x0000000000000000, 2500, 2600\n',
-    '--query-compute-apps=gpu_bus_id,pid,process_name': '00000000:01:00.0, 111, /opt/BTC Puzzle Box/resources/native/krackpot-cuda\n00000000:01:00.0, 222, /usr/bin/blender\n00000000:02:00.0, 333, [Not Found]\n',
+    '--query-compute-apps=gpu_bus_id,pid,process_name': '00000000:01:00.0, 111, /opt/BTC Puzzle Box/resources/native/puzzlebox-cuda\n00000000:01:00.0, 222, /usr/bin/blender\n00000000:02:00.0, 333, [Not Found]\n',
   };
   const fake = (bin, args, o, cb) => (args[0] in out ? cb(null, out[args[0]]) : cb(new Error('unknown')));
   const s = await readGpuSensors({ execFileFn: fake, ownPids: [111] });
@@ -199,7 +199,7 @@ test('slowdowns: driver reasons, clocks and other programs on the GPU, explained
   assert.match(a[1].text, /^Hot at 84 °C: the GPU is slowing itself down to cool off \(clock 1500 of 3105 MHz\)/);
   assert.deepEqual(explainSlowdown({ reasons: 0x4, clockMHz: 1800, maxClockMHz: 3105, others: [] }).map((x) => x.level), ['info']);
   assert.match(explainSlowdown({ reasons: 0x80, others: [] })[0].text, /hardware is holding/);
-  assert.match(explainSlowdown({ others: [{ pid: 9, name: 'krackpot-cuda' }] })[0].text, /Another copy of BTC Puzzle Box/);
+  assert.match(explainSlowdown({ others: [{ pid: 9, name: 'puzzlebox-cuda' }] })[0].text, /Another copy of BTC Puzzle Box/);
   assert.deepEqual(explainSlowdown({ reasons: 0x1, others: [] }), [], 'idle is not a slowdown');
   assert.deepEqual(explainSlowdown(null), []);
   // a driver without the extra queries: the basic sensors still work

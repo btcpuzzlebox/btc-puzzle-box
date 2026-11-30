@@ -11,7 +11,7 @@ const { EnginePool } = require('../electron/engine-pool');
 const { KangarooRunner } = require('../electron/kangaroo-runner');
 const { DpFileStore, REC } = require('../electron/dp-store');
 
-const BIN = path.join(__dirname, '..', 'native', 'build', 'krackpot-cpu');
+const BIN = path.join(__dirname, '..', 'native', 'build', 'puzzlebox-cpu');
 const have = fs.existsSync(BIN);
 const secp = () => import(pathToFileURL(path.join(__dirname, '..', 'app', 'src', 'reference', 'secp.js')).href);
 const compressed = (s, P) => (P[1] & 1n ? '03' : '02') + P[0].toString(16).padStart(64, '0');
