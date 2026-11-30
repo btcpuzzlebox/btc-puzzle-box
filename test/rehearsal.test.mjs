@@ -103,7 +103,7 @@ test("helpers: synthetic previous transactions parse, hash to their txid and pay
 test("the no-network guard used above really blocks network access (so the 'no network' result means something)", () => {
   const code = "(async()=>{ let blocked=0; try{ await fetch('http://127.0.0.1:9/'); }catch(e){ if(/NETWORK ACCESS ATTEMPTED/.test(e.message)) blocked++; }" +
     " try{ new WebSocket('ws://127.0.0.1:9'); }catch(e){ if(/NETWORK ACCESS ATTEMPTED/.test(e.message)) blocked++; }" +
-    " try{ require('node:net').connect(9,'127.0.0.1'); }catch(e){ if(/NETWORK ACCESS ATTEMPTED/.test(e.message)) blocked++; } console.log(blocked); })()";
-  const r = spawnSync(process.execPath, ["-e", code], { env: { ...process.env, NODE_OPTIONS: `--require ${path.join(here, "fixtures", "block-net.cjs")}` }, encoding: "utf8" });
+    " try{ require('node:net').connect(9,'127.0.0.1'); }catch(e){ if(/NETWORK ACCESS ATTEMPTED/.test(e.message)) blocked++; } console.log(String(blocked)); })()";
+  const r = spawnSync(process.execPath, ["-e", code], { env: { ...process.env, FORCE_COLOR: "0", NO_COLOR: "1", NODE_OPTIONS: `--require ${path.join(here, "fixtures", "block-net.cjs")}` }, encoding: "utf8" });
   assert.equal(r.stdout.trim(), "3", r.stdout + r.stderr);
 });
