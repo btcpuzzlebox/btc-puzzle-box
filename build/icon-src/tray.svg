@@ -1,12 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <!-- BTC Puzzle Box tray icon (32 px): the glass cube made bold so it reads at tray size. TILE/EDGE/GLYPH_A/GLYPH_B/
+  <!-- BTC Puzzle Box tray icon (32 px): the glass cube made bold and large so it reads at tray size. TILE/EDGE/GLYPH_A/GLYPH_B/
        DOT are replaced per state by make-icons.sh. -->
   <defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="180" y1="150" x2="330" y2="400"><stop offset="0" stop-color="GLYPH_A"/><stop offset="1" stop-color="GLYPH_B"/></linearGradient></defs>
   <rect width="512" height="512" rx="104" fill="TILE"/>
+  <g transform="translate(256 262) scale(1.15) translate(-256 -262)">
   <polygon points="87,164 256,262 256,457 87,360" fill="EDGE" fill-opacity="0.22"/>
   <polygon points="256,262 425,164 425,360 256,457" fill="EDGE" fill-opacity="0.14"/>
   <polygon points="256,67 425,164 256,262 87,164" fill="EDGE" fill-opacity="0.34"/>
   <g fill="url(#g)" transform="translate(256 268) scale(0.9) translate(-266 -276)"><path fill-rule="evenodd" d="M196 196H284A37 37 0 0 1 284 270H196ZM236 220H280A16 16 0 0 1 280 252H236Z M196 270H292A43 43 0 0 1 292 356H196ZM236 290H292A21 21 0 0 1 292 332H236Z"/><rect x="212" y="170" width="16" height="30"/><rect x="250" y="170" width="16" height="30"/><rect x="212" y="352" width="16" height="30"/><rect x="250" y="352" width="16" height="30"/></g>
   <g fill="none" stroke="EDGE" stroke-width="30" stroke-linejoin="round"><polygon points="256,67 425,164 425,360 256,457 87,360 87,164"/></g>
+  </g>
   DOT
 </svg>
