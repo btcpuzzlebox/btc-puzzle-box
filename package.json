@@ -126,6 +126,9 @@
       "allowToChangeInstallationDirectory": true,
       "shortcutName": "BTC Puzzle Box",
       "artifactName": "btc-puzzle-box-${version}-setup.${ext}"
+    },
+    "appImage": {
+      "artifactName": "btc-puzzle-box-${version}-x86_64.${ext}"
     }
   }
 }

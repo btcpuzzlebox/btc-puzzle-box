@@ -68,6 +68,9 @@ async function main() {
     const dist = path.join(ROOT, "dist");
     const files = releaseFiles(dist, version);
     if (files.length !== 4) throw new Error(`expected 4 release files for ${version} in dist/, found: ${files.join(", ") || "none"}`);
+    // GitHub turns spaces into dots on upload, and SHA256SUMS would then name a file nobody has
+    const spaced = files.filter((f) => /\s/.test(f));
+    if (spaced.length) throw new Error(`release file names must have no spaces (GitHub renames them): ${spaced.join(", ")}`);
     const deb = files.find((f) => f.endsWith(".deb"));
     if (sh("dpkg-deb", ["-f", path.join(dist, deb), "Version"]) !== version) throw new Error(`${deb} does not carry version ${version}`);
     writeSums({ dir: dist, version, sign: true, key: IDENTITY.email });
