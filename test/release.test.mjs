@@ -16,7 +16,7 @@ const shell = (over = {}) => (cmd, args) => {
 };
 
 test("a ready repo may release a newer version", () => {
-  assert.deepEqual(preflight({ version: "4.29.0", current: "4.28.0", sh: shell() }), []);
+  assert.deepEqual(preflight({ version: "4.29.0", current: "4.28.0", sh: shell(), exists: () => true }), []);
 });
 
 test("it refuses a personal git identity or any remote but btcpuzzlebox's", () => {
@@ -31,5 +31,6 @@ test("it refuses a bad or old version, uncommitted work, an existing tag, an unp
   const no = preflight({ version: "4.29.0", current: "4.28.0", sh: shell({
     "git status --porcelain --untracked-files=no": " M app/index.html", "git tag --list v4.29.0": "v4.29.0",
     "git rev-parse origin/main": "def", "which wine": null, "git rev-parse --abbrev-ref HEAD": "feature" }) });
+  assert.ok(preflight({ version: "4.29.0", current: "4.28.0", sh: shell(), exists: () => false }).some((n) => /puzzlebox-cuda\.exe is missing/.test(n)));
   for (const re of [/commit or stash/, /already exists/, /origin\/main/, /Wine/, /master first/]) assert.ok(no.some((n) => re.test(n)), String(re));
 });

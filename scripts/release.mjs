@@ -3,7 +3,7 @@
 //
 //   1. checks it is safe to start: the project identity (git author BTC Puzzle Box, the btcpuzzlebox remote, never a
 //      personal account), branch master, no uncommitted changes, master equal to origin/main, a new version number,
-//      Wine present (for the Windows installer)
+//      Wine present (for the Windows installer), the Windows CUDA worker in native/build/ (from the CI job)
 //   2. sets the version in package.json and package-lock.json
 //   3. npm test
 //   4. builds Linux (.deb, AppImage) and Windows (installer, zip)
@@ -26,7 +26,7 @@ export const IDENTITY = { name: "BTC Puzzle Box", email: "btcpuzzlebox@proton.me
 const cmp = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
 
 // Every reason not to start, as plain sentences (empty: go). `sh(cmd, args)` returns trimmed stdout, or null on failure.
-export function preflight({ version, current, sh }) {
+export function preflight({ version, current, sh, exists = (f) => fs.existsSync(path.join(ROOT, f)) }) {
   const no = [];
   if (!/^\d+\.\d+\.\d+$/.test(version || "")) return [`give the new version as x.y.z (got "${version || ""}")`];
   if (cmp(version, current) <= 0) no.push(`${version} is not newer than the current ${current}`);
@@ -39,6 +39,8 @@ export function preflight({ version, current, sh }) {
   const local = sh("git", ["rev-parse", "master"]), remote = sh("git", ["rev-parse", "origin/main"]);
   if (!local || local !== remote) no.push("master must equal origin/main (push or pull first)");
   if (sh("which", ["wine"]) === null) no.push("Wine is needed for the Windows installer: sudo apt install wine64");
+  // without it the Windows packages would quietly be WebGPU only (no CUDA engine, no vanity search)
+  if (!exists("native/build/puzzlebox-cuda.exe")) no.push("native/build/puzzlebox-cuda.exe is missing: download it from the latest Windows CUDA worker run (GitHub Actions) first");
   return no;
 }
 
