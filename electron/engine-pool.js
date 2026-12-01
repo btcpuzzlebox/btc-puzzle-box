@@ -170,7 +170,7 @@ class EnginePool extends EventEmitter {
       const s = settings[key] || {};
       return { ...d, key, enabled: typeof s.enabled === 'boolean' ? s.enabled : d.defaultEnabled !== false, duty: Number.isInteger(s.duty) ? clampDuty(s.duty) : null,
                engine: null, state: 'off', error: null, rate: 0, total: 0n, last: 0n, running: false, sensors: null,
-               hold: null };   // 'battery' | 'heat' | null: held off by the power guard (setHolds)
+               hold: null, paused: false };   // hold: 'battery' | 'heat' | null, held off by the power guard (setHolds); paused: a kangaroo held in place
     });
     this.kind = null;          // 'puzzle' | 'vanity' | null, like NativeEngine
     this.session = null;       // { kind, params } of the running search
@@ -190,7 +190,7 @@ class EnginePool extends EventEmitter {
 
   _spawn(g) {
     const e = this.makeEngine(g);
-    g.engine = e; g.state = 'starting'; g.error = null; g.running = false; g.rate = 0;
+    g.engine = e; g.state = 'starting'; g.error = null; g.running = false; g.paused = false; g.rate = 0;
     e.on('event', (m, kind) => this._onEngineEvent(g, m, kind));
     e.start().then((info) => {
       if (g.engine !== e) return;
@@ -230,8 +230,8 @@ class EnginePool extends EventEmitter {
     return this.gpus.map((g) => ({ index: g.index, name: g.name, memMB: g.memMB, pci: g.pci, enabled: g.enabled, backend: g.backend || 'cuda', integrated: !!g.integrated, vanity: canVanity(g),
       sitsOut: !!(this.session && this.session.kind === 'vanity' && !canVanity(g)),   // idle: the vanity search is CUDA only
       duty: g.duty === null ? this.globalDuty : g.duty, dutyOwn: g.duty !== null, defaultDuty: this.globalDuty, state: g.enabled ? g.state : 'disabled', error: g.error,
-      rate: g.running ? g.rate : 0, total: g.total.toString(), running: g.running, sensors: g.sensors, hold: g.hold,
-      slow: g.running ? explainSlowdown(g.sensors) : [] }));
+      rate: g.running && !g.paused ? g.rate : 0, total: g.total.toString(), running: g.running && !g.paused, paused: !!g.paused, sensors: g.sensors, hold: g.hold,
+      slow: g.running && !g.paused ? explainSlowdown(g.sensors) : [] }));
   }
 
   // change = { enabled?: bool, duty?: 1..100 | null (null = follow the global throttle) }
@@ -252,7 +252,7 @@ class EnginePool extends EventEmitter {
       else if (this.session && !g.hold) this._startOn(g);
     } else if (change.enabled === false && g.enabled) {
       g.enabled = false;
-      if (g.engine && g.running) { g.running = false; g.rate = 0; g.engine.stopSearch(); }
+      if (g.engine && g.running) { g.running = false; g.paused = false; g.rate = 0; g.engine.stopSearch(); }
     }
     this.onSettings(this.settings());
     this._emitStats(true);
@@ -269,7 +269,8 @@ class EnginePool extends EventEmitter {
   }
 
   // A hold (electron/power-guard.js: on battery, or too hot) stops a GPU's work for now and starts it again when the hold
-  // lifts. Unlike switching a GPU off, nothing is saved and the search goes on: with the other GPUs, or, if every GPU is
+  // lifts. A kangaroo search is paused in place instead (NativeEngine.pause): its herd stays in GPU memory, because a
+  // fresh herd would lose every walk since its last distinguished point, which on a big puzzle is nearly all of them. Unlike switching a GPU off, nothing is saved and the search goes on: with the other GPUs, or, if every GPU is
   // held, it waits. holds = { [gpu index]: 'battery' | 'heat' | null }; a GPU not named keeps its hold.
   setHolds(holds = {}) {
     let changed = false;
@@ -278,7 +279,11 @@ class EnginePool extends EventEmitter {
       const r = holds[g.index] === 'battery' || holds[g.index] === 'heat' ? holds[g.index] : null;
       if (r === g.hold) continue;
       g.hold = r; changed = true;
-      if (r && g.engine && g.running) { g.running = false; g.rate = 0; g.engine.stopSearch(); }
+      if (r && g.engine && g.running && !g.paused) {
+        g.rate = 0;
+        if (this.session && this.session.kind === 'kangaroo' && typeof g.engine.pause === 'function' && g.engine.pause()) g.paused = true;
+        else { g.running = false; g.engine.stopSearch(); }
+      } else if (!r && g.paused) { g.paused = false; if (g.engine) g.engine.resume(); }
       else if (!r && this.session && g.enabled && g.engine && g.state === 'ready' && !g.running) this._startOn(g);
     }
     if (changed) this._emitStats(true);
@@ -329,7 +334,7 @@ class EnginePool extends EventEmitter {
 
   _resetSession() {
     this.sessionTotal = 0n;
-    for (const g of this.gpus) { g.total = 0n; g.last = 0n; g.rate = 0; g.running = false; }
+    for (const g of this.gpus) { g.total = 0n; g.last = 0n; g.rate = 0; g.running = false; g.paused = false; }
   }
 
   _startOn(g) {
@@ -393,17 +398,18 @@ class EnginePool extends EventEmitter {
         const delta = t >= g.last ? t - g.last : t;
         g.last = t; g.total += delta; this.sessionTotal += delta;
         g.rate = Number(m.rate) > 0 ? Number(m.rate) : 0;
-        const rate = this._active().filter((x) => x.running).reduce((a, x) => a + x.rate, 0);
+        // every GPU in the search, paused ones too: a worker's speed is its average over 15 s, pauses included
+        const rate = this.gpus.filter((x) => x.running && x.engine).reduce((a, x) => a + x.rate, 0);
         this.emit('event', { ...m, gpu: g.index, gpuJumps: g.total.toString(), jumps: this.sessionTotal.toString(), rate }, kind);
         this._emitStats(false);
         return;
       }
       case 'hit': {
         // the first hit ends the search everywhere; the page verifies it independently before claiming
-        g.running = false;
+        g.running = false; g.paused = false;
         const others = this.gpus.filter((x) => x !== g && x.running && x.engine);
         this.session = null; this.kind = null;
-        for (const x of others) { x.running = false; x.engine.stopSearch(); }
+        for (const x of others) { x.running = false; x.paused = false; x.engine.stopSearch(); }
         this._stopping = null;
         this.emit('event', { ...m, gpu: g.index }, kind);
         return;
@@ -425,7 +431,7 @@ class EnginePool extends EventEmitter {
         return;
       }
       case 'stopped': {
-        const wasRunning = g.running; g.running = false; g.rate = 0;
+        const wasRunning = g.running; g.running = false; g.paused = false; g.rate = 0;
         if (this._stopping && this._stopping.waiting.has(g.index)) {
           this._stopping.waiting.delete(g.index);
           if (!this._stopping.waiting.size) this._finishStop();
@@ -444,7 +450,7 @@ class EnginePool extends EventEmitter {
       }
       case 'fatal': {
         if (m.permanent) {
-          g.state = 'failed'; g.error = m.msg; g.running = false; g.rate = 0;
+          g.state = 'failed'; g.error = m.msg; g.running = false; g.paused = false; g.rate = 0;
           if (this._stopping && this._stopping.waiting.delete(g.index) && !this._stopping.waiting.size) this._finishStop();
           const alive = this.gpus.some((x) => x.enabled && x.state !== 'failed');
           this._emitStats(true);

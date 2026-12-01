@@ -13,6 +13,9 @@ class FakeEngine extends EventEmitter {
   start() { return this.fail ? new Promise(() => {}) : Promise.resolve({ ev: 'ready', gpu: this.dev.name, selftest: 'ok', engine: 'cuda' }); }
   startSearch(p) { this.calls.push(['start', p]); this.duty = p.throttle; }
   startVanity(plan, duty) { this.calls.push(['vanity', plan.want]); this.duty = duty; }
+  startKangaroo(k, duty) { this.calls.push(['kangaroo']); this.kind = 'kangaroo'; this.duty = duty; }
+  pause() { if (this.kind !== 'kangaroo') return false; this.calls.push(['pause']); return true; }
+  resume() { this.calls.push(['resume']); }
   stopSearch() { this.calls.push(['stop']); }
   setThrottle(n) { this.calls.push(['throttle', n]); this.duty = n; }
   shutdown() { return Promise.resolve(); }
@@ -306,6 +309,53 @@ test('sensors reach a Vulkan GPU by PCI address, and so do nvidia-smi ones (8-di
   const vkNvidia = new EnginePool({ devices: [{ index: 0, name: 'RTX via Vulkan', pci: '0000:01:00.0', backend: 'vulkan' }], statsEveryMs: 0, log: () => {}, makeEngine: (d) => new FakeEngine(d) });
   vkNvidia.setSensors({ '00000000:01:00.0': { tempC: 66 } });
   assert.equal(vkNvidia.gpuList()[0].sensors.tempC, 66, 'an NVIDIA GPU on the Vulkan worker still gets nvidia-smi readings');
+});
+
+// a valid kangaroo parameter set (NativeEngine validates it before any GPU is touched)
+const KP = { qx: '1'.repeat(64), qy: '2'.repeat(64), start: '8000000000', width: '8000000000', dpBits: 8, jumps: Array(3 * 512).fill('1f') };
+const count = (e, what) => e.calls.filter((c) => c[0] === what).length;
+test('a held GPU in a kangaroo search is paused in place, never stopped, and resumes the same herd', async () => {
+  const { pool, engines, events } = mk();
+  await pool.start(); await tick();
+  pool.startKangaroo(KP);
+  assert.deepEqual(engines.map((e) => count(e, 'kangaroo')), [1, 1, 1]);
+  engines[1].say({ ev: 'kprogress', jumps: '1000', rate: 500 }, 'kangaroo');
+  assert.equal(pool.setHolds({ 1: 'heat' }), true);
+  assert.deepEqual([count(engines[1], 'pause'), count(engines[1], 'stop')], [1, 0], 'paused, not stopped');
+  const g = pool.gpuList()[1];
+  assert.deepEqual([g.running, g.paused, g.rate, g.hold], [false, true, 0, 'heat'], 'the GPU list shows it held, not searching');
+  engines[1].say({ ev: 'kprogress', jumps: '1000', rate: 300, paused: true }, 'kangaroo');   // the worker's paused heartbeat
+  assert.equal(pool.gpuList()[1].total, '1000');
+  assert.equal(events.filter((e) => e.m.ev === 'kprogress').at(-1).m.rate, 300, 'the total speed counts its 15 s average, pauses included');
+  pool.setHolds({ 1: 'battery' });   // a different reason: still the same pause
+  assert.equal(count(engines[1], 'pause'), 1);
+  pool.setHolds({ 1: null });
+  assert.deepEqual([count(engines[1], 'resume'), count(engines[1], 'kangaroo')], [1, 1], 'resumed in place: no new herd');
+  assert.deepEqual([pool.gpuList()[1].running, pool.gpuList()[1].paused], [true, false]);
+  engines[1].say({ ev: 'kprogress', jumps: '1500', rate: 400 }, 'kangaroo');
+  assert.equal(events.filter((e) => e.m.ev === 'kprogress').at(-1).m.jumps, '1500', 'the count goes on from where it was');
+});
+test('a stop while a kangaroo GPU is paused ends the search, and the next search starts unpaused', async () => {
+  const { pool, engines, events } = mk({ devices: DEVS.slice(0, 2) });
+  await pool.start(); await tick();
+  pool.startKangaroo(KP);
+  pool.setHolds({ 0: 'heat', 1: 'heat' });
+  pool.stopSearch();
+  assert.deepEqual(engines.map((e) => count(e, 'stop')), [1, 1], 'a paused GPU still gets the stop');
+  engines[0].say({ ev: 'stopped', kind: 'kangaroo', reason: 'stop' }, 'kangaroo');
+  engines[1].say({ ev: 'stopped', kind: 'kangaroo', reason: 'stop' }, 'kangaroo');
+  assert.equal(events.filter((e) => e.m.ev === 'stopped').length, 1);
+  assert.equal(pool.kind, null);
+  assert.deepEqual(pool.gpuList().map((x) => x.paused), [false, false]);
+});
+test('a puzzle scan is still stopped by a hold and started again after it (nothing to keep)', async () => {
+  const { pool, engines } = mk({ devices: DEVS.slice(0, 1) });
+  await pool.start(); await tick();
+  pool.startSearch(P);
+  pool.setHolds({ 0: 'heat' });
+  assert.deepEqual([count(engines[0], 'pause'), count(engines[0], 'stop')], [0, 1]);
+  pool.setHolds({ 0: null });
+  assert.equal(starts(engines[0]), 2);
 });
 
 const BIN = path.join(__dirname, '..', 'native', 'build', 'puzzlebox-cpu');

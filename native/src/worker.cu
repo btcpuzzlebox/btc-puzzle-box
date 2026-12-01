@@ -7,7 +7,8 @@
 //                                   vanitybech <mode 1|3> <want> <duty> <nwin> <nlin> [<lo40> <hi40>]... [<row40> <bit>]...   bc1q (P2WPKH)
 //                                   kangaroo <qx64> <qy64> <startHex> <widthHex> <dpBits> <duty> <jump0Hex> ... <jump31Hex>
 //                                   kreseed <index>...  (kangaroos that merged with one of their own kind)
-//                                   stop | throttle <percent> | quit
+//                                   stop | throttle <percent> | pause | resume | quit
+//                                   (pause: a kangaroo herd stops walking but stays in GPU memory; resume carries on)
 //   stdout (one JSON object per line): ready | progress | hit | vhit | kready | dp | kprogress | stopped | error | fatal | reject | log
 //
 // Built three ways from this single file:  nvcc -> GPU engine (CUDA);  g++ -DPUZZLEBOX_CPU -> CPU reference engine
@@ -565,6 +566,9 @@ static bool selftest(Engine& en, std::string* detail) {
 // ------------------------------------------------------------------------------------ control plane
 static std::mutex g_mu; static std::condition_variable g_cv;
 static std::deque<Cmd> g_cmds; static std::atomic<bool> g_stop{false}, g_quit{false}; static std::atomic<int> g_duty{100};
+// pause/resume: only the kangaroo walk honours it (its herd would be lost by a stop); set by the reader at once, kept
+// across sessions, so a pause sent right after a start is never undone by the start (the app sends resume itself)
+static std::atomic<bool> g_paused{false};
 // g_superseded: the running session is being replaced by a newer start/vanity. g_stop_acked: the last session already
 // reported its end because of a `stop` command, so the queued `stop` must not produce a second `stopped` event.
 static std::atomic<bool> g_superseded{false}, g_stop_acked{false};
@@ -664,6 +668,8 @@ static void reader_thread() {
       continue;
     } else if (c.kind == "stop") { g_stop = true; }
     else if (c.kind == "throttle") { int d = atoi(a); if (d >= 1 && d <= 100) g_duty = d; continue; }
+    else if (c.kind == "pause") { g_paused = true; continue; }
+    else if (c.kind == "resume") { g_paused = false; continue; }
     else if (c.kind == "quit") { g_quit = true; g_stop = true; }
     else continue;
     { std::lock_guard<std::mutex> lk(g_mu); g_cmds.push_back(c); }
@@ -908,7 +914,25 @@ static bool run_kangaroo(Engine& en, const Cmd& cmd) {
   u128 jumps = 0, dps = 0; u32 steps = 4, lost = 0, stuck = 0;
   std::deque<std::pair<double, u128>> win; double last_prog = 0, last_check = now_s(); const double t_begin = now_s();
   std::vector<DpRec> out; u32 check_g = 3;
+  bool was_paused = false;
   while (!g_stop) {
+    if (g_paused) {   // held (heat, battery): no launches, the herd waits in GPU memory; a stop or quit still ends it
+      if (!was_paused) { was_paused = true; emit("{\"ev\":\"kpaused\"}"); }
+      // the speed stays the average over the last 15 s, pauses included: what the GPU really gets done (a hot GPU
+      // paused every few seconds walks at about half speed, not at none)
+      const double t = now_s();
+      win.emplace_back(t, jumps); while (win.size() > 2 && t - win.front().first > 15.0) win.pop_front();
+      if (t - last_prog >= 1.0) {
+        last_prog = t; double rate = 0;
+        if (win.size() >= 2 && win.back().first - win.front().first >= 1.0) rate = (double)(win.back().second - win.front().second) / (win.back().first - win.front().first);
+        emit("{\"ev\":\"kprogress\",\"kind\":\"kangaroo\",\"jumps\":\"%s\",\"rate\":%.0f,\"dps\":\"%s\",\"lost\":%u,\"stuck\":%u,\"kangaroos\":%u,\"paused\":true}", dec128(jumps).c_str(), rate, dec128(dps).c_str(), lost, stuck, n);
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+      continue;
+    }
+    if (was_paused) {   // the minute between CPU spot checks counts walking time only
+      was_paused = false; last_check = now_s(); emit("{\"ev\":\"kresumed\"}");
+    }
     std::vector<u32> rs; { std::lock_guard<std::mutex> lk(g_mu); rs.swap(g_reseed); }
     for (u32 g : rs) if (g < n && !kang_reseed(en, cmd, g)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
     float ms = 0; u32 total = 0;

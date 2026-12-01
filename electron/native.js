@@ -19,6 +19,7 @@ class NativeEngine extends EventEmitter {
     this.desired = null; this.restarts = []; this.buf = ''; this.waiters = [];
     this.kind = null;           // 'puzzle' | 'vanity' | 'kangaroo' | null: the worker runs one session at a time
     this.vanity = null;         // the running vanity request, kept so a resume after a crash asks only for what is left
+    this.paused = false;        // a kangaroo search held in place (pause): the worker keeps its herd and walks no further
   }
 
   start() { this._spawn(); return this.whenReady(); }
@@ -67,6 +68,7 @@ class NativeEngine extends EventEmitter {
         this.info = msg; this.log(`[native] ready: ${msg.gpu} | ${msg.selftest} | ${msg.threads} threads`);
         this._settle(null, msg);
         if (this.desired) this._write(this.desired);   // resume after a restart
+        if (this.paused) this._write('pause');          // (a restarted worker has a fresh herd, still held)
         break;
       case 'fatal': this.log(`[native] fatal: ${msg.msg}`); this.fatalMsg = msg.msg; break;
       case 'hit': this.desired = null; this.kind = null; this.log('[native] hit reported (key not logged)'); break;
@@ -111,6 +113,7 @@ class NativeEngine extends EventEmitter {
 
   startSearch({ rangeStart, rangeEnd, pkh, throttle = 100 }) {
     if (!HEX.test(rangeStart) || !HEX.test(rangeEnd) || !HEX40.test(pkh)) throw new Error('invalid search parameters');
+    this._unpause();
     if (this.kind === 'vanity') throw new Error('A vanity address search is running. Stop it first: the GPU runs one search at a time.');
     this.kind = 'puzzle';
     const duty = Number.isInteger(throttle) && throttle >= 1 && throttle <= 100 ? throttle : 100;
@@ -119,6 +122,13 @@ class NativeEngine extends EventEmitter {
     if (this.info) this._write(this.desired);   // else sent on 'ready'
   }
   stopSearch() { this.desired = null; this._write('stop'); }
+
+  // Hold a kangaroo search in place (the heat and battery guard): the worker stops walking but keeps its herd, which a
+  // stop would throw away along with every walk since its last distinguished point. Other searches are simply stopped.
+  pause() { if (this.kind === 'kangaroo' && !this.paused) { this.paused = true; this._write('pause'); } return this.paused; }
+  resume() { if (this.paused) { this.paused = false; this._write('resume'); } }
+  // a new search never starts held (a pause left over from the last one is lifted first)
+  _unpause() { if (this.paused) this.resume(); }
 
   // Kangaroo (public-key puzzles). k = { qx, qy (64 hex), start, width (hex), dpBits, jumps: [3 x 512 hex: tables 1, 2, 3]
   // (app/src/kangaroo.js) }. A restarted worker
@@ -129,6 +139,7 @@ class NativeEngine extends EventEmitter {
     const ok = k && H64.test(k.qx) && H64.test(k.qy) && HX.test(k.start) && HX.test(k.width) && Number.isInteger(k.dpBits) && k.dpBits >= 0 && k.dpBits <= 40 &&
       Array.isArray(k.jumps) && k.jumps.length === 3 * 512 && k.jumps.every((j) => J.test(j) && /[1-9a-f]/i.test(j));
     if (!ok) throw new Error('invalid kangaroo parameters');
+    this._unpause();
     const duty = Number.isInteger(throttle) && throttle >= 1 && throttle <= 100 ? throttle : 100;
     this.kind = 'kangaroo'; this.kangaroo = k; this.desiredDuty = duty;
     this.desired = this._kangarooLine();
@@ -146,6 +157,7 @@ class NativeEngine extends EventEmitter {
     if (this.kind === 'puzzle') throw new Error('The puzzle search is running. Stop it first: the GPU runs one search at a time.');
     if (this.kind === 'vanity') throw new Error('A vanity search is already running.');
     const duty = Number.isInteger(throttle) && throttle >= 1 && throttle <= 100 ? throttle : 100;
+    this._unpause();
     if (plan && plan.type === 'p2wpkh') {
       // bc1q: mode 1 = one prefix window (+ optional parity rows), mode 3 = parity rows only
       const wins = Array.isArray(plan.windows) ? plan.windows : null, rows = Array.isArray(plan.rows) ? plan.rows : null;

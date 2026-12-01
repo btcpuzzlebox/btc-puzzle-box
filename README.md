@@ -95,10 +95,11 @@ Tray menu: show/hide, status, vanity search, claim drill and claim key, Options�
 - **Auto-start on launch** needs a saved valid payout address. The app re-syncs it from
   the page, so it can never use an outdated address; if the page address is cleared or
   invalid, auto-start turns itself off.
-- **Battery and heat guard** (CUDA engine, both on by default, both can be switched off in Options): on battery every
+- **Battery and heat guard** (native engine, both on by default, both can be switched off in Options): on battery every
   GPU pauses and carries on when the charger is back, and the computer may then sleep; a GPU that reaches the
   temperature limit (75, 80, 85 or 90 °C; 85 by default) pauses until it is 10 °C cooler. The search itself goes on,
-  so nothing is lost; the GPU list says "Paused: on battery" or "Cooling down", and so does the tray.
+  so nothing is lost: a kangaroo search is held in place, its kangaroos waiting in GPU memory, and carries on from
+  where it was; the GPU list says "Paused: on battery" or "Cooling down", and so does the tray.
 - **Launch at login** uses Windows' own login item, and on Ubuntu writes `~/.config/autostart/btc-puzzle-box.desktop`
   (it starts hidden).
 - **If a key is found** the window is raised and a critical notification is shown. Quit asks

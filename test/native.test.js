@@ -89,3 +89,40 @@ test('the GPU worker is built for RTX 20, 30 and 40 (+ PTX for newer cards) and 
   assert.match(mk, /^build\/puzzlebox-cuda: \$\(SRC\) Makefile build\/flags\.cuda$/m);
   assert.match(mk, /^build\/puzzlebox-cpu: \$\(SRC\) Makefile build\/flags\.cpu$/m);
 });
+
+// pause/resume (the heat and battery guard on a kangaroo search), against a fake worker that records what it is sent
+const { EventEmitter } = require('node:events');
+function fakeSpawner() {
+  const procs = [];
+  const spawnFn = () => {
+    const p = new EventEmitter(); p.lines = [];
+    p.stdout = new EventEmitter(); p.stderr = new EventEmitter();
+    p.stdin = { writable: true, on() {}, write: (l) => { p.lines.push(...String(l).split('\n').filter(Boolean)); } };
+    p.kill = () => {};
+    p.say = (m) => p.stdout.emit('data', JSON.stringify(m) + '\n');
+    procs.push(p); return p;
+  };
+  return { spawnFn, procs };
+}
+const KP = { qx: '1'.repeat(64), qy: '2'.repeat(64), start: '8000000000', width: '8000000000', dpBits: 8, jumps: Array(3 * 512).fill('1f') };
+test('pause holds only a kangaroo search; a restarted worker gets its search and the pause again; a new search lifts it', async () => {
+  const { spawnFn, procs } = fakeSpawner();
+  const eng = new NativeEngine({ bin: 'w', spawnFn, backoffMs: 1, log: quiet });
+  const ready = eng.start(); procs[0].say({ ev: 'ready', gpu: 'fake', selftest: 'ok', threads: 4 }); await ready;
+  eng.startSearch({ rangeStart: '400', rangeEnd: '7ff', pkh: 'f'.repeat(40) });
+  assert.equal(eng.pause(), false, 'a puzzle scan is not paused (the pool stops it instead)');
+  eng.startKangaroo(KP, 100);
+  assert.equal(eng.pause(), true); eng.pause();
+  assert.deepEqual(procs[0].lines.map((l) => l.split(' ')[0]), ['start', 'kangaroo', 'pause'], 'one pause line, however often it is asked');
+  procs[0].emit('exit', 4, null);   // the worker crashes while paused
+  await new Promise((r) => setTimeout(r, 30));
+  procs[1].say({ ev: 'ready', gpu: 'fake', selftest: 'ok', threads: 4 });
+  assert.deepEqual(procs[1].lines.map((l) => l.split(' ')[0]), ['kangaroo', 'pause'], 'resumed, and still held');
+  eng.resume();
+  eng.startKangaroo(KP, 100);   // already unpaused: nothing extra
+  assert.deepEqual(procs[1].lines.map((l) => l.split(' ')[0]), ['kangaroo', 'pause', 'resume', 'kangaroo']);
+  eng.pause(); eng.stopSearch();
+  eng.startSearch({ rangeStart: '400', rangeEnd: '7ff', pkh: 'f'.repeat(40) });
+  assert.deepEqual(procs[1].lines.slice(-4).map((l) => l.split(' ')[0]), ['pause', 'stop', 'resume', 'start'], 'a new search never starts held');
+  eng.closing = true;
+});

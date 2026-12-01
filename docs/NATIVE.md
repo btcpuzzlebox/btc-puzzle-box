@@ -116,3 +116,10 @@ memory and PCI bus id).
   readings, so it works on AMD GPUs too; Intel GPUs have no reading yet and are never paused for heat. Each GPU can be switched off or on and given its own GPU load, also mid-search;
   "Default" follows the default GPU load in the Options tab. At least one GPU stays on. Settings are kept in `config.json`
   under `gpus`.
+- The battery and heat guard (`electron/power-guard.js`) holds a GPU through `EnginePool.setHolds`. A puzzle scan or
+  vanity search on that GPU is stopped and started again (it samples at random, so nothing is lost). A kangaroo search
+  is paused in place instead (`pause` / `resume` on the worker's stdin): the herd stays in GPU memory and the worker
+  reports `kpaused`, then `kprogress` with `"paused":true` (its speed is the average over the last 15 s, pauses
+  included, so it falls while paused), then `kresumed`. Stopping it would throw the
+  herd away, and with it every walk since its last distinguished point; on a big puzzle that is nearly all of them,
+  because a merge of two walks is only seen once both reach the next distinguished point (about 2^dp jumps later).

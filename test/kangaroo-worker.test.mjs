@@ -45,6 +45,59 @@ test("the worker's walk finds a random key in a 36-bit range (checked by the ref
   assert.equal(await found, k);
 });
 
+// The heat and battery guard pause a kangaroo search instead of stopping it: a stop would throw the herd away, and with
+// it every walk since its last distinguished point (on a big puzzle, nearly all of it).
+test("pause keeps the herd: no new herd, no jumps while paused, and the key is still found through many pauses", { skip: !have && "build first", timeout: 120000 }, async (t) => {
+  const W = worker(); t.after(() => W.quit());
+  await W.next((m) => m.ev === "ready");
+  const start = 1n << 35n, end = (1n << 36n) - 1n;
+  const k = start + BigInt("0x" + randomBytes(8).toString("hex")) % (end - start + 1n), Q = scalarMul(k);
+  const p = kangarooParams({ start, end, kangaroos: 64 * 32 });
+  const store = new DpStore({ Q, centre: p.centre, paramsId: p.paramsId });
+  let readies = 0, done = false;
+  const found = new Promise((res) => W.on((m) => {
+    if (m.ev === "kready") readies++;
+    if (m.ev !== "dp") return;
+    const r = store.add({ x: m.x, type: m.t ? "wild" : "tame", dist: m.d });
+    if (r && r.same) W.send(`kreseed ${m.i}`);
+    if (r && r.key) { done = true; res(r.key); }
+  }));
+  W.send(line(Q, start, p));
+  await W.next((m) => m.ev === "kready");
+  // the first pause, checked closely: acknowledged, progress goes on with the jump count frozen
+  await W.next((m) => m.ev === "kprogress");
+  W.send("pause");
+  await W.next((m) => m.ev === "kpaused");
+  const p1 = await W.next((m) => m.ev === "kprogress" && m.paused === true);
+  const p2 = await W.next((m) => m.ev === "kprogress" && m.paused === true);
+  assert.equal(p2.jumps, p1.jumps, "no jumps while paused");
+  assert.ok(p2.rate <= p1.rate, "the speed is the average over 15 s, so a pause brings it down");
+  W.send("resume");
+  await W.next((m) => m.ev === "kresumed");
+  const p3 = await W.next((m) => m.ev === "kprogress" && !m.paused && BigInt(m.jumps) > BigInt(p1.jumps));
+  assert.ok(BigInt(p3.jumps) > BigInt(p1.jumps), "the count carries on from where it was");
+  // then pause and resume every 150 ms until the key turns up
+  (async () => { while (!done) { W.send("pause"); await new Promise((r) => setTimeout(r, 150)); W.send("resume"); await new Promise((r) => setTimeout(r, 150)); } })();
+  assert.equal(await found, k);
+  assert.equal(readies, 1, "one herd for the whole search");
+  W.send("resume"); W.send("stop");
+  const st = await W.next((m) => m.ev === "stopped");
+  assert.equal(st.reason, "stop");
+});
+test("a stop ends a paused search", { skip: !have && "build first", timeout: 60000 }, async (t) => {
+  const W = worker(); t.after(() => W.quit());
+  await W.next((m) => m.ev === "ready");
+  const start = 1n << 35n, end = (1n << 36n) - 1n, Q = scalarMul(start + 5n), p = kangarooParams({ start, end, kangaroos: 2048 });
+  W.send(line(Q, start, p));
+  await W.next((m) => m.ev === "kready");
+  W.send("pause");
+  await W.next((m) => m.ev === "kpaused");
+  W.send("stop");
+  const st = await W.next((m) => m.ev === "stopped");
+  assert.equal(st.kind, "kangaroo"); assert.equal(st.reason, "stop");
+  W.send("resume");
+});
+
 test("bad kangaroo commands are refused; a stop ends the session", { skip: !have && "build first", timeout: 60000 }, async (t) => {
   const W = worker(); t.after(() => W.quit());
   await W.next((m) => m.ev === "ready");
