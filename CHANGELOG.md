@@ -9,6 +9,12 @@ the version number.
 The first public release.
 
 - The first tab is called **Search**; the puzzle you chose is named inside it.
+- Search tab: **Start search** sits right under the payout address, with a found key or claim progress shown just
+  below it; where the prize goes, and saving your claim key, follow after. The claim key notice is shorter, with the
+  file's location behind "Where is the key file?".
+- Live figures and the GPU list sit side by side under both columns: keys per second, checked this session and time to
+  an even chance, with the engine's working figures under **Details**.
+- Vanity tab: the example prefix and suffix read as hints, not as entries.
 - Before your first search, the search record shows one line instead of an empty bar and five empty figures. Its
   figures, once there are some, sit in one table row.
 - The odds are said once, plainly: the race says which GPU and engine each bar is, and the FAQ agrees with it.

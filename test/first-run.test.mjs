@@ -37,7 +37,7 @@ test("Start refuses an address that fails its checksum, and says so under the fi
 
 test("the desktop app swaps browser wording for its own; FAQ text fits both", () => {
   const swapped = [...html.matchAll(/data-desktop="([^"]+)"/g)].map((m) => m[1]);
-  assert.ok(swapped.length >= 4);
+  assert.ok(swapped.length >= 3);   // the safety note above Start is gone (the FAQ says it)
   for (const t of swapped) assert.ok(!/browser|WebGPU/i.test(t), t);
   assert.match(page, /for \(const el of document\.querySelectorAll\("\[data-desktop\]"\)\) el\.textContent = el\.dataset\.desktop;/);
   assert.match(page, /const DESKTOP_APP = typeof window !== "undefined" && !!window\.puzzleboxApp;/);
@@ -57,7 +57,9 @@ test("the GPU engine did not start: its own card and a restart button (never bro
 test("kangaroo puzzles count jumps; scan-only tiles go", () => {
   assert.match(html, /data-kangaroo="Jumps per second">Keys per second/);
   assert.match(html, /data-kangaroo="Jumps this session">Checked this session/);
-  assert.equal((html.match(/data-scan-only/g) || []).length, 3);
+  // time to an even chance, and the Details toggle with keys per dispatch and the current chunk
+  assert.equal((html.match(/data-scan-only/g) || []).length, 4);
+  assert.match(html, /<details class="live-details" data-scan-only>/);
   assert.match(page, /if \(KANGAROO\) \{\s*for \(const el of document\.querySelectorAll\("\[data-kangaroo\]"\)\)/);
 });
 

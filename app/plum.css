@@ -446,3 +446,50 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
   .about { padding: 20px 16px 36px; }
   .about-links > div { grid-template-columns: 1fr; }
 }
+
+/* ---- Search tab, desktop review: Start under the payout field, the prize box after it, Live and the GPUs full width ---- */
+/* Live and the GPU list (or the kangaroo panel) side by side under both columns; one column when only Live shows */
+.live-wide {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; align-items: start;
+  max-width: 1240px; margin: 0 auto; padding: 0 20px 24px;
+}
+.live-wide:not(:has(#gpu-panel:not([hidden]), #kangaroo-panel:not([hidden]))) { grid-template-columns: minmax(0, 1fr); }
+.live-wide > #tab-pause-notice, .live-wide > #install-cta { grid-column: 1 / -1; margin-top: 12px; }
+.live-col > .telemetry-title:first-child, .live-col > section > .telemetry-title:first-child { margin-top: 0; }
+.live-col #gpu-panel, .live-col #kangaroo-panel { margin-top: 0; }
+#panel-puzzle:has(#gpu-status:not([hidden])) .live-wide { display: none; }   /* with the rest of the right column */
+@media (max-width: 900px) { .live-wide { grid-template-columns: minmax(0, 1fr); gap: 18px; } }
+@media (max-width: 640px) { .live-wide { padding: 0 16px 20px; } }
+
+/* three figures in one row (two for a kangaroo search) */
+#telemetry { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+#telemetry .metric:nth-child(even), #telemetry .metric:nth-child(n+3) { border-left: 0; border-top: 0; }
+#telemetry .metric + .metric { border-left: 1px solid var(--line); }
+@media (max-width: 640px) { #telemetry .metric + .metric { border-left: 0; border-top: 1px solid var(--line); } }
+
+/* the engine's working figures, closed by default */
+.live-details { margin-top: 8px; }
+.live-details > summary { display: inline-flex; gap: 6px; padding: 4px 0; font: 600 13px/1.3 var(--font-body); color: var(--muted); cursor: pointer; list-style: none; }
+.live-details > summary::-webkit-details-marker { display: none; }
+.live-details > summary::after { content: "+"; color: var(--accent); }
+.live-details[open] > summary::after { content: "−"; }
+.live-details > summary:hover { color: var(--text); }
+.live-details-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-top: 6px; border-radius: var(--r-card); background: var(--sunk); overflow: hidden; }
+.live-details-grid .metric { background: none; border: 0; border-radius: 0; padding: 10px 14px; }
+.live-details-grid .metric + .metric { border-left: 1px solid var(--line); }
+#panel-puzzle:has(#gpu-panel:not([hidden])) .metric-gpu { display: none; }   /* the GPU list already says it */
+
+/* alerts sit right under Start now */
+.pane-right > #result-banner:not([hidden]), .pane-right > #solved-alert:not([hidden]), .pane-right > #claim-status:not([hidden]) { margin-top: 12px; }
+
+/* claim key notice: the file path behind a toggle */
+.ckey-where { margin: 8px 0 10px; }
+.ckey-where > summary { font-size: 13px; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; width: fit-content; }
+.ckey-where code { display: block; margin-top: 6px; overflow-wrap: anywhere; }
+.ckey-where p { margin: 6px 0 0; }
+
+/* ---- Vanity tab: placeholders read as hints, not entries; the case option lines up with its box ---- */
+.v-input input::placeholder { color: var(--muted); opacity: 0.55; font-weight: 400; }
+.v-ci { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font: 500 14px/1.4 var(--font-body); color: var(--text); }
+.v-ci input { width: 16px; height: 16px; margin: 0; }
+.live-col .gpu-name { white-space: normal; overflow-wrap: anywhere; }   /* half width: wrap the GPU's name instead of cutting it */
