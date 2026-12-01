@@ -11,6 +11,7 @@ const { startServer } = require('./server');
 const { initialStatus, reduceStatus, redact, formatRate, GPU_FAILURE_RE, parseClaimLine, claimNotification } = require('./status');
 const { isValidBitcoinAddress } = require('./address');
 const { EnginePool, listDevices, readGpuSensors } = require('./engine-pool');
+const { createPowerGuard, TEMP_LIMITS } = require('./power-guard');
 const { KangarooRunner } = require('./kangaroo-runner');
 const { runClaimDrill } = require('./claim-drill');
 const { createClaimStore } = require('./claim-store');
@@ -352,7 +353,15 @@ async function startNativeEngine() {
     log: (l) => console.log(redact(l)),
   });
   native.engine.setThrottle(cfg.throttle);
-  const pollSensors = () => readGpuSensors({ ownPids: native.engine ? native.engine.ownPids() : [] }).then((s) => native.engine && native.engine.setSensors(s));
+  // the power guard (electron/power-guard.js) reads the power source and the temperatures nvidia-smi gives every 3 s
+  try { onBattery = !!powerMonitor.isOnBatteryPower(); } catch { onBattery = false; }
+  powerMonitor.on('on-battery', () => { onBattery = true; applyGuard(); });
+  powerMonitor.on('on-ac', () => { onBattery = false; applyGuard(); });
+  const pollSensors = () => readGpuSensors({ ownPids: native.engine ? native.engine.ownPids() : [] }).then((s) => {
+    if (!native.engine) return;
+    native.engine.setSensors(s);
+    applyGuard();
+  });
   pollSensors(); setInterval(pollSensors, 3000).unref();
   native.runner = new KangarooRunner({ pool: native.engine, dir: path.join(app.getPath('userData'), 'kangaroo'), log: (l) => console.log(redact(l)) });
   // public-key puzzles: the main process's own copy of the on-chain data (app/src/puzzle-table.js), never the page's
@@ -574,6 +583,25 @@ function startClaims() {
   handle('claim:dismiss', (id, reason) => claims.dismiss(String(id), reason));
 }
 
+// ---------------------------------------------------------------- power guard (battery and heat)
+// Which GPUs hold off searching right now: all of them on battery, a hot one until it is 10 °C cooler. The engine pool
+// stops a held GPU's work and starts it again when the hold lifts; the search goes on. CUDA engine only.
+const guard = createPowerGuard({ pauseOnBattery: cfg.pauseOnBattery, tempLimit: cfg.tempLimit });
+let onBattery = false;
+const batteryPause = () => useNative && cfg.pauseOnBattery && onBattery;
+function applyGuard() {
+  if (!native.engine) return;
+  const temps = Object.fromEntries(native.engine.gpuList().map((g) => [g.index, g.sensors && typeof g.sensors.tempC === 'number' ? g.sensors.tempC : null]));
+  if (native.engine.setHolds(guard.decide({ onBattery, temps }))) refresh();
+}
+// what the tray says while the guard holds GPUs back (null: nothing held)
+function guardText() {
+  if (batteryPause()) return 'Paused: on battery (carries on when the charger is back)';
+  const hot = native.engine ? native.engine.gpuList().filter((g) => g.hold === 'heat') : [];
+  if (!hot.length) return null;
+  return `Cooling down: ${hot.map((g) => `GPU ${g.index}${g.sensors && g.sensors.tempC != null ? ` at ${g.sensors.tempC} °C` : ''}`).join(', ')}`;
+}
+
 // ---------------------------------------------------------------- settings (the Options tab)
 // The page reads and changes the app's settings through these calls; the tray only opens the tab. Engine and GPU mode
 // are used from the next start, and so is GPU load with the WebGPU engine (it reads it when the page loads): they are
@@ -588,6 +616,8 @@ function settingsState() {
   if (!useNative && pageGpuLoad !== null && cfg.throttle !== pageGpuLoad) restartNeeded.push('gpuLoad');
   return {
     autoStartSearch: !!cfg.autoStartSearch, startHidden: !!cfg.startHidden, launchAtLogin: loginAutostartOn(), keepAwake: !!cfg.keepAwake,
+    pauseOnBattery: guard.settings().pauseOnBattery, tempLimit: guard.settings().tempLimit, tempLimits: TEMP_LIMITS,
+    guardAvailable: useNative, onBattery, guardNote: useNative ? guardText() : null,
     gpuLoad: cfg.throttle, gpuLoads: GPU_LOADS, gpuLoadLive: useNative,
     engine: savedEngine(), engineRunning: useNative ? 'native' : 'webgpu', engineFixed: !!process.env.PUZZLEBOX_ENGINE,
     nativeAvailable: !!nativeBin, nativeFailed: fallbackNow,
@@ -604,6 +634,11 @@ async function changeSetting(key, value) {
     case 'startHidden': cfg.startHidden = bool(); save(); break;
     case 'launchAtLogin': r = setLoginAutostart(bool()); break;
     case 'keepAwake': cfg.keepAwake = bool(); save(); break;
+    case 'pauseOnBattery': cfg.pauseOnBattery = guard.configure({ pauseOnBattery: bool() }).pauseOnBattery; save(); applyGuard(); break;
+    case 'tempLimit':
+      if (!(value === 0 || TEMP_LIMITS.includes(value))) throw new Error('tempLimit: not one of the offered values');
+      cfg.tempLimit = guard.configure({ tempLimit: value }).tempLimit; save(); applyGuard();
+      break;
     case 'gpuLoad':
       if (!GPU_LOADS.includes(value)) throw new Error('gpuLoad: not one of the offered values');
       cfg.throttle = value; save();
@@ -652,7 +687,7 @@ function statusText() {
   if (ct) return ct;
   if (status.hit) return 'KEY FOUND: open the window';
   switch (status.phase) {
-    case 'searching': return `Searching${status.rate ? ` · ${formatRate(status.rate)}` : ''}`;
+    case 'searching': return guardText() || `Searching${status.rate ? ` · ${formatRate(status.rate)}` : ''}`;
     case 'checking': return 'Checking GPU…';
     case 'ready': return 'Ready: press Start in the window';
     case 'stopped': return 'Stopped';
@@ -691,7 +726,7 @@ function refresh() {
   ]));
 
   // a claim in progress always keeps the computer awake, whatever the keep-awake setting
-  const wantBlock = (searching && cfg.keepAwake) || claimBusy;
+  const wantBlock = (searching && cfg.keepAwake && !batteryPause()) || claimBusy;   // paused on battery: the laptop may sleep
   if (wantBlock && blockerId === null) blockerId = powerSaveBlocker.start('prevent-app-suspension');
   else if (!wantBlock && blockerId !== null) { powerSaveBlocker.stop(blockerId); blockerId = null; }
 }

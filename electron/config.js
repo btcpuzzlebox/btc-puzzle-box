@@ -8,6 +8,8 @@ const DEFAULTS = {
   startHidden: false,     // launch straight to the tray
   throttle: 100,          // GPU duty cycle, percent
   keepAwake: true,        // block system suspend while searching
+  pauseOnBattery: true,   // power guard: GPUs hold off while on battery (CUDA engine)
+  tempLimit: 85,          // power guard: a GPU at this many °C holds until 10 °C cooler; 0 = off
   port: 0,                // preferred local port (keeps the app's localStorage origin stable)
   trayHintShown: false,
   engine: 'auto',         // 'auto' | 'native' | 'webgpu'

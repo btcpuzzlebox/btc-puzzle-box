@@ -519,6 +519,18 @@
           <label for="opt-keepAwake">Keep the computer awake</label>
           <p class="opt-help" id="opt-keepAwake-help">Stops it going to sleep while a search runs. A prize claim always keeps it awake.</p>
         </div>
+        <!-- Power guard (electron/power-guard.js), CUDA engine only: options.js shows these when the app reports it. -->
+        <div class="opt" id="opt-guard-battery" hidden>
+          <input type="checkbox" id="opt-pauseOnBattery" aria-describedby="opt-pauseOnBattery-help">
+          <label for="opt-pauseOnBattery">Pause on battery</label>
+          <p class="opt-help" id="opt-pauseOnBattery-help">When the charger is unplugged, the search pauses, and it carries on when the charger is back. Nothing is lost.</p>
+        </div>
+        <fieldset class="opt-choice" id="opt-guard-heat" aria-describedby="opt-tempLimit-help" hidden>
+          <legend>Temperature limit</legend>
+          <div class="seg" id="opt-tempLimit"></div>
+          <p class="opt-help" id="opt-tempLimit-help">A GPU that gets this hot pauses until it is 10 °C cooler, then carries on. Off leaves it to the GPU's own protection.</p>
+        </fieldset>
+        <p class="opt-now" id="opt-guard-now" hidden></p>
         <fieldset class="opt-choice" aria-describedby="opt-gpuLoad-help">
           <legend>Default GPU load</legend>
           <div class="seg" id="opt-gpuLoad"></div>

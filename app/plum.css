@@ -493,3 +493,7 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .v-ci { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font: 500 14px/1.4 var(--font-body); color: var(--text); }
 .v-ci input { width: 16px; height: 16px; margin: 0; }
 .live-col .gpu-name { white-space: normal; overflow-wrap: anywhere; }   /* half width: wrap the GPU's name instead of cutting it */
+
+/* power guard: a GPU held off on battery or while it cools down */
+.gpu-state[data-state="hold-battery"], .gpu-state[data-state="hold-heat"] { color: var(--accent); background: rgba(240, 180, 60, 0.12); }
+#opt-guard-now { margin: 10px 0 0; }

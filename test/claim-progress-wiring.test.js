@@ -22,7 +22,8 @@ test('main: nothing cuts a claim in progress short', () => {
   assert.match(main, /const relaunch = \(\) => \{\s*if \(claims && claims\.busy\(\)\)/, 'relaunch waits');
   assert.match(main, /if \(relaunchPending && !claims\.busy\(\)\) \{ relaunchPending = false; relaunch\(\)/, 'and happens once accepted');
   assert.match(main, /if \(claims && claims\.busy\(\)\) throw new Error\('A prize claim is in progress/, 'no claim key restore');
-  assert.match(main, /const wantBlock = \(searching && cfg\.keepAwake\) \|\| claimBusy;/, 'kept awake');
+  // a claim in progress always keeps the computer awake, also on battery (only the search lets go there)
+  assert.match(main, /const wantBlock = \(searching && cfg\.keepAwake && !batteryPause\(\)\) \|\| claimBusy;/, 'kept awake');
   const q = main.slice(main.indexOf("app.on('before-quit'"), main.indexOf("app.on('window-all-closed'"));
   assert.match(q, /Keep running', 'Quit anyway'/); assert.match(q, /Go back', 'Really quit'/); assert.match(q, /second !== 1\) \{ e\.preventDefault\(\)/);
   assert.match(main, /powerMonitor\.on\('resume', \(\) => claims\.tick\(\)\)/, 'after sleep');

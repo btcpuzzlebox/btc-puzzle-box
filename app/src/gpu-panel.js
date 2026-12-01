@@ -55,8 +55,10 @@ export const initGpuPanel = async (api = globalThis.puzzleboxNative, root = docu
       p.name.textContent = `${g.index} · ${g.name}`;
       if (document.activeElement !== p.on) p.on.checked = !!g.enabled;
       p.on.disabled = busy;
-      const st = g.running ? "searching" : g.state;
-      p.badge.textContent = st === "searching" ? "Searching" : STATE_TEXT[st] || st;
+      // held by the power guard (electron/power-guard.js): on battery, or cooling down
+      const st = g.running ? "searching" : g.enabled && g.hold ? `hold-${g.hold}` : g.state;
+      const temp = g.sensors && g.sensors.tempC != null ? `: ${g.sensors.tempC} °C` : "";
+      p.badge.textContent = st === "searching" ? "Searching" : st === "hold-battery" ? "Paused: on battery" : st === "hold-heat" ? `Cooling down${temp}` : STATE_TEXT[st] || st;
       p.badge.dataset.state = st;
       if (document.activeElement !== p.duty) p.duty.value = g.dutyOwn ? String(g.duty) : "";
       const def = Number.isInteger(g.defaultDuty) ? g.defaultDuty : g.dutyOwn ? null : g.duty;   // the default GPU load (Options)

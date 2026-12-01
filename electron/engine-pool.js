@@ -110,7 +110,8 @@ class EnginePool extends EventEmitter {
     this.gpus = devices.map((d) => {
       const s = settings[d.index] || {};
       return { ...d, enabled: s.enabled !== false, duty: Number.isInteger(s.duty) ? clampDuty(s.duty) : null,
-               engine: null, state: 'off', error: null, rate: 0, total: 0n, last: 0n, running: false, sensors: null };
+               engine: null, state: 'off', error: null, rate: 0, total: 0n, last: 0n, running: false, sensors: null,
+               hold: null };   // 'battery' | 'heat' | null: held off by the power guard (setHolds)
     });
     this.kind = null;          // 'puzzle' | 'vanity' | null, like NativeEngine
     this.session = null;       // { kind, params } of the running search
@@ -136,7 +137,7 @@ class EnginePool extends EventEmitter {
       if (g.engine !== e) return;
       g.state = 'ready'; g.info = info;
       if (!this.info) { this.info = this._info(); this._settle(null, this.info); } else this.info = this._info();
-      if (this.session && g.enabled) this._startOn(g);     // joined a running search
+      if (this.session && g.enabled && !g.hold) this._startOn(g);     // joined a running search
       this._emitStats(true);
     }).catch(() => { /* reported through the permanent fatal event */ });
   }
@@ -169,7 +170,7 @@ class EnginePool extends EventEmitter {
   gpuList() {
     return this.gpus.map((g) => ({ index: g.index, name: g.name, memMB: g.memMB, pci: g.pci, enabled: g.enabled,
       duty: g.duty === null ? this.globalDuty : g.duty, dutyOwn: g.duty !== null, defaultDuty: this.globalDuty, state: g.enabled ? g.state : 'disabled', error: g.error,
-      rate: g.running ? g.rate : 0, total: g.total.toString(), running: g.running, sensors: g.sensors,
+      rate: g.running ? g.rate : 0, total: g.total.toString(), running: g.running, sensors: g.sensors, hold: g.hold,
       slow: g.running ? explainSlowdown(g.sensors) : [] }));
   }
 
@@ -188,7 +189,7 @@ class EnginePool extends EventEmitter {
     if (change.enabled === true && !g.enabled) {
       g.enabled = true;
       if (!g.engine || g.state === 'failed') this._spawn(g);
-      else if (this.session) this._startOn(g);
+      else if (this.session && !g.hold) this._startOn(g);
     } else if (change.enabled === false && g.enabled) {
       g.enabled = false;
       if (g.engine && g.running) { g.running = false; g.rate = 0; g.engine.stopSearch(); }
@@ -207,8 +208,25 @@ class EnginePool extends EventEmitter {
     this._emitStats(true);
   }
 
+  // A hold (electron/power-guard.js: on battery, or too hot) stops a GPU's work for now and starts it again when the hold
+  // lifts. Unlike switching a GPU off, nothing is saved and the search goes on: with the other GPUs, or, if every GPU is
+  // held, it waits. holds = { [gpu index]: 'battery' | 'heat' | null }; a GPU not named keeps its hold.
+  setHolds(holds = {}) {
+    let changed = false;
+    for (const g of this.gpus) {
+      if (!(g.index in holds)) continue;
+      const r = holds[g.index] === 'battery' || holds[g.index] === 'heat' ? holds[g.index] : null;
+      if (r === g.hold) continue;
+      g.hold = r; changed = true;
+      if (r && g.engine && g.running) { g.running = false; g.rate = 0; g.engine.stopSearch(); }
+      else if (!r && this.session && g.enabled && g.engine && g.state === 'ready' && !g.running) this._startOn(g);
+    }
+    if (changed) this._emitStats(true);
+    return changed;
+  }
+
   // GPUs that can take part in a search right now
-  _active() { return this.gpus.filter((g) => g.enabled && g.engine && g.state === 'ready'); }
+  _active() { return this.gpus.filter((g) => g.enabled && g.engine && g.state === 'ready' && !g.hold); }
 
   // ---------------------------------------------------------------- searches
   startSearch(params) {
@@ -266,6 +284,14 @@ class EnginePool extends EventEmitter {
   stopSearch() {
     const s = this.session; this.session = null;
     const running = this.gpus.filter((g) => g.running && g.engine);
+    if (!running.length && s) {
+      // a search with no GPU at work (every GPU held by the power guard, or none left): it ends here, at once
+      this.kind = null; this._stopping = null;
+      this.emit('event', { ev: 'stopped', reason: 'stop', ...(s.kind === 'vanity' ? { kind: 'vanity', found: this.vanityFound } : {}), ...(s.kind === 'kangaroo' ? { kind: 'kangaroo' } : {}),
+                           total: this.sessionTotal.toString() }, s.kind);
+      this._emitStats(true);
+      return;
+    }
     if (!running.length) {
       // nothing to wait for: answer like an idle worker would
       this.kind = null;

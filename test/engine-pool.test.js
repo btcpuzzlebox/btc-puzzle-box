@@ -99,6 +99,49 @@ test('GPUs can be switched off and on mid-search; at least one always stays on; 
   assert.deepEqual(saved.at(-1), { 0: { enabled: false }, 1: { enabled: false }, 2: { enabled: true } });
 });
 
+test('power guard holds: a held GPU stops and rejoins when the hold lifts; nothing is saved; the search goes on', async () => {
+  const saved = [];
+  const { pool, engines, last } = mk({ onSettings: (s) => saved.push(s) });
+  await pool.start(); await tick();
+  pool.startSearch(P);
+  assert.equal(pool.setHolds({ 1: 'heat' }), true);
+  assert.equal(engines[1].calls.at(-1)[0], 'stop', 'the hot GPU stops');
+  assert.equal(pool.gpuList()[1].hold, 'heat'); assert.equal(pool.gpuList()[1].enabled, true, 'still on: a hold is not a setting');
+  assert.deepEqual(saved, [], 'nothing saved');
+  engines[0].say({ ev: 'progress', total: '100', rate: 10 });
+  engines[1].say({ ev: 'progress', total: '999', rate: 99 });   // late progress from the held GPU does not count
+  assert.equal(last('progress').m.total, '100');
+  assert.equal(pool.setHolds({ 1: 'heat' }), false, 'the same hold again changes nothing');
+  pool.setHolds({ 1: null });
+  assert.equal(starts(engines[1]), 2, 'cooled down: rejoins the running search');
+  assert.equal(pool.gpuList()[1].hold, null);
+});
+
+test('every GPU held (on battery): the search waits; Stop ends it at once; a new search starts nowhere until the hold lifts', async () => {
+  const { pool, engines, last } = mk();
+  await pool.start(); await tick();
+  pool.startSearch(P);
+  pool.setHolds({ 0: 'battery', 1: 'battery', 2: 'battery' });
+  assert.ok(engines.every((e) => e.calls.at(-1)[0] === 'stop'));
+  pool.stopSearch();
+  assert.equal(last('stopped').m.reason, 'stop', 'Stop is answered at once, not after a timeout');
+  pool.startSearch(P);
+  assert.deepEqual(engines.map(starts), [1, 1, 1], 'held: not started');
+  pool.setHolds({ 0: null, 1: null, 2: null });
+  assert.deepEqual(engines.map(starts), [2, 2, 2], 'back on the charger: every GPU starts');
+});
+
+test('a held GPU that becomes ready or is switched on does not start until its hold lifts', async () => {
+  const { pool, engines } = mk({ settings: { 1: { enabled: false } } });
+  await pool.start(); await tick();
+  pool.startSearch(P);
+  pool.setHolds({ 1: 'heat' });
+  pool.configure(1, { enabled: true }); await tick();
+  assert.equal(starts(engines[1]), 0, 'ready, but held');
+  pool.setHolds({ 1: null });
+  assert.equal(starts(engines[1]), 1);
+});
+
 test('a GPU switched off in the settings is not started; switching it on starts its worker', async () => {
   const { pool, engines } = mk({ settings: { 1: { enabled: false } } });
   await pool.start(); await tick();

@@ -82,13 +82,17 @@ Windows, in `~/.config/BTC Puzzle Box/` on Ubuntu.
    tooltip shows the current rate.
 
 Options tab (the tray's "Options…" opens it): start the search automatically, start hidden in the tray, start at
-login, keep the computer awake while searching, default GPU load (10 to 100 %), engine, and with the WebGPU engine the
-GPU mode and `chrome://gpu`. Changes are saved at once; engine and GPU mode apply after "Restart to apply".
+login, keep the computer awake while searching, pause on battery and a temperature limit (CUDA engine), default GPU
+load (10 to 100 %), engine, and with the WebGPU engine the GPU mode and `chrome://gpu`. Changes are saved at once; engine and GPU mode apply after "Restart to apply".
 Tray menu: show/hide, status, vanity search, claim drill and claim key, Options…, quit.
 
 - **Auto-start on launch** needs a saved valid payout address. The app re-syncs it from
   the page, so it can never use an outdated address; if the page address is cleared or
   invalid, auto-start turns itself off.
+- **Battery and heat guard** (CUDA engine, both on by default, both can be switched off in Options): on battery every
+  GPU pauses and carries on when the charger is back, and the computer may then sleep; a GPU that reaches the
+  temperature limit (75, 80, 85 or 90 °C; 85 by default) pauses until it is 10 °C cooler. The search itself goes on,
+  so nothing is lost; the GPU list says "Paused: on battery" or "Cooling down", and so does the tray.
 - **Launch at login** uses Windows' own login item, and on Ubuntu writes `~/.config/autostart/btc-puzzle-box.desktop`
   (it starts hidden).
 - **If a key is found** the window is raised and a critical notification is shown. Quit asks

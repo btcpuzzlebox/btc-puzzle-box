@@ -90,6 +90,13 @@ const flatten = (items) => items.flatMap((i) => (i.submenu ? [i, ...flatten(i.su
   { const r = await rec.handlers['settings:set'](okSender, 'gpuLoad', 50); assert.equal(r.state.gpuLoad, 50);
     assert.deepEqual(r.state.restartNeeded, mode === 'webgpu' ? ['gpuLoad'] : [], 'GPU load: live with native, after a restart with WebGPU'); }
   await assert.rejects(async () => rec.handlers['settings:set'](okSender, 'gpuLoad', 33), /not one of/);
+  // the power guard: on by default (pause on battery, 85 °C), both can be switched off; offered with the CUDA engine only
+  assert.equal(st.pauseOnBattery, true); assert.equal(st.tempLimit, 85); assert.deepEqual(st.tempLimits, [75, 80, 85, 90]);
+  assert.equal(st.guardAvailable, mode !== 'webgpu');
+  { const r = await rec.handlers['settings:set'](okSender, 'pauseOnBattery', false); assert.equal(r.state.pauseOnBattery, false); }
+  { const r = await rec.handlers['settings:set'](okSender, 'tempLimit', 0); assert.equal(r.state.tempLimit, 0, 'off'); }
+  { const r = await rec.handlers['settings:set'](okSender, 'tempLimit', 80); assert.equal(r.state.tempLimit, 80); }
+  await assert.rejects(async () => rec.handlers['settings:set'](okSender, 'tempLimit', 87), /not one of/);
   await assert.rejects(async () => rec.handlers['settings:set'](okSender, 'pay', 'x'), /unknown setting/);
   // PUZZLEBOX_ENGINE (set above) pins the engine: Options shows it as fixed, and a saved choice never asks for a restart
   assert.equal(st.engineFixed, true, 'engine pinned by PUZZLEBOX_ENGINE');

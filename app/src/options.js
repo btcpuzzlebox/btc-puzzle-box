@@ -9,7 +9,7 @@ import { showTab } from "./tabs.js";
 const api = typeof window !== "undefined" ? window.puzzleboxSettings : undefined;
 const $ = (id) => document.getElementById(id);
 const PAYOUT_KEY = "puzzlecrack.payout";
-const CHECKS = ["autoStartSearch", "startHidden", "launchAtLogin", "keepAwake"];
+const CHECKS = ["autoStartSearch", "startHidden", "launchAtLogin", "keepAwake", "pauseOnBattery"];
 const RESTART_NAMES = { engine: "The engine change", gpuMode: "The GPU mode change", gpuLoad: "The new GPU load" };
 const ENGINE_NAMES = { native: "native CUDA", webgpu: "WebGPU" };
 
@@ -40,6 +40,18 @@ function buildGpuLoad(s) {
   }
 }
 
+function buildTempLimits(s) {
+  const box = $("opt-tempLimit");
+  if (box.childElementCount || !Array.isArray(s.tempLimits)) return;
+  for (const n of [...s.tempLimits, 0]) {
+    const id = `opt-tempLimit-${n}`;
+    const input = Object.assign(document.createElement("input"), { type: "radio", name: "tempLimit", id, value: String(n) });
+    const label = Object.assign(document.createElement("label"), { htmlFor: id, textContent: n ? `${n} °C` : "Off" });
+    input.addEventListener("change", () => { if (input.checked) change("tempLimit", n); });
+    box.append(input, label);
+  }
+}
+
 function buildGpuModes(s) {
   const sel = $("opt-gpuMode");
   if (sel.options.length || !s.gpuModes.length) return;
@@ -51,7 +63,15 @@ async function render(s) {
   state = s;
   buildGpuLoad(s);
   buildGpuModes(s);
+  buildTempLimits(s);
   for (const k of CHECKS) $(`opt-${k}`).checked = !!s[k];
+
+  // the power guard: CUDA engine only; what it is holding back right now, in one line
+  $("opt-guard-battery").hidden = $("opt-guard-heat").hidden = !s.guardAvailable;
+  $("opt-pauseOnBattery").disabled = busy;
+  for (const r of document.querySelectorAll('input[name="tempLimit"]')) { r.checked = Number(r.value) === s.tempLimit; r.disabled = busy; }
+  $("opt-guard-now").hidden = !(s.guardAvailable && s.guardNote);
+  $("opt-guard-now").textContent = s.guardNote ? `Right now: ${s.guardNote}.` : "";
 
   // auto-start pays the payout address, so it cannot be turned on without a valid one
   const okPay = await payoutValid();

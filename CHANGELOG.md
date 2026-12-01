@@ -4,6 +4,15 @@ What changed in each release, for people who use the app. The release script (`n
 section for the version it releases as the GitHub release notes, so write it before releasing: rename *Unreleased* to
 the version number.
 
+## Unreleased
+
+- **Battery and heat guard** (CUDA engine), in Options under *While searching*, both on by default and both can be
+  switched off: **Pause on battery** pauses every GPU while the charger is unplugged and carries on when it is back,
+  and the computer may then sleep; **Temperature limit** (75, 80, 85 or 90 °C, or Off; 85 by default) pauses a GPU
+  that gets that hot until it is 10 °C cooler. The search itself goes on, so nothing is lost. The GPU list and the
+  tray say "Paused: on battery" or "Cooling down".
+- Stop answers at once when every GPU is paused.
+
 ## 4.30.0
 
 The first public release.
