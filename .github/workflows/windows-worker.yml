@@ -16,7 +16,7 @@ jobs:
       CUDA_VERSION: "12.4.1"
       CUDA_SHORT: "12.4"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install CUDA (compiler and runtime only)
         shell: pwsh
         run: |
@@ -45,7 +45,7 @@ jobs:
           cl /nologo /O2 /std:c++17 /EHsc /TP unit_test.cpp /Fe:unit_test.exe || exit /b 1
           unit_test.exe vectors.txt || exit /b 1
           python protocol_test.py ..\build\puzzlebox-cpu.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: puzzlebox-cuda-windows
           path: native/build/puzzlebox-cuda.exe
