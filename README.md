@@ -2,12 +2,12 @@
 
 [![Tests](https://github.com/btcpuzzlebox/btc-puzzle-box/actions/workflows/test.yml/badge.svg)](https://github.com/btcpuzzlebox/btc-puzzle-box/actions/workflows/test.yml)
 
-A free desktop app for Ubuntu and Windows that searches the 2015 Bitcoin puzzles on your NVIDIA graphics card. If it
+A free desktop app for Windows and Ubuntu that searches the 2015 Bitcoin puzzles on your NVIDIA graphics card. If it
 ever finds a key, it builds the claim on your computer and sends the whole prize, privately, to your own address.
 
 - **Web page:** <https://btcpuzzlebox.github.io/btc-puzzle-box/>
-- **Download:** the [latest release](https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest) (`.deb`, AppImage,
-  Windows installer and zip, with signed checksums)
+- **Download:** the [latest release](https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest) (Windows installer and zip,
+  `.deb` and AppImage, with signed checksums)
 - **What changed:** [CHANGELOG.md](CHANGELOG.md)
 
 The odds are tiny: most people who run it will never find a key, and the electricity is real. Read
@@ -22,57 +22,61 @@ paying the whole prize, minus the network fee, to **your own** address. Read *Li
 the odds are tiny.
 
 **What you need**
-- Ubuntu 24.04 or newer (64-bit).
-- An NVIDIA graphics card, RTX 20 series or newer, with the NVIDIA driver installed (`nvidia-smi` should list it).
-  Without one the app can still search through WebGPU, much more slowly.
+- Windows 10 or 11, or Ubuntu 24.04 or newer (64-bit).
+- An NVIDIA graphics card, RTX 20 series or newer, with the NVIDIA driver installed. Without one the app can still
+  search through WebGPU, much more slowly.
 - A Bitcoin address of your own for the payout (`1…`, `3…`, `bc1q…` or `bc1p…`).
 
-**Install**
-1. Download `btc-puzzle-box_<version>_amd64.deb` and `SHA256SUMS` from the Releases page.
-2. Check the download is intact (and, if `SHA256SUMS.asc` is there, that it was signed by the project key):
+## Install on Windows
+
+The Windows build is a preview: it does the same as the Ubuntu one but has had less use.
+
+1. From the [latest release](https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest), download the installer
+   `btc-puzzle-box-<version>-setup.exe` (or `btc-puzzle-box-<version>-win-x64.zip` to run it without installing), plus
+   `SHA256SUMS` and `SHA256SUMS.asc`.
+2. Check the download is intact. In PowerShell, in the download folder, compare the hash with the file's line in
+   `SHA256SUMS`:
+   ```powershell
+   Get-FileHash .\btc-puzzle-box-<version>-setup.exe
+   Select-String setup.exe .\SHA256SUMS
+   ```
+   With [Gpg4win](https://www.gpg4win.org/) you can also check the signature: `gpg --verify SHA256SUMS.asc SHA256SUMS`
+   (the project key and its fingerprint are in [SECURITY.md](SECURITY.md)).
+3. Run the installer; you can choose where it goes. The app is not code-signed yet, so Windows SmartScreen warns about
+   an unknown publisher: choose **More info**, then **Run anyway**. With the zip, unzip it anywhere and run
+   `btc-puzzle-box.exe`.
+
+On Windows the claim key's private part is sealed to your Windows account, so copying its file by hand is no backup:
+use **Save a copy…**, which writes a copy you can restore on any computer.
+
+## Install on Ubuntu
+
+1. Check that `nvidia-smi` lists your graphics card.
+2. Download `btc-puzzle-box_<version>_amd64.deb`, `SHA256SUMS` and `SHA256SUMS.asc` from the
+   [latest release](https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest).
+3. Check the download is intact (and, if `SHA256SUMS.asc` is there, that it was signed by the project key):
    ```bash
    sha256sum --check --ignore-missing SHA256SUMS
    gpg --verify SHA256SUMS.asc SHA256SUMS
    ```
-3. Install it: `sudo apt install ./btc-puzzle-box_<version>_amd64.deb`, then start **BTC Puzzle Box** from the app menu.
+4. Install it: `sudo apt install ./btc-puzzle-box_<version>_amd64.deb`, then start **BTC Puzzle Box** from the app menu.
 
-**First start**
+## First start
+
 1. Enter your payout address. Start refuses to run without a valid one and says why, right under the field.
 2. Save a copy of your claim key ("Save a copy…" in the *Where the prize goes* box) to a USB stick or a password
    manager. It is the only way to open the encrypted backup copy of a claim if this computer dies.
-3. Press Start. Closing the window hides it to the tray; the search keeps going. Optionally run the claim drill
-   (tray menu) to check the claim code on your computer, offline and with no money involved.
+3. Press **Start search**. Closing the window hides it to the tray; the search keeps going. Optionally run the claim
+   drill (**Run claim drill** on the Search tab, or the tray menu) to check the claim code on your computer, offline
+   and with no money involved.
 
-Your data (settings, claim key, search records, any key found) stays in `~/.config/BTC Puzzle Box/`.
-
-## Windows (preview)
-
-A Windows build runs the WebGPU engine, plus the CUDA engine when its worker is included (see below); WebGPU alone
-is much slower than the CUDA engine on an NVIDIA card. Chromium reaches the GPU through Direct3D 12, so
-there are no GPU modes to pick. Start at login uses Windows' own login item. The build is not code-signed, so
-Windows SmartScreen warns about an unknown publisher.
-
-Build it on Ubuntu with `npm run dist:win`: `dist/btc-puzzle-box-<version>-win-x64.zip`, unzip it anywhere and run
-`btc-puzzle-box.exe`. `npm run dist:win:installer` makes an installer (`…-setup.exe`) and needs Wine
-(`sudo apt install wine64`).
-
-**CUDA engine on Windows:** the GitHub Actions job *Windows CUDA worker* builds `puzzlebox-cuda.exe` with MSVC and
-runs the worker's tests on an MSVC build. Put that file in `native/build/` before building the Windows packages and
-they include the CUDA engine (and vanity search); without it they are WebGPU only. Windows uses a portable 128-bit type
-in the worker (`native/src/u128.h`), about a quarter slower than Linux's; `make test U128=struct` runs the whole worker
-test suite on it here.
-
-**Claim key on Windows:** its private part is sealed with DPAPI, so only your Windows account on that computer can
-open the file. Copying the file by hand is no backup: use **Save a copy…**, which writes a copy you can restore anywhere.
-
-**Code signing:** unsigned, Windows SmartScreen warns about an unknown publisher. With a code-signing certificate
-(bought in the project's name), set `WIN_CSC_LINK` (path or base64 of the .pfx) and `WIN_CSC_KEY_PASSWORD` before
-`npm run dist:win:installer`, and electron-builder signs the installer and the app. Never commit the certificate.
+Your data (settings, claim key, search records, any key found) stays on your computer: in `%APPDATA%\BTC Puzzle Box\` on
+Windows, in `~/.config/BTC Puzzle Box/` on Ubuntu.
 
 ## Using it
 
 1. Enter your payout address in the app (it is saved and checksum-validated by the app).
-2. Wait for the GPU capability check, press **Start**.
+2. Wait for the GPU capability check, press **Start search**.
 3. Close or minimize the window: it goes to the tray. The tray icon shows state
    (grey idle, coloured ready, green dot searching, yellow dot error or key found) and the
    tooltip shows the current rate.
@@ -85,7 +89,8 @@ Tray menu: show/hide, status, vanity search, claim drill and claim key, Options�
 - **Auto-start on launch** needs a saved valid payout address. The app re-syncs it from
   the page, so it can never use an outdated address; if the page address is cleared or
   invalid, auto-start turns itself off.
-- **Launch at login** writes `~/.config/autostart/btc-puzzle-box.desktop` (starts hidden).
+- **Launch at login** uses Windows' own login item, and on Ubuntu writes `~/.config/autostart/btc-puzzle-box.desktop`
+  (it starts hidden).
 - **If a key is found** the window is raised and a critical notification is shown. Quit asks
   for confirmation in that case. The private key is never written to logs (redacted).
 - **No tray icon visible?** Ubuntu's AppIndicator extension must be enabled. Launching
@@ -187,6 +192,30 @@ will only run with `--no-sandbox` for the same reason, so prefer the .deb).
 
 Try from source without installing: `npm install && npm start` (starts with `--no-sandbox`;
 development only).
+
+### Windows build
+
+A Windows build runs the WebGPU engine, plus the CUDA engine when its worker is included (see below); WebGPU alone
+is much slower than the CUDA engine on an NVIDIA card. Chromium reaches the GPU through Direct3D 12, so
+there are no GPU modes to pick. Start at login uses Windows' own login item. The build is not code-signed, so
+Windows SmartScreen warns about an unknown publisher.
+
+Build it on Ubuntu with `npm run dist:win`: `dist/btc-puzzle-box-<version>-win-x64.zip`, unzip it anywhere and run
+`btc-puzzle-box.exe`. `npm run dist:win:installer` makes an installer (`…-setup.exe`) and needs Wine
+(`sudo apt install wine64`).
+
+**CUDA engine on Windows:** the GitHub Actions job *Windows CUDA worker* builds `puzzlebox-cuda.exe` with MSVC and
+runs the worker's tests on an MSVC build. Put that file in `native/build/` before building the Windows packages and
+they include the CUDA engine (and vanity search); without it they are WebGPU only. Windows uses a portable 128-bit type
+in the worker (`native/src/u128.h`), about a quarter slower than Linux's; `make test U128=struct` runs the whole worker
+test suite on it here.
+
+**Claim key on Windows:** its private part is sealed with DPAPI (Electron's safeStorage), so only the user's Windows
+account on that computer can open the file.
+
+**Code signing:** unsigned, Windows SmartScreen warns about an unknown publisher. With a code-signing certificate
+(bought in the project's name), set `WIN_CSC_LINK` (path or base64 of the .pfx) and `WIN_CSC_KEY_PASSWORD` before
+`npm run dist:win:installer`, and electron-builder signs the installer and the app. Never commit the certificate.
 
 ## GPU modes
 
