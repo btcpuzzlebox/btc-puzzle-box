@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#2a1b2e">
+<title>BTC Puzzle Box: search the Bitcoin puzzles on your GPU</title>
+<meta name="description" content="A free, open-source desktop app for Ubuntu and Windows that searches the 2015 Bitcoin puzzles on your NVIDIA graphics card and, if it finds a key, claims the prize privately to your own address.">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<!-- The site wears the app's own top bar: the brand, then tabs. Here the tabs jump to sections of this one page, and the
+     one you are reading is underlined (site.js). -->
+<header class="topbar">
+  <a class="brand-link" href="#overview" aria-label="BTC Puzzle Box, top of page">
+    <svg class="brand-mark" width="28" height="28" viewBox="66 44 380 436" aria-hidden="true"><defs><linearGradient id="bm-g" gradientUnits="userSpaceOnUse" x1="180" y1="150" x2="330" y2="400"><stop offset="0" stop-color="#fbe3a6"/><stop offset="1" stop-color="#f0b43c"/></linearGradient></defs><polygon points="87,164 256,262 256,457 87,360" fill="#f3e9f0" fill-opacity="0.22"/><polygon points="256,262 425,164 425,360 256,457" fill="#f3e9f0" fill-opacity="0.14"/><polygon points="256,67 425,164 256,262 87,164" fill="#f3e9f0" fill-opacity="0.34"/><g fill="url(#bm-g)" transform="translate(256 268) scale(0.9) translate(-266 -276)"><path fill-rule="evenodd" d="M196 196H284A37 37 0 0 1 284 270H196ZM236 220H280A16 16 0 0 1 280 252H236Z M196 270H292A43 43 0 0 1 292 356H196ZM236 290H292A21 21 0 0 1 292 332H236Z"/><rect x="212" y="170" width="16" height="30"/><rect x="250" y="170" width="16" height="30"/><rect x="212" y="352" width="16" height="30"/><rect x="250" y="352" width="16" height="30"/></g><g fill="none" stroke="#f3e9f0" stroke-width="30" stroke-linejoin="round"><polygon points="256,67 425,164 425,360 256,457 87,360 87,164"/></g></svg>
+    <span class="brand-name">BTC Puzzle Box</span>
+  </a>
+  <nav class="tabs" aria-label="Sections">
+    <a class="tab" href="#overview">Overview</a>
+    <a class="tab" href="#how">How it works</a>
+    <a class="tab" href="#safety">Safety</a>
+    <a class="tab" href="#install">Install</a>
+    <a class="tab" href="#about">About</a>
+  </nav>
+</header>
+
+<main id="main">
+
+<section id="overview" class="sec hero" aria-labelledby="hero-title">
+  <h1 id="hero-title">Point your graphics card at a Bitcoin puzzle.</h1>
+  <p class="hero-sub">BTC Puzzle Box is a free desktop app for Ubuntu and Windows that searches the 2015 Bitcoin puzzles on your NVIDIA GPU.
+    If it ever finds a key, it builds the claim on your computer and sends the whole prize to your own address, privately.</p>
+  <div class="hero-actions">
+    <a class="btn btn-primary" href="https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest">Download</a>
+    <a class="btn btn-secondary" href="#install">How to install</a>
+  </div>
+
+  <figure class="range" aria-labelledby="range-cap">
+    <p class="range-lead">Puzzle #71 hides its key among</p>
+    <p class="range-num" translate="no"><span>1,180,591,620,</span><span>717,411,303,424</span></p>
+    <figcaption id="range-cap" class="range-cap">keys, and 7.1 BTC waits for whoever finds the one that opens it.
+      A fast gaming GPU checks tens of millions of keys a second and would still need about 360,000 years for an even
+      chance. We say so plainly: most people who run this will never find a key.</figcaption>
+  </figure>
+</section>
+
+<section class="sec" aria-labelledby="features-title">
+  <h2 id="features-title">What the app does</h2>
+  <dl class="rows">
+    <div><dt>Native CUDA engine</dt><dd>Searches on NVIDIA cards, RTX 20 series or newer, with every GPU in the computer. Each GPU can have its own load.</dd></div>
+    <div><dt>WebGPU engine</dt><dd>For computers without an NVIDIA card. It works on more graphics cards, much more slowly.</dd></div>
+    <div><dt>Puzzles #71 to #120</dt><dd>Pick any puzzle that still holds a prize. Its address comes from the 2015 transaction that created the puzzles, checked against the chain.</dd></div>
+    <div><dt>Kangaroo mode</dt><dd>Puzzles #135 to #160 revealed their public keys, so Pollard's kangaroo needs far fewer steps. The work adds up across sessions and restarts.</dd></div>
+    <div><dt>Vanity addresses</dt><dd>Finds a Bitcoin address (<code>1…</code> or <code>bc1q…</code>) with the start or end you choose, and saves each key to its own file.</dd></div>
+    <div><dt>Search record</dt><dd>Keys checked across every session, their share of the range, and so the chance the key would have turned up by now.</dd></div>
+    <div><dt>Runs in the tray</dt><dd>Close the window and the search keeps going at full speed. The tray icon shows when it is searching.</dd></div>
+  </dl>
+</section>
+
+<section id="how" class="sec" aria-labelledby="how-title">
+  <h2 id="how-title">How it works</h2>
+  <ol class="steps">
+    <li><h3>Enter your payout address</h3><p>Any Bitcoin address of your own. There is no built-in address: Start refuses to run without a valid one.</p></li>
+    <li><h3>Press Start</h3><p>Your GPU checks keys from the puzzle's range. Close the window and it keeps searching from the tray.</p></li>
+    <li><h3>A key turns up</h3><p>The app checks it again on the CPU, saves a copy, and signs the claim on your computer.</p></li>
+    <li><h3>The prize goes to you</h3><p>The claim pays everything, minus the network fee, to your address in one output, and the app watches the chain until it confirms.</p></li>
+  </ol>
+  <p class="note">Want to see the claim work first? The claim drill runs the real claim code on a throwaway key, offline and with no money involved.</p>
+</section>
+
+<section id="safety" class="sec" aria-labelledby="safety-title">
+  <h2 id="safety-title">Your key stays yours</h2>
+  <p class="lede">A puzzle key is a race: once it is public, anyone can try to spend the prize first. So the app never shows it to the world.</p>
+  <dl class="rows">
+    <div><dt>The key stays here</dt><dd>A key found never leaves your computer. Signing happens on it, with nothing sent to a server.</dd></div>
+    <div><dt>Submitted privately</dt><dd>The claim goes to two private mining pools (Rebar Shield and MARA Slipstream), never the public mempool, where it could be front-run.</dd></div>
+    <div><dt>A backup copy, encrypted</dt><dd>If this computer dies mid-claim, an encrypted copy of the signed claim (never the key) waits on Nostr relays, readable only with your install's own claim key.</dd></div>
+    <div><dt>No account, no server</dt><dd>The app has no server of its own. To claim a prize it talks to public block explorers (mempool.space, blockstream.info), the two pools and Nostr relays. Nothing else leaves your computer.</dd></div>
+  </dl>
+</section>
+
+<section id="install" class="sec" aria-labelledby="install-title">
+  <h2 id="install-title">Install</h2>
+  <!-- One panel per system. site.js turns the two into a switch, set to the visitor's system; without it both show. -->
+  <div class="os-switch seg" role="tablist" aria-label="Your system" hidden>
+    <button type="button" role="tab" id="os-tab-linux" aria-controls="os-linux" aria-selected="true">Ubuntu</button>
+    <button type="button" role="tab" id="os-tab-windows" aria-controls="os-windows" aria-selected="false" tabindex="-1">Windows</button>
+  </div>
+
+  <div class="os-panel install" id="os-linux" role="tabpanel" aria-labelledby="os-tab-linux">
+    <div>
+      <h3 class="os-title">Ubuntu</h3>
+      <h3>What you need</h3>
+      <ul class="plain">
+        <li>Ubuntu 24.04 or newer, 64-bit.</li>
+        <li>An NVIDIA graphics card, RTX 20 series or newer, with its driver installed (<code>nvidia-smi</code> lists it). Without one the app still searches through WebGPU, much more slowly.</li>
+        <li>A Bitcoin address of your own for the payout (<code>1…</code>, <code>3…</code>, <code>bc1q…</code> or <code>bc1p…</code>).</li>
+      </ul>
+    </div>
+    <ol class="steps steps-compact">
+      <li><h3>Download</h3><p>Get <code>btc-puzzle-box_&lt;version&gt;_amd64.deb</code>, <code>SHA256SUMS</code> and <code>SHA256SUMS.asc</code> from the
+        <a href="https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest">latest release</a>.</p></li>
+      <li><h3>Check it</h3><p>Make sure the download is intact and signed by the project key:</p>
+        <pre><code>sha256sum --check --ignore-missing SHA256SUMS
+gpg --verify SHA256SUMS.asc SHA256SUMS</code></pre></li>
+      <li><h3>Install and start</h3>
+        <pre><code>sudo apt install ./btc-puzzle-box_&lt;version&gt;_amd64.deb</code></pre>
+        <p>Then start BTC Puzzle Box from the app menu, enter your payout address, and save a copy of your claim key to a USB stick or a password manager.</p></li>
+    </ol>
+  </div>
+
+  <div class="os-panel install" id="os-windows" role="tabpanel" aria-labelledby="os-tab-windows">
+    <div>
+      <h3 class="os-title">Windows</h3>
+      <h3>What you need</h3>
+      <ul class="plain">
+        <li>Windows 10 or 11, 64-bit.</li>
+        <li>An NVIDIA graphics card, RTX 20 series or newer, with its driver, for the CUDA engine. Without one the app searches through WebGPU (Direct3D 12), much more slowly.</li>
+        <li>A Bitcoin address of your own for the payout.</li>
+      </ul>
+      <p class="os-preview">The Windows build is a preview: it has had less use than the Ubuntu one.</p>
+    </div>
+    <ol class="steps steps-compact">
+      <li><h3>Download</h3><p>From the <a href="https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest">latest release</a>, get the installer
+        <code>btc-puzzle-box-&lt;version&gt;-setup.exe</code> (or <code>btc-puzzle-box-&lt;version&gt;-win-x64.zip</code> to run it without installing), plus <code>SHA256SUMS</code> and <code>SHA256SUMS.asc</code>.</p></li>
+      <li><h3>Check it</h3><p>In PowerShell, in your Downloads folder, compare the hash with the file's line in <code>SHA256SUMS</code>:</p>
+        <pre><code>Get-FileHash .\btc-puzzle-box-&lt;version&gt;-setup.exe
+Select-String setup.exe .\SHA256SUMS</code></pre>
+        <p>With <a href="https://www.gpg4win.org/">Gpg4win</a> you can also check the signature: <code>gpg --verify SHA256SUMS.asc SHA256SUMS</code>.</p></li>
+      <li><h3>Install and start</h3><p>Run the installer; you can choose where it goes. The app is not code-signed yet, so Windows SmartScreen warns about an unknown publisher: choose <strong>More info</strong>, then <strong>Run anyway</strong>. With the zip, unzip it anywhere and run <code>btc-puzzle-box.exe</code>.</p></li>
+      <li><h3>Back up your claim key</h3><p>On Windows the claim key is locked to your Windows account on that computer, so copying its file is no backup. Use <strong>Save a copy…</strong> in the app, which writes a copy you can restore anywhere.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section id="about" class="sec" aria-labelledby="about-title">
+  <h2 id="about-title">About</h2>
+  <dl class="rows rows-links">
+    <div><dt>Source code</dt><dd><a href="https://github.com/btcpuzzlebox/btc-puzzle-box">github.com/btcpuzzlebox/btc-puzzle-box</a></dd></div>
+    <div><dt>User guide</dt><dd><a href="https://github.com/btcpuzzlebox/btc-puzzle-box#for-users">Install, first start and everyday use</a></dd></div>
+    <div><dt>Contact</dt><dd><a href="mailto:btcpuzzlebox@proton.me">btcpuzzlebox@proton.me</a></dd></div>
+    <div><dt>License</dt><dd><a href="https://github.com/btcpuzzlebox/btc-puzzle-box/blob/main/LICENSE">MIT</a>, with no warranty. The odds are tiny and the electricity is real.</dd></div>
+  </dl>
+
+  <div class="tips" aria-labelledby="tips-title">
+    <h3 id="tips-title">Tips</h3>
+    <p>If the app is useful to you, a tip in Bitcoin keeps it going. Check the address in your wallet before you send.</p>
+    <div class="tip-box">
+      <img class="tip-qr" src="tip-qr.svg" width="148" height="148" alt="QR code of the tip address, for a phone wallet">
+      <div class="tip-side">
+        <p class="tip-addr" id="tip-address" translate="no">bc1qwertyu2y7g965wa83k7frlttghauu8esjk8taa</p>
+        <button type="button" class="btn btn-secondary" id="copy-tip-address">Copy address</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <p>BTC Puzzle Box is open source under the MIT License. It is not affiliated with the creator of the Bitcoin puzzles.</p>
+</footer>
+
+<script src="site.js" defer></script>
+</body>
+</html>

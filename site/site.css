@@ -1,0 +1,161 @@
+/* BTC Puzzle Box site: the app's Plum night look (app/plum.css) on a page of its own. Dark aubergine, warm pink-white
+   type, saffron for what matters. One loud thing: the size of puzzle #71's range, set large in the hero. Everything
+   else is quiet rows and rules, like the app's About and Options tabs. */
+
+@font-face {
+  font-family: 'Bricolage Grotesque'; font-style: normal; font-weight: 200 800; font-display: swap;
+  src: url(fonts/bricolage-grotesque-latin.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono'; font-style: normal; font-weight: 100 800; font-display: swap;
+  src: url(fonts/jetbrains-mono-latin.woff2) format('woff2');
+}
+
+:root {
+  --bg: #2a1b2e;
+  --sunk: #22152a;
+  --deep: #1a1020;
+  --text: #f3e9f0;
+  --soft: #d8c8d5;
+  --muted: #b9a3b7;
+  --accent: #f0b43c;
+  --ink: #2a1b2e;
+  --line: #46324b;
+  --line-strong: #5f4866;
+  --r-card: 12px;
+  --r-ctl: 8px;
+  --font: 'Bricolage Grotesque', system-ui, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); font: 400 16px/1.6 var(--font); -webkit-font-smoothing: antialiased; }
+::selection { background: var(--accent); color: var(--ink); }
+a { color: var(--accent); text-underline-offset: 3px; }
+a:hover { color: var(--text); }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+code { font: 500 0.88em/1 var(--mono); color: var(--soft); }
+.skip-link { position: absolute; left: 12px; top: -48px; z-index: 10; padding: 10px 14px; border-radius: var(--r-ctl); background: var(--accent); color: var(--ink); font-weight: 700; text-decoration: none; }
+.skip-link:focus { top: 12px; }
+
+/* ---- Top bar: the app's, with tabs that jump to sections ---- */
+.topbar {
+  position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px 28px; flex-wrap: wrap;
+  padding: 14px max(20px, calc((100% - 1000px) / 2)); background: var(--bg); border-bottom: 1px solid var(--line);
+}
+.brand-link { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; }
+.brand-mark { width: 30px; height: 30px; flex: 0 0 auto; }
+.brand-mark > polygon { fill: var(--text); }
+.brand-mark > g[fill^="url"] { fill: var(--accent); }
+.brand-mark > g[stroke] { stroke: var(--accent); }
+.brand-name { font: 700 18px/1 var(--font); letter-spacing: -0.01em; white-space: nowrap; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px 22px; }
+.tab { position: relative; padding: 6px 2px; font: 600 15px/1 var(--font); color: var(--muted); text-decoration: none; }
+.tab:hover { color: var(--text); }
+.tab[aria-current="true"] { color: var(--text); }
+.tab[aria-current="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -15px; height: 2px; border-radius: 2px 2px 0 0; background: var(--accent); }
+
+/* ---- Sections ---- */
+main { max-width: 1000px; margin: 0 auto; padding: 0 20px; }
+.sec { padding: 56px 0 8px; }
+.sec h2 { margin: 0 0 18px; font: 700 28px/1.2 var(--font); letter-spacing: -0.02em; }
+.sec h3 { margin: 0; font: 700 17px/1.35 var(--font); }
+.lede { margin: 0 0 18px; max-width: 64ch; font-size: 17px; color: var(--soft); }
+.note { margin: 22px 0 0; max-width: 70ch; padding: 14px 16px; border-radius: var(--r-card); background: var(--sunk); font-size: 15px; color: var(--soft); }
+
+/* ---- Hero ---- */
+.hero { padding-top: 64px; }
+.hero h1 { margin: 0; max-width: 18ch; font: 800 clamp(38px, 6vw, 62px)/1.04 var(--font); letter-spacing: -0.035em; }
+.hero-sub { margin: 20px 0 0; max-width: 60ch; font-size: 18px; line-height: 1.6; color: var(--soft); }
+.hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; padding: 12px 20px; border-radius: var(--r-ctl);
+  font: 700 15px/1 var(--font); text-decoration: none; cursor: pointer;
+}
+.btn-primary { background: var(--accent); color: var(--ink); border: 1px solid var(--accent); }
+.btn-primary:hover { color: var(--ink); filter: brightness(1.07); }
+.btn-secondary { background: transparent; color: var(--text); border: 1px solid var(--muted); }
+.btn-secondary:hover { background: var(--sunk); border-color: var(--text); color: var(--text); }
+
+/* the one loud thing: how many keys the answer hides among */
+.range { margin: 56px 0 0; padding: 28px 28px 26px; border-radius: var(--r-card); background: var(--deep); box-shadow: inset 3px 0 0 var(--accent); }
+.range-lead { margin: 0 0 10px; font: 600 16px/1.3 var(--font); color: var(--soft); }
+.range-num { margin: 0; font: 700 clamp(24px, 5vw, 50px)/1.1 var(--mono); letter-spacing: -0.02em; color: var(--accent); font-variant-numeric: tabular-nums; }
+.range-num span { display: inline-block; }
+.range-cap { margin: 14px 0 0; max-width: 66ch; font-size: 15px; line-height: 1.6; color: var(--muted); }
+
+/* ---- Rows: label left, text right, hairline between (the app's About tab) ---- */
+.rows { margin: 0; border-top: 1px solid var(--line); }
+.rows > div { display: grid; grid-template-columns: 13rem 1fr; gap: 4px 24px; padding: 15px 0; border-bottom: 1px solid var(--line); }
+.rows dt { font: 700 16px/1.45 var(--font); color: var(--text); }
+.rows dd { margin: 0; max-width: 62ch; font-size: 15px; line-height: 1.6; color: var(--soft); }
+.rows-links dt { font-weight: 500; color: var(--muted); }
+.rows-links a { font-weight: 600; }
+
+/* ---- Steps: a real sequence, so numbered ---- */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 26px 28px; counter-reset: step; }
+.steps > li { counter-increment: step; position: relative; min-width: 0; padding-top: 44px; }
+.steps > li::before {
+  content: counter(step); position: absolute; top: 0; left: 0; display: grid; place-items: center; width: 30px; height: 30px;
+  border-radius: 50%; background: var(--sunk); color: var(--accent); font: 700 14px/1 var(--font);
+}
+.steps p { margin: 6px 0 0; font-size: 15px; line-height: 1.6; color: var(--soft); }
+.steps-compact { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+.steps-compact > li { padding: 0 0 0 46px; }
+pre { margin: 10px 0 0; padding: 12px 14px; overflow-x: auto; border-radius: var(--r-ctl); background: var(--deep); }
+pre code { font: 500 13px/1.6 var(--mono); color: var(--text); }
+
+.install { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 28px 40px; align-items: start; }
+.install h3 { margin-bottom: 8px; }
+.plain { margin: 0; padding-left: 18px; }
+.plain li { margin: 0 0 8px; font-size: 15px; line-height: 1.6; color: var(--soft); }
+
+/* ---- Install: Ubuntu | Windows, a segmented switch like the app's GPU load ---- */
+.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r-ctl); overflow: hidden; }
+.seg button { padding: 9px 18px; border: 0; background: none; font: 600 15px/1 var(--font); color: var(--soft); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line-strong); }
+.seg button:hover { background: var(--sunk); color: var(--text); }
+.seg button[aria-selected="true"] { background: var(--accent); color: var(--ink); }
+.seg button:focus-visible { outline: 2px solid var(--text); outline-offset: -3px; }
+.os-switch { margin: 0 0 24px; }
+.os-panel + .os-panel { margin-top: 40px; }
+.js-os .os-panel + .os-panel { margin-top: 0; }
+.js-os .os-title { display: none; }
+.os-title { margin-bottom: 14px !important; font-size: 21px !important; color: var(--accent); }
+.os-preview { margin: 14px 0 0; font-size: 14px; color: var(--muted); }
+.os-panel[hidden] { display: none; }
+
+/* ---- Tips: the app's About tab ---- */
+.tips { margin-top: 36px; max-width: 720px; }
+.tips > p { margin: 6px 0 0; max-width: 60ch; font-size: 15px; color: var(--muted); }
+.tip-box { display: flex; flex-wrap: wrap; align-items: center; gap: 18px 24px; margin-top: 16px; padding: 18px; border-radius: var(--r-card); background: var(--deep); }
+.tip-qr { flex: 0 0 auto; display: block; width: 148px; height: 148px; border-radius: 6px; image-rendering: pixelated; }
+.tip-side { flex: 1 1 240px; min-width: 0; }
+.tip-addr { margin: 0 0 14px; font: 600 15px/1.5 var(--mono); color: var(--accent); user-select: all; overflow-wrap: anywhere; }
+.tip-addr span { margin-right: 0.9ch; }
+.tip-addr span:last-child { margin-right: 0; }
+.tip-addr span:nth-of-type(even) { color: var(--text); }
+.tip-side .btn { padding: 10px 16px; font-size: 14px; }
+
+.foot { max-width: 1000px; margin: 64px auto 0; padding: 22px 20px 40px; border-top: 1px solid var(--line); }
+.foot p { margin: 0; font-size: 14px; color: var(--muted); }
+
+@media (max-width: 760px) {
+  .install { grid-template-columns: minmax(0, 1fr); }
+  .rows > div { grid-template-columns: 1fr; }
+  .sec { padding-top: 44px; }
+  .range { padding: 22px 18px; }
+}
+@media (max-width: 560px) {
+  /* one row of tabs under the brand, swiped sideways, so the sticky bar stays short */
+  .topbar { padding: 10px 16px 0; gap: 6px; }
+  .tabs { flex-wrap: nowrap; width: 100%; gap: 18px; overflow-x: auto; scrollbar-width: none; }
+  .tab { flex: 0 0 auto; padding: 8px 2px 12px; white-space: nowrap; }
+  .tab[aria-current="true"]::after { bottom: 0; }
+  html { scroll-padding-top: 96px; }
+  main { padding: 0 16px; }
+  .hero { padding-top: 40px; }
+}
