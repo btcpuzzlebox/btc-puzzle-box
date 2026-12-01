@@ -751,7 +751,7 @@ app.whenReady().then(async () => {
     if (claimKey.damaged) notify('BTC Puzzle Box: the claim key file was damaged', `It was set aside as ${path.basename(claimKey.damaged)} and a new claim key was made. Save a copy of the new one.`, 'critical');
   } catch (e) { claimKey = null; console.error('[PuzzleBox] no claim key (the backup copy of a claim is off):', e.message); }
   const keySealed = () => { try { return !!(claimKey && claimKeyMod && claimKeyMod.isSealed(fs.readFileSync(claimKey.file, 'utf8'))); } catch { return false; } };
-  const install = () => ({ claimNpub: claimKey ? claimKey.npub : null, claimKeyFile: claimKey ? claimKey.file : null, claimKeySealed: keySealed(), claimKeyCopy: claimKey ? backupState(claimKey.file, keyIo()) : null });
+  const install = () => ({ version: app.getVersion(), claimNpub: claimKey ? claimKey.npub : null, claimKeyFile: claimKey ? claimKey.file : null, claimKeySealed: keySealed(), claimKeyCopy: claimKey ? backupState(claimKey.file, keyIo()) : null });
   try {
     web = await startServer({ root: WEB_ROOT, port: cfg.port, onLog: onLogLine, install });
   } catch {

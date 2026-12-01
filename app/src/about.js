@@ -22,3 +22,20 @@ if (addr) {
     });
   }
 }
+
+// The desktop app's version (electron/main.js serves it in /__install.json), with a link to its release notes.
+// In a plain browser there is no install, so the row stays hidden.
+(async () => {
+  const row = document.getElementById("about-version");
+  if (!row) return;
+  try {
+    const r = await fetch("/__install.json", { cache: "no-store" });
+    const v = r.ok ? (await r.json()).version : null;
+    if (typeof v !== "string" || !/^\d+\.\d+\.\d+$/.test(v)) return;
+    document.getElementById("about-version-num").textContent = v;
+    const notes = document.getElementById("about-version-notes");
+    notes.href = `https://github.com/btcpuzzlebox/btc-puzzle-box/releases/tag/v${v}`;
+    notes.textContent = `What's new in ${v}`;
+    row.hidden = false;
+  } catch { /* no version to show */ }
+})();

@@ -22,7 +22,7 @@ class FakeTray { setImage(i) { rec.trayIcons.push(i); } setToolTip(t) { rec.tips
 class FakeNotification { static isSupported() { return true; } constructor(o) { this.o = o; } show() { rec.notes.push(this.o); } }
 const fakeElectron = {
   app: {
-    requestSingleInstanceLock: () => true, exit() {}, quit() {}, relaunch() { rec.relaunches = (rec.relaunches || 0) + 1; }, getPath: () => userData,
+    requestSingleInstanceLock: () => true, getVersion: () => '9.9.9', exit() {}, quit() {}, relaunch() { rec.relaunches = (rec.relaunches || 0) + 1; }, getPath: () => userData,
     setPath: (k, v) => { rec.paths.push([k, v]); },
     disableHardwareAcceleration() { rec.hwAccelOff = true; },
     commandLine: { appendSwitch: (k, v) => rec.switches.push([k, v]) },
@@ -80,6 +80,8 @@ const flatten = (items) => items.flatMap((i) => (i.submenu ? [i, ...flatten(i.su
   for (const gone of ['Engine (restarts app)', 'GPU load', 'GPU mode', 'Start hidden in tray', 'Launch at login', 'Keep system awake while searching', 'Start search automatically on launch'])
     assert.ok(!labels.some((l) => l.startsWith(gone)), `tray has no "${gone}"`);
   const okSender = { senderFrame: { url: `${origin}/?console=1` } };
+  // the About tab shows the app's version: the local server gives it to the page
+  { const r = await fetch(`${origin}/__install.json`); assert.equal(r.status, 200); assert.equal((await r.json()).version, '9.9.9', 'version served to the page'); }
   await assert.rejects(async () => rec.handlers['settings:get']({ senderFrame: { url: 'https://evil.example/' } }), /untrusted/);
   const st = await rec.handlers['settings:get'](okSender);
   assert.equal(st.engineRunning, mode === 'webgpu' ? 'webgpu' : 'native');
