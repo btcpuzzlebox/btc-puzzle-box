@@ -246,8 +246,9 @@ It comes with **no warranty**. The Bitcoin puzzles are a public challenge with t
 this will never find a key, and the electricity it uses costs real money. The app never holds your money or
 anyone's private keys on a server. A key it finds stays on your computer, and the claim pays only the payout
 address you enter. To claim a prize it talks to public block explorers (mempool.space, blockstream.info), two
-private mining pools (Rebar Shield, MARA Slipstream) and Nostr relays (for the encrypted backup copy); nothing else
-leaves your computer. Use it at your own risk.
+private mining pools (Rebar Shield, MARA Slipstream) and Nostr relays (for the encrypted backup copy). Only when you
+press **Check for updates** on the About tab does it ask GitHub for the latest release. Nothing else leaves your
+computer. Use it at your own risk.
 
 ## Tips
 

@@ -1,3 +1,5 @@
+import { checkForUpdate, updateMessage } from "./update-check.js";
+
 // About tab: the tip address, set in groups of four so it can be checked against a wallet by eye, and a Copy button.
 // The groups are inline spans with no spaces between them, so selecting the address by hand copies it whole too.
 
@@ -23,8 +25,9 @@ if (addr) {
   }
 }
 
-// The desktop app's version (electron/main.js serves it in /__install.json), with a link to its release notes.
-// In a plain browser there is no install, so the row stays hidden.
+// The desktop app's version (electron/main.js serves it in /__install.json), with a link to its release notes and
+// "Check for updates", which asks GitHub only when it is pressed (app/src/update-check.js). In a plain browser there is
+// no install, so the row stays hidden.
 (async () => {
   const row = document.getElementById("about-version");
   if (!row) return;
@@ -36,6 +39,17 @@ if (addr) {
     const notes = document.getElementById("about-version-notes");
     notes.href = `https://github.com/btcpuzzlebox/btc-puzzle-box/releases/tag/v${v}`;
     notes.textContent = `What's new in ${v}`;
+    const btn = document.getElementById("about-update-check");
+    const box = document.getElementById("about-update"), text = document.getElementById("about-update-text"), link = document.getElementById("about-update-link");
+    btn.addEventListener("click", async () => {
+      btn.disabled = true; btn.textContent = "Checking…";
+      const r = await checkForUpdate({ current: v });
+      text.textContent = updateMessage(r, v);
+      link.hidden = r.state !== "newer";
+      if (r.state === "newer") { link.href = r.url; link.textContent = `Download ${r.latest}`; }
+      box.dataset.state = r.state; box.hidden = false;
+      btn.disabled = false; btn.textContent = "Check again";
+    });
     row.hidden = false;
   } catch { /* no version to show */ }
 })();

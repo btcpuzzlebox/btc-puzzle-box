@@ -6,6 +6,8 @@ the version number.
 
 ## Unreleased
 
+- **Check for updates** on the About tab, next to the version: it asks GitHub for the latest published release, only
+  when you press it, and offers the download if there is a newer one.
 - **Battery and heat guard** (CUDA engine), in Options under *While searching*, both on by default and both can be
   switched off: **Pause on battery** pauses every GPU while the charger is unplugged and carries on when it is back,
   and the computer may then sleep; **Temperature limit** (75, 80, 85 or 90 °C, or Off; 85 by default) pauses a GPU

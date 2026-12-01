@@ -582,7 +582,11 @@
     <dl class="about-links">
       <div id="about-version" hidden><!-- the desktop app's version (app/src/about.js, from /__install.json) -->
         <dt>Version</dt>
-        <dd><span id="about-version-num"></span> <a id="about-version-notes" href="https://github.com/btcpuzzlebox/btc-puzzle-box/releases" target="_blank" rel="noopener">What's new</a></dd>
+        <dd><span id="about-version-num"></span> <a id="about-version-notes" href="https://github.com/btcpuzzlebox/btc-puzzle-box/releases" target="_blank" rel="noopener">What's new</a>
+          <button type="button" class="btn-secondary" id="about-update-check">Check for updates</button>
+          <!-- asks GitHub for the latest release only when pressed (app/src/update-check.js) -->
+          <span class="about-update" id="about-update" role="status" aria-live="polite" hidden><span id="about-update-text"></span>
+            <a id="about-update-link" href="https://github.com/btcpuzzlebox/btc-puzzle-box/releases" target="_blank" rel="noopener" hidden>Download it</a></span></dd>
       </div>
       <div>
         <dt>Source code</dt>
