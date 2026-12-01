@@ -220,14 +220,14 @@ async function refreshBusy() {
   if (!api || !state.ready) return;
   try { const info = await api.info(); state.puzzleBusy = !!info.puzzleRunning; syncButtons(); } catch { /* engine news arrives as events */ }
 }
-// Stop puzzle search: presses the Puzzle tab's own Stop (its normal stop path), then waits for the GPU to be free.
+// Stop puzzle search: presses the Search tab's own Stop (its normal stop path), then waits for the GPU to be free.
 async function stopPuzzle() {
   const btn = $("stop-puzzle"), puzzleStop = document.getElementById("stop-search");
   btn.disabled = true; btn.textContent = "Stopping puzzle search…";
   if (puzzleStop && !puzzleStop.disabled) puzzleStop.click();
   for (let i = 0; i < 40 && state.puzzleBusy; i++) { await new Promise((r) => setTimeout(r, 500)); await refreshBusy(); }
   btn.disabled = false; btn.textContent = "Stop puzzle search";
-  if (state.puzzleBusy) say("The puzzle search did not stop. Stop it on the Puzzle tab, then try again.", true);
+  if (state.puzzleBusy) say("The puzzle search did not stop. Stop it on the Search tab, then try again.", true);
   else say("Puzzle search stopped. The GPU is free for a vanity search.");
 }
 

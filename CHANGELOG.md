@@ -4,9 +4,18 @@ What changed in each release, for people who use the app. The release script (`n
 section for the version it releases as the GitHub release notes, so write it before releasing: rename *Unreleased* to
 the version number.
 
-## Unreleased
+## 4.30.0
 
+The first public release.
+
+- The first tab is called **Search**; the puzzle you chose is named inside it.
+- Before your first search, the search record shows one line instead of an empty bar and five empty figures. Its
+  figures, once there are some, sit in one table row.
+- The odds are said once, plainly: the race says which GPU and engine each bar is, and the FAQ agrees with it.
+  "Good to know" is a list of questions that open on click.
 - About tab: shows the app's version, with a link to its release notes.
+- Hardening: the app ignores `NODE_OPTIONS` and debugger flags, and loads its code only from its own archive.
+- The font licence (SIL OFL 1.1) ships with the app.
 - A web page for the project, and a signed-download guide in SECURITY.md with the release key.
 
 ## 4.29.0

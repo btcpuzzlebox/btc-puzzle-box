@@ -45,7 +45,7 @@ test('vanity IPC goes to and is trusted from the main window, through the preloa
   assert.match(main, /getVanityWebContents: \(\) => \(win && !win\.isDestroyed\(\) \? win\.webContents : null\)/);
   for (const ch of ['vanity:info', 'vanity:start', 'vanity:stop', 'vanity:list', 'vanity:open-folder']) assert.ok(pre.includes(`'${ch}'`), ch);
 });
-test('the busy note stops the puzzle search with the Puzzle tab\'s own Stop, then waits for the GPU', () => {
+test('the busy note stops the puzzle search with the Search tab\'s own Stop, then waits for the GPU', () => {
   assert.match(panel('vanity'), /id="busy-puzzle"[\s\S]*id="stop-puzzle"[^>]*>Stop puzzle search</);
   assert.match(js, /\$\("stop-puzzle"\)\.addEventListener\("click", stopPuzzle\)/);
   assert.match(js, /document\.getElementById\("stop-search"\)/);
@@ -59,8 +59,8 @@ test('the address type reaches the main process (and only as one of two values)'
   assert.match(pre, /type: o\.type === 'p2wpkh' \? 'p2wpkh' : 'p2pkh'/);
   assert.match(js, /ignoreCase: type === "p2pkh" && \$\("ignore-case"\)\.checked/);
 });
-test('the Puzzle tab carries the chosen puzzle\'s name (set by puzzle-picker.js), not a separate label by the app name', () => {
-  assert.match(idx, /id="tab-puzzle"[^>]*><span id="brand-puzzle">Puzzle 71<\/span><\/button>/);
-  assert.equal((idx.match(/id="brand-puzzle"/g) || []).length, 1);
-  assert.match(R('app', 'src', 'puzzle-picker.js'), /setText\("brand-puzzle", `Puzzle \$\{n\}`\)/);
+test('the first tab has a fixed name, Search (the chosen puzzle is named inside the tab, not on it)', () => {
+  assert.match(idx, /id="tab-puzzle"[^>]*>Search<\/button>/);
+  assert.doesNotMatch(idx, /id="brand-puzzle"/);
+  assert.doesNotMatch(R('app', 'src', 'puzzle-picker.js'), /brand-puzzle/);
 });

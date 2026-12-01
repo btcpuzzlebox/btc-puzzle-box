@@ -35,12 +35,12 @@
     {
       "@type": "Question",
       "name": "What are the real odds?",
-      "acceptedAnswer": { "@type": "Answer", "text": "Astronomical, and we say so plainly. A fast gaming GPU checks tens of millions of keys a second and would still need about 360,000 years for an even chance. Even every Steam gamer searching at once would take about three days. Someone still has to win." }
+      "acceptedAnswer": { "@type": "Answer", "text": "Astronomical, and we say so plainly. A fast gaming GPU on the CUDA engine checks hundreds of millions of keys a second and would still need about 100,000 years for an even chance; through WebGPU, an RTX 3070 needs about 360,000. Someone still has to win." }
     },
     {
       "@type": "Question",
       "name": "How does this compare to real solving tools?",
-      "acceptedAnswer": { "@type": "Answer", "text": "BTC Puzzle Box is the easy way in, not the fast way. Dedicated GPU solvers run thousands of times faster, but they need a real rig, CUDA drivers, and the command line. BTC Puzzle Box's trade is different: no command line and no setup, just press Start and your GPU joins the draw. Slower per machine, zero effort to begin. None of them beats the math anyway." }
+      "acceptedAnswer": { "@type": "Answer", "text": "Command-line solvers can be tuned further and spread over many machines. BTC Puzzle Box puts a native CUDA engine, and Pollard's kangaroo for the puzzles with a known public key, behind one Start button, and handles the claim for you if a key turns up. None of them beats the math." }
     },
     {
       "@type": "Question",
@@ -64,7 +64,7 @@
   <!-- Tabs (app/src/tabs.js): one window, four panels; the URL hash names the open one (#puzzle, #vanity, #options, #about).
        A dot on a tab means its search is running, which it keeps doing while another tab is open. -->
   <nav class="tabs" role="tablist" aria-label="Sections">
-    <button type="button" class="tab" role="tab" id="tab-puzzle" aria-controls="panel-puzzle" aria-selected="true"><span id="brand-puzzle">Puzzle 71</span></button>
+    <button type="button" class="tab" role="tab" id="tab-puzzle" aria-controls="panel-puzzle" aria-selected="true">Search</button>
     <button type="button" class="tab" role="tab" id="tab-vanity" aria-controls="panel-vanity" aria-selected="false" tabindex="-1">Vanity</button>
     <button type="button" class="tab" role="tab" id="tab-options" aria-controls="panel-options" aria-selected="false" tabindex="-1">Options</button>
     <button type="button" class="tab" role="tab" id="tab-about" aria-controls="panel-about" aria-selected="false" tabindex="-1">About</button>
@@ -80,6 +80,8 @@
      and where in the range the searched chunks landed. -->
 <section id="coverage" class="hero-map" aria-labelledby="coverage-title">
   <h2 class="telemetry-title cov-head"><span id="coverage-title">Where you have searched</span><span id="coverage-puzzle" class="tt-brand"></span></h2>
+  <!-- before the first search on this puzzle: one line instead of an empty bar and five empty figures (main.js) -->
+  <p id="cov-empty" class="cov-empty-note" hidden>No search yet. Press Start search and your record builds here: the keys checked, how much of the range that is, and your chance so far.</p>
   <div class="cov-card">
     <div class="cov-stats">
       <div><span class="label">Keys checked</span><span class="cov-v" id="cov-keys">0</span></div>
@@ -107,22 +109,18 @@
     </div>
     <div class="prize" id="prize-amount">7.1 BTC</div>
     <div class="prize-sub">sits in a wallet built to be cracked.</div>
-    <p class="lede">The world's worst lottery. Someone still wins. Your GPU buys the tickets. No signup, no deposit, no pool.</p>
+    <p class="lede">Free, with no account and no deposit. Your graphics card guesses keys; find the one that opens the wallet and the whole prize is yours.</p>
 
-    <div class="stats">
-      <div><div class="stat-k">Prize</div><div class="stat-v" id="stat-pool">~7.1 BTC</div></div>
-      <div><div class="stat-k">Odds per key</div><div class="stat-v" id="stat-odds">1 in 2⁷⁰</div></div>
-    </div>
 
     <div class="steps">
       <div class="step"><span class="step-n">1</span><span><strong>Paste your address.</strong> It receives the whole prize if you win.</span></div>
-      <div class="step"><span class="step-n">2</span><span><strong>Press start.</strong> <span data-desktop="Your NVIDIA graphics card does the work.">Runs in your browser through WebGPU.</span></span></div>
-      <div class="step"><span class="step-n">3</span><span><strong>Win or don't.</strong> Odds are astronomical. The pot is real.</span></div>
+      <div class="step"><span class="step-n">2</span><span><strong>Press Start search.</strong> <span data-desktop="Your NVIDIA graphics card does the work.">Runs in your browser through WebGPU.</span></span></div>
+      <div class="step"><span class="step-n">3</span><span><strong>If it finds the key,</strong> the claim is built here and sent privately to your address.</span></div>
     </div>
 
     <details class="explainer">
       <summary>New here? What this actually is</summary>
-      <p>Back in 2015 someone locked some Bitcoin in a wallet and published the lock as a public puzzle for anyone to try. The key is one specific number out of a range so huge it is hard to picture. BTC Puzzle Box puts your computer to work guessing numbers, fast, right in this browser tab. Guess the key and the whole prize is yours. The odds are astronomical and we do not pretend otherwise, but the money is real and still unclaimed.</p>
+      <p>Back in 2015 someone locked some Bitcoin in a wallet and published the lock as a public puzzle for anyone to try. The key is one specific number out of a range so huge it is hard to picture. BTC Puzzle Box puts your computer to work guessing numbers, fast, right in this browser tab. Guess the key and the whole prize is yours. The money is real and still unclaimed; how long that takes is in the odds below.</p>
     </details>
   </div>
 
@@ -176,45 +174,8 @@
     </div>
     <p id="payout-help" class="field-help" aria-live="polite">Where the prize lands if you win. No wallet? Any wallet app gives you one free.</p>
 
-    <!-- Payout notice. Shown before Start so where the prize goes is clear up front. -->
-    <section id="disclosure">
-      <div id="disclosure-block">
-        <h2 class="disc-title">Where the prize goes</h2>
-        <div class="disc-row"><span>You get</span><strong>the whole prize, minus the network fee</strong></div>
-        <p class="disc-fine">On a hit, one signed transaction is built locally and <strong>automatically submitted through a private channel</strong> (never the public mempool). It sends everything to your payout address in a single output. Searching needs a valid payout address: there is no other destination. An encrypted backup copy of the signed transaction (never the key) goes to this install's own claim key.</p>
-        <!-- This install's claim key: where the encrypted backup copy of a claim goes (app/src/claim-setup.js). -->
-        <div id="ckey" class="ckey" hidden>
-          <div class="ckey-line"><span class="ckey-label">Backup copy:</span> <span id="ckey-status"></span> <button id="ckey-toggle" class="linklike" type="button" hidden></button></div>
-          <div id="ckey-setup" class="ckey-setup" hidden>
-            <p><strong>This install made its own claim key.</strong> If a key is ever found, an encrypted copy of the signed claim (never the key) goes to it, so the claim survives this computer failing at the wrong moment. Only the private part can open a copy, and it is only in this file:</p>
-            <code id="ckey-file"></code>
-            <p>Copy that file somewhere offline now (a USB stick, a password manager). Without it nobody can read a copy, you included.</p>
-            <p id="ckey-sealed" hidden>On Windows this file is locked to your Windows account, so a copy of the file itself opens nowhere else. Use <strong>Save a copy…</strong>: it writes a copy you can restore on any computer.</p>
-            <button id="ckey-save" class="btn-ghost drill-btn" type="button" hidden>Save a copy…</button>
-            <button id="ckey-ack" class="linklike" type="button">I've copied it myself</button>
-            <span id="ckey-msg" class="ckey-msg" role="status" aria-live="polite"></span>
-          </div>
-          <div id="ckey-copy" class="ckey-copy" hidden></div>
-          <div id="ckey-tools" class="ckey-tools" hidden>
-            <button id="ckey-read" class="linklike" type="button">Check for backup copies</button>
-            <button id="ckey-restore" class="linklike" type="button">Restore a saved key…</button>
-            <span id="ckey-tools-msg" class="ckey-tools-msg" role="status" aria-live="polite"></span>
-            <button id="ckey-report" class="linklike" type="button" hidden>Open report</button>
-          </div>
-        </div>
-        <!-- Claim drill (desktop app): the real claim code, offline, checked independently. -->
-        <div id="drill" class="drill" hidden>
-          <button id="drill-run" type="button" class="btn-ghost drill-btn">Run claim drill</button>
-          <span id="drill-result" class="drill-result" role="status" aria-live="polite">Rehearses the claim on this computer: real signing code, a throwaway key, no money, no network.</span>
-          <button id="drill-report" type="button" class="linklike" hidden>Open report</button>
-        </div>
-      </div>
-    </section>
-
-    <p class="safe-note" data-desktop="Free, and it never asks for your wallet: a key found stays on this computer, and only the signed claim to your payout address leaves it.">Free, and safe: it runs only in your browser and can't touch your files or wallet.</p>
-
     <div class="actions">
-      <button id="start-search" class="btn-primary" type="button" aria-describedby="start-hint" disabled>Start cracking</button>
+      <button id="start-search" class="btn-primary" type="button" aria-describedby="start-hint" disabled>Start search</button>
       <button id="stop-search" class="btn-secondary" type="button" disabled>Stop</button>
     </div>
 
@@ -238,18 +199,77 @@
       <button id="run-tests" class="btn-ghost" type="button" hidden>Run the check again</button>
     </section>
 
+    <!-- A found key, a solved puzzle and claim progress: right under Start, where the eye already is. -->
+    <div id="result-banner" role="alert" aria-live="assertive" aria-atomic="true" hidden></div>
+    <!-- Someone else solved the puzzle being searched (app/src/solved-watch.js): the search stops, the next puzzle is offered. -->
+    <div id="solved-alert" class="solved-alert" role="alert" hidden>
+      <p id="solved-text"></p>
+      <button id="solved-switch" type="button" class="btn-primary solved-switch" hidden></button>
+    </div>
+    <!-- Claim progress and claim-library notices. Deliberately NOT #result-banner: that stays reserved for found keys
+         and hard errors, because it is the one place the private key and the signed transaction are shown. -->
+    <div id="claim-status" role="status" aria-live="polite" hidden>
+      <span class="tp-label">Claim status</span>
+      <p id="claim-status-text"></p>
+    </div>
+
+    <!-- Payout notice. Shown before Start so where the prize goes is clear up front. -->
+    <section id="disclosure">
+      <div id="disclosure-block">
+        <h2 class="disc-title">Where the prize goes</h2>
+        <div class="disc-row"><span>You get</span><strong>the whole prize, minus the network fee</strong></div>
+        <p class="disc-fine">One transaction, signed here and sent privately (never through the public mempool), pays everything to your payout address.</p>
+        <!-- This install's claim key: where the encrypted backup copy of a claim goes (app/src/claim-setup.js). -->
+        <div id="ckey" class="ckey" hidden>
+          <div class="ckey-line"><span class="ckey-label">Backup copy:</span> <span id="ckey-status"></span> <button id="ckey-toggle" class="linklike" type="button" hidden></button></div>
+          <div id="ckey-setup" class="ckey-setup" hidden>
+            <p><strong>Save a copy of your claim key.</strong> If a key is found, an encrypted copy of the claim (never the key) goes to it, so the claim survives this computer failing. Without the key file nobody can read that copy, you included.</p>
+            <details class="ckey-where"><summary>Where is the key file?</summary><code id="ckey-file"></code><p>Copy it somewhere offline, such as a USB stick or a password manager.</p></details>
+            <p id="ckey-sealed" hidden>On Windows this file is locked to your Windows account, so a copy of the file itself opens nowhere else. Use <strong>Save a copy…</strong>: it writes a copy you can restore on any computer.</p>
+            <button id="ckey-save" class="btn-ghost drill-btn" type="button" hidden>Save a copy…</button>
+            <button id="ckey-ack" class="linklike" type="button">I've copied it myself</button>
+            <span id="ckey-msg" class="ckey-msg" role="status" aria-live="polite"></span>
+          </div>
+          <div id="ckey-copy" class="ckey-copy" hidden></div>
+          <div id="ckey-tools" class="ckey-tools" hidden>
+            <button id="ckey-read" class="linklike" type="button">Check for backup copies</button>
+            <button id="ckey-restore" class="linklike" type="button">Restore a saved key…</button>
+            <span id="ckey-tools-msg" class="ckey-tools-msg" role="status" aria-live="polite"></span>
+            <button id="ckey-report" class="linklike" type="button" hidden>Open report</button>
+          </div>
+        </div>
+        <!-- Claim drill (desktop app): the real claim code, offline, checked independently. -->
+        <div id="drill" class="drill" hidden>
+          <button id="drill-run" type="button" class="btn-ghost drill-btn">Run claim drill</button>
+          <span id="drill-result" class="drill-result" role="status" aria-live="polite">Rehearses the claim on this computer: real signing code, a throwaway key, no money, no network.</span>
+          <button id="drill-report" type="button" class="linklike" hidden>Open report</button>
+        </div>
+      </div>
+    </section>
+
+  </div>
+</div>
+
+<!-- Live figures and the GPUs, full width under both columns (hidden with the right column while the GPU check failed). -->
+<div class="live-wide">
+  <div class="live-col">
     <div class="telemetry-title"><span>Live</span></div>
     <div id="telemetry" aria-label="Search telemetry">
       <div class="metric accent"><span class="label" data-kangaroo="Jumps per second">Keys per second</span><span class="val" id="m-rate">—</span></div>
-      <div class="metric"><span class="label" data-kangaroo="Jumps this session">Checked this session</span><span class="val" id="m-total">0</span><span class="sub" id="m-total-all" title="Keys checked on every puzzle, in every session on this computer">all sessions: 0</span></div>
-      <div class="metric" data-scan-only><span class="label">Time to search the range (median)</span><span class="val small" id="m-eta">—</span></div>
-      <div class="metric" data-scan-only><span class="label">Keys per dispatch</span><span class="val" id="m-dispatch">—</span></div>
-      <div class="metric data" data-scan-only><span class="label">Current chunk</span><span class="val" id="m-range">—</span></div>
-      <!-- "GPU / BROWSER", not "GPU ADAPTER": the tile carries both now, and
-           "firefox" under a GPU heading reads as though the GPU is called firefox. -->
-      <div class="metric data"><span class="label" data-desktop="GPU">GPU and browser</span><span class="val" id="m-gpu">—</span></div>
+      <div class="metric"><span class="label" data-kangaroo="Jumps this session">Checked this session</span><span class="val" id="m-total">0</span></div>
+      <div class="metric" data-scan-only><span class="label">Time to an even chance</span><span class="val small" id="m-eta">—</span></div>
     </div>
-
+    <!-- The engine's working figures, for the curious and for bug reports. The GPU tile is hidden while the GPU list shows. -->
+    <details class="live-details" data-scan-only>
+      <summary>Details</summary>
+      <div class="live-details-grid">
+        <div class="metric" data-scan-only><span class="label">Keys per dispatch</span><span class="val" id="m-dispatch">—</span></div>
+        <div class="metric data" data-scan-only><span class="label">Current chunk</span><span class="val" id="m-range">—</span></div>
+        <div class="metric data metric-gpu"><span class="label" data-desktop="GPU">GPU and browser</span><span class="val" id="m-gpu">—</span></div>
+      </div>
+    </details>
+  </div>
+  <div class="live-col">
     <!-- Kangaroo panel: public-key puzzles (#135-#160) only. -->
     <section id="kangaroo-panel" aria-labelledby="kg-title" hidden>
       <div class="telemetry-title"><span id="kg-title">Kangaroo search</span><span id="kg-puzzle" class="tt-brand"></span></div>
@@ -269,13 +289,13 @@
       </div>
     </section>
 
-
     <!-- GPU panel (desktop app with the native engine only): every GPU searches; switch each on or off and set its duty. -->
     <section id="gpu-panel" aria-labelledby="gpu-panel-title" hidden>
       <div class="telemetry-title"><span id="gpu-panel-title">GPUs</span><span id="gpu-count" class="tt-brand"></span></div>
       <ul id="gpu-list"></ul>
       <p id="gpu-note" class="field-help" role="status" aria-live="polite"></p>
     </section>
+  </div>
 
     <!-- Tab-visibility notice. Inserted by main.js only after a background gap
          over the threshold, at most once per session, and never once dismissed.
@@ -287,19 +307,6 @@
       <span class="tp-label">While you were away</span>
       <p id="tab-pause-text">Running again. The search paused while this tab was in the background. Nothing was lost.</p>
       <button type="button" id="tab-pause-dismiss" class="linklike">Don't show again</button>
-    </div>
-
-    <div id="result-banner" role="alert" aria-live="assertive" aria-atomic="true" hidden></div>
-    <!-- Someone else solved the puzzle being searched (app/src/solved-watch.js): the search stops, the next puzzle is offered. -->
-    <div id="solved-alert" class="solved-alert" role="alert" hidden>
-      <p id="solved-text"></p>
-      <button id="solved-switch" type="button" class="btn-primary solved-switch" hidden></button>
-    </div>
-    <!-- Claim progress and claim-library notices. Deliberately NOT #result-banner: that stays reserved for found keys
-         and hard errors, because it is the one place the private key and the signed transaction are shown. -->
-    <div id="claim-status" role="status" aria-live="polite" hidden>
-      <span class="tp-label">Claim status</span>
-      <p id="claim-status-text"></p>
     </div>
 
     <!-- Install CTA. Revealed by main.js only after the user has actually used
@@ -314,7 +321,6 @@
         <button id="install-dismiss" class="btn-ghost" type="button">Not now</button>
       </div>
     </div>
-  </div>
 </div>
 
 <!-- ODDS RACE -->
@@ -322,11 +328,11 @@
   <div class="odds-inner">
     <div class="odds-head">
       <h2>The odds, told honestly</h2>
-      <span class="odds-note" id="odds-note">keyspace ~1.18 sextillion keys · 2⁷⁰ · median, random sampling with replacement</span>
+      <p class="odds-note" id="odds-note">The key is one of ~1.18 sextillion (2⁷⁰). The bars show how long until there is an even chance of having found it.</p>
     </div>
     <div class="race">
       <div class="race-row race-solo">
-        <span class="race-label">One solo gamer (RTX 3070)</span>
+        <span class="race-label">One RTX 3070, through WebGPU</span>
         <div class="race-track"><div class="race-fill" data-years="358726" style="width:100%;background:var(--accent)"></div></div>
         <span class="race-val" style="color:var(--accent-ink)">~360K yrs</span>
       </div>
@@ -342,34 +348,35 @@
 
 <!-- SHARE -->
 <!-- FAQ -->
+<!-- Questions start closed: the questions read as a list, each answer opens on click. -->
 <section id="faq">
   <div class="faq-inner">
     <h2>Good to know</h2>
     <div class="faq-grid">
-      <div class="faq-item">
-        <h3 id="faq-puzzle-h">What's Puzzle 71?</h3>
+      <details class="faq-item">
+        <summary><h3 id="faq-puzzle-h">What's Puzzle 71?</h3></summary>
         <p id="faq-puzzle-p">A wallet the Bitcoin Puzzle creator funded on purpose in 2015 as a public, solvable challenge. #71 is still uncracked. Verify it on-chain anytime.</p>
-      </div>
-      <div class="faq-item">
-        <h3>Where does the money go?</h3>
+      </details>
+      <details class="faq-item">
+        <summary><h3>Where does the money go?</h3></summary>
         <p>If you find the key, the recovered private key stays on your device. A signed transaction is built locally and submitted privately, paying the whole prize (minus the network fee) to the payout address you enter, in a single output. It is never sent to the public mempool, because a revealed puzzle key can be front-run and stolen there. The signed hex is always shown, whether or not the automatic submission goes through, so you can submit it yourself, privately.</p>
-      </div>
-      <div class="faq-item">
-        <h3>What happens to the found key?</h3>
+      </details>
+      <details class="faq-item">
+        <summary><h3>What happens to the found key?</h3></summary>
         <p>The recovered key never leaves your device, and signing happens locally with nothing sent to a server. A revealed puzzle key is a race, so the claim transaction is submitted immediately and through a private channel, never a public explorer, to keep it from being front-run. The key and signed hex are shown too, so you have them on record.</p>
-      </div>
-      <div class="faq-item">
-        <h3>What are the real odds?</h3>
-        <p>Astronomical, and we say so plainly. A fast gaming GPU checks tens of millions of keys a second and would still need about 360,000 years for an even chance. Even every Steam gamer searching at once would take about three days. Someone still has to win.</p>
-      </div>
-      <div class="faq-item">
-        <h3>How does this compare to real solving tools?</h3>
-        <p>BTC Puzzle Box is the easy way in, not the fast way. Dedicated GPU solvers run thousands of times faster, but they need a real rig, CUDA drivers, and the command line. BTC Puzzle Box's trade is different: no command line and no setup, just press Start and your GPU joins the draw. Slower per machine, zero effort to begin. None of them beats the math anyway.</p>
-      </div>
-      <div class="faq-item">
-        <h3>How does it actually work?</h3>
+      </details>
+      <details class="faq-item">
+        <summary><h3>What are the real odds?</h3></summary>
+        <p>Astronomical, and we say so plainly. A fast gaming GPU on the CUDA engine checks hundreds of millions of keys a second and would still need about 100,000 years for an even chance; through WebGPU, an RTX 3070 needs about 360,000. Someone still has to win.</p>
+      </details>
+      <details class="faq-item">
+        <summary><h3>How does this compare to real solving tools?</h3></summary>
+        <p>Command-line solvers can be tuned further and spread over many machines. BTC Puzzle Box puts a native CUDA engine, and Pollard's kangaroo for the puzzles with a known public key, behind one Start button, and handles the claim for you if a key turns up. None of them beats the math.</p>
+      </details>
+      <details class="faq-item">
+        <summary><h3>How does it actually work?</h3></summary>
         <p>Every key is turned into a Bitcoin address entirely on your GPU: secp256k1, SHA-256, and RIPEMD-160 all run on the GPU (CUDA in the desktop app, WebGPU in a browser), with nothing sent to a server.</p>
-      </div>
+      </details>
     </div>
   </div>
 </section>
@@ -383,7 +390,7 @@
   <div id="no-api" class="v-card v-warn" hidden>
     Vanity search runs in the BTC Puzzle Box desktop app with the native CUDA engine. To switch, open the <a href="#options">Options</a> tab and choose <strong>Native CUDA</strong> under Engine.
   </div>
-  <!-- The GPU runs one search at a time. Stop puzzle search presses the Puzzle tab's own Stop, then waits for the GPU. -->
+  <!-- The GPU runs one search at a time. Stop puzzle search presses the Search tab's own Stop, then waits for the GPU. -->
   <div id="busy-puzzle" class="v-card v-busy" role="status" hidden>
     <p>The puzzle search is using the GPU, and it runs one search at a time. Stop it to search for a vanity address.</p>
     <button id="stop-puzzle" class="btn-secondary" type="button">Stop puzzle search</button>
@@ -516,7 +523,7 @@
           <legend>Default GPU load</legend>
           <div class="seg" id="opt-gpuLoad"></div>
           <p class="opt-help" id="opt-gpuLoad-help">How much of the time each GPU spends searching. Lower is cooler and quieter.
-            A GPU can have its own load in the GPU list on the Puzzle tab.
+            A GPU can have its own load in the GPU list on the Search tab.
             <span id="opt-gpuLoad-later" hidden>With the WebGPU engine a new load applies after a restart.</span></p>
         </fieldset>
       </section>

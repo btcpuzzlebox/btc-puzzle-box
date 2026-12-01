@@ -432,6 +432,10 @@ const showCoverage = (force = false) => {
   set("cov-target", TARGET_ADDRESS);
   set("cov-axis-hi", "0x" + RANGE_END.toString(16));
   renderLadder(document.getElementById("cov-ladder"), s.keys, s.size);   // to scale, zooming in until it shows (zoom-ladder.js)
+  // nothing searched yet and nothing running: one line instead of an empty record
+  const empty = s.keys === 0n && !(coverageRate > 0);
+  document.getElementById("coverage")?.classList.toggle("cov-is-empty", empty);
+  const note = document.getElementById("cov-empty"); if (note) note.hidden = !empty;
 };
 showCoverage(true);
 // Public-key puzzles run Pollard's kangaroo: its own panel instead of the search record (jumps are not keys checked).

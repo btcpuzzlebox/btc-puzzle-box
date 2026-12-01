@@ -210,7 +210,7 @@ async function syncPayout() {
 async function setAutoStartSearch(on) {
   if (!on) { cfg.autoStartSearch = false; save(); return { ok: true }; }
   const v = await readPayoutFromPage();
-  if (!isValidBitcoinAddress(v)) return { ok: false, reason: 'Enter a valid payout address on the Puzzle tab first.' };
+  if (!isValidBitcoinAddress(v)) return { ok: false, reason: 'Enter a valid payout address on the Search tab first.' };
   cfg.pay = v; cfg.autoStartSearch = true; save();
   return { ok: true };
 }

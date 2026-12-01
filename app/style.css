@@ -129,7 +129,6 @@ body {
 .brand-link { text-decoration: none; color: inherit; }
 .brand-mark { display: block; width: 28px; height: 28px; }
 .brand-name { font-weight: 800; font-size: 18px; letter-spacing: -0.02em; }
-.brand-puzzle { font: 500 11px/1 var(--font-mono); color: var(--muted); letter-spacing: 0.1em; padding-left: 6px; }
 
 .vanity-link { font: 600 12px/1 var(--font-mono); letter-spacing: 0.06em; color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
 
@@ -150,7 +149,6 @@ body {
 .prize-sub { font: 700 26px/1.1 var(--font-head); letter-spacing: -0.02em; margin-top: 8px; max-width: 340px; }
 .lede { margin: 14px 0 0; max-width: 360px; font-size: 14px; line-height: 1.6; color: var(--soft); }
 
-.stats { display: flex; gap: 28px; margin-top: 22px; flex-wrap: wrap; }
 .stat-k { font: 500 10px/1 var(--font-mono); letter-spacing: 0.1em; color: var(--muted); }
 .stat-v { font: 800 18px/1 var(--font-head); margin-top: 6px; }
 
@@ -176,10 +174,6 @@ body {
 /* ---- Right: console ---- */
 .field-label { display: block; font: 600 11px/1 var(--font-mono); letter-spacing: 0.1em; color: var(--muted); margin-bottom: 8px; }
 .field-help { margin: 8px 0 0; font-size: 12px; line-height: 1.55; color: var(--muted); }
-.safe-note {
-  margin: 18px 0 0; font-size: 12px; line-height: 1.6; color: var(--soft);
-  border-left: 2px solid var(--pass); padding-left: 12px;
-}
 .input-wrap { display: flex; border: 1.5px solid var(--line); border-radius: 11px; overflow: hidden; background: var(--panel); }
 input[type="text"] {
   flex: 1; min-width: 0; background: transparent; border: 0;

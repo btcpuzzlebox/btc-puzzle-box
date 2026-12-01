@@ -37,14 +37,14 @@ const setText = (id, t) => { const e = document.getElementById(id); if (e) e.tex
 
 export const applyPuzzleText = (n = PUZZLE_NUMBER, sats = null) => {
   const amount = sats === null ? null : `${btc(sats)} BTC`;
-  setText("brand-puzzle", `Puzzle ${n}`);
   setText("puzzle-eyebrow", `Puzzle ${n}, funded in 2015, ${sats === 0n ? "empty or already solved" : "still unsolved"}`);
-  if (amount) { setText("prize-amount", amount); setText("stat-pool", `~${amount}`); }
+  if (amount) setText("prize-amount", amount);
   const kangaroo = PUZZLES.has(n) && PUZZLES.get(n).method === "kangaroo";
-  setText("stat-odds", kangaroo ? `~2${sup(Math.round((n - 1) / 2 + 1))} jumps` : `1 in 2${sup(n - 1)}`);
+  // the odds in one plain sentence: how many keys, and what the bars measure
+  const keys = keyspaceWords(n).replace(/ keys$/, "");
   setText("odds-note", kangaroo
-    ? `keyspace ${keyspaceWords(n)} · 2${sup(n - 1)} · the race below is for trying keys one by one; with the public key, kangaroo needs ~2${sup(Math.round((n - 1) / 2 + 1))} jumps`
-    : `keyspace ${keyspaceWords(n)} · 2${sup(n - 1)} · median, random sampling with replacement`);
+    ? `The key is one of ${keys} (2${sup(n - 1)}). The bars are for trying keys one by one; with its public key, kangaroo needs about 2${sup(Math.round((n - 1) / 2 + 1))} jumps instead.`
+    : `The key is one of ${keys} (2${sup(n - 1)}). The bars show how long until there is an even chance of having found it.`);
   setText("faq-puzzle-h", `What's Puzzle ${n}?`);
   setText("faq-puzzle-p", `A wallet the Bitcoin Puzzle creator funded on purpose in 2015 as a public, solvable challenge (puzzle ${n} of 256). ` +
     `Its key is somewhere between 2${sup(n - 1)} and 2${sup(n)}. Verify the address on-chain anytime: ${TARGET_ADDRESS}.`);
@@ -76,7 +76,7 @@ export const initPuzzlePicker = ({ storage = window.localStorage, isSearching = 
   }
   sel.value = String(PUZZLE_NUMBER);
   applyPuzzleText(PUZZLE_NUMBER);
-  if (PUZZLE_NUMBER !== 71) { setText("prize-amount", "… BTC"); setText("stat-pool", "…"); }   // the page's built-in figures are #71's: wait for the live balance
+  if (PUZZLE_NUMBER !== 71) setText("prize-amount", "… BTC");   // the page's built-in figures are #71's: wait for the live balance
 
   loadBalances({ storage, onEach: (n, sats) => {
     balances.set(n, sats);
