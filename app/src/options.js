@@ -66,7 +66,7 @@ async function render(s) {
   buildTempLimits(s);
   for (const k of CHECKS) $(`opt-${k}`).checked = !!s[k];
 
-  // the power guard: CUDA engine only; what it is holding back right now, in one line
+  // the power guard: native engine only; what it is holding back right now, in one line
   $("opt-guard-battery").hidden = $("opt-guard-heat").hidden = !s.guardAvailable;
   $("opt-pauseOnBattery").disabled = busy;
   for (const r of document.querySelectorAll('input[name="tempLimit"]')) { r.checked = Number(r.value) === s.tempLimit; r.disabled = busy; }

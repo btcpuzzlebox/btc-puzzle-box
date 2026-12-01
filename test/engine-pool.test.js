@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
-const { EnginePool, listDevices, discoverDevices, readGpuSensors } = require('../electron/engine-pool');
+const { EnginePool, listDevices, discoverDevices, readGpuSensors, readHwmonSensors, pciKey } = require('../electron/engine-pool');
 
 class FakeEngine extends EventEmitter {
   constructor(dev, { fail = false } = {}) { super(); this.dev = dev; this.calls = []; this.fail = fail; this.duty = null; }
@@ -273,6 +273,39 @@ test('vanity with only Vulkan GPUs says it needs an NVIDIA GPU', async () => {
   await pool.start(); await tick();
   assert.throws(() => pool.startVanity({ mode: 1, windows: [{ lo: '00'.repeat(20), hi: '00' + 'ff'.repeat(19) }], residues: [], sufMod: '0', want: 1 }, 100), /needs an NVIDIA GPU/);
   assert.equal(pool.kind, null);
+});
+
+// a fake /sys/bus/pci/devices: { path: contents } for files, { path: [names] } for directories
+const fakeFs = (tree) => ({
+  readFileSync: (f) => { if (typeof tree[f] !== 'string') throw new Error('ENOENT'); return tree[f]; },
+  readdirSync: (d) => { if (!Array.isArray(tree[d])) throw new Error('ENOENT'); return tree[d]; },
+});
+const SYS = '/sys/bus/pci/devices';
+test('AMD sensors from amdgpu: temperature, load, and power only for a discrete GPU', () => {
+  const fs = fakeFs({
+    [`${SYS}/0000:64:00.0/hwmon`]: ['hwmon7'], [`${SYS}/0000:64:00.0/hwmon/hwmon7/temp1_input`]: '57000\n',
+    [`${SYS}/0000:64:00.0/hwmon/hwmon7/power1_average`]: '32658000\n', [`${SYS}/0000:64:00.0/gpu_busy_percent`]: '93\n',
+    [`${SYS}/0000:03:00.0/hwmon`]: ['hwmon2'], [`${SYS}/0000:03:00.0/hwmon/hwmon2/temp1_input`]: '71500',
+    [`${SYS}/0000:03:00.0/hwmon/hwmon2/power1_input`]: '212345678', [`${SYS}/0000:03:00.0/gpu_busy_percent`]: '100',
+    [`${SYS}/0000:05:00.0/gpu_busy_percent`]: 'garbage',
+  });
+  const s = readHwmonSensors({ fs, devices: [{ pci: '0000:64:00.0', integrated: true }, { pci: '0000:03:00.0', integrated: false }, { pci: '0000:05:00.0' }, { pci: '' }, { pci: '../../../etc/x' }] });
+  assert.deepEqual(s, {
+    '0000:64:00.0': { tempC: 57, utilPct: 93, powerW: null },     // an APU's power is the whole chip's: left out
+    '0000:03:00.0': { tempC: 72, utilPct: 100, powerW: 212.3 },   // no power1_average: power1_input
+  });
+  assert.deepEqual(readHwmonSensors({ fs: fakeFs({}), devices: [{ pci: '0000:64:00.0' }] }), {}, 'no amdgpu files: nothing, no error');
+});
+test('sensors reach a Vulkan GPU by PCI address, and so do nvidia-smi ones (8-digit domain)', () => {
+  assert.equal(pciKey('00000000:01:00.0'), '0000:01:00.0');
+  assert.equal(pciKey('0000:64:00.0'), '0000:64:00.0');
+  const pool = new EnginePool({ devices: [{ index: 0, name: 'RTX', pci: '00000000:01:00.0' }, { index: 1, name: '780M', pci: '0000:64:00.0', backend: 'vulkan', integrated: true }],
+    statsEveryMs: 0, log: () => {}, makeEngine: (d) => new FakeEngine(d) });
+  pool.setSensors({ '00000000:01:00.0': { tempC: 60 }, '0000:64:00.0': { tempC: 88, utilPct: 99, powerW: null } });
+  assert.deepEqual(pool.gpuList().map((g) => [g.sensors && g.sensors.tempC, g.integrated]), [[60, false], [88, true]]);
+  const vkNvidia = new EnginePool({ devices: [{ index: 0, name: 'RTX via Vulkan', pci: '0000:01:00.0', backend: 'vulkan' }], statsEveryMs: 0, log: () => {}, makeEngine: (d) => new FakeEngine(d) });
+  vkNvidia.setSensors({ '00000000:01:00.0': { tempC: 66 } });
+  assert.equal(vkNvidia.gpuList()[0].sensors.tempC, 66, 'an NVIDIA GPU on the Vulkan worker still gets nvidia-smi readings');
 });
 
 const BIN = path.join(__dirname, '..', 'native', 'build', 'puzzlebox-cpu');

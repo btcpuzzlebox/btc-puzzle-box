@@ -301,6 +301,19 @@ struct VkEngine {
            "-drv" + std::to_string(props.driverVersion);
   }
   // one JSON line per usable device (for --list-devices)
+  // The device's PCI address as Linux writes it ("0000:64:00.0", the name under /sys/bus/pci/devices), when the driver
+  // offers VK_EXT_pci_bus_info; "" otherwise. The app reads the GPU's temperature, load and power there (amdgpu hwmon).
+  static std::string pci_address(VkPhysicalDevice d) {
+    uint32_t n = 0; vkEnumerateDeviceExtensionProperties(d, nullptr, &n, nullptr);
+    std::vector<VkExtensionProperties> ext(n); vkEnumerateDeviceExtensionProperties(d, nullptr, &n, ext.data());
+    bool has = false; for (auto& e : ext) if (!strcmp(e.extensionName, VK_EXT_PCI_BUS_INFO_EXTENSION_NAME)) has = true;
+    if (!has) return "";
+    VkPhysicalDevicePCIBusInfoPropertiesEXT bus{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PCI_BUS_INFO_PROPERTIES_EXT};
+    VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2}; p2.pNext = &bus;
+    vkGetPhysicalDeviceProperties2(d, &p2);
+    char s[32]; snprintf(s, sizeof s, "%04x:%02x:%02x.%x", bus.pciDomain, bus.pciBus, bus.pciDevice, bus.pciFunction);
+    return s;
+  }
   static std::string list_json() {
     VkInstance i = make_instance();
     if (!i) return "{\"ev\":\"devices\",\"devices\":[],\"error\":\"no Vulkan driver\"}";
@@ -311,8 +324,9 @@ struct VkEngine {
       VkPhysicalDeviceMemoryProperties m; vkGetPhysicalDeviceMemoryProperties(d[k], &m);
       unsigned long long mem = 0; for (uint32_t h = 0; h < m.memoryHeapCount; h++) if (m.memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) mem = std::max<unsigned long long>(mem, m.memoryHeaps[h].size >> 20);
       char item[512];
-      snprintf(item, sizeof item, "%s{\"index\":%zu,\"name\":\"%s\",\"memMB\":%llu,\"sm\":0,\"pci\":\"\",\"integrated\":%s,\"vendor\":\"%04x\"}",
-               k ? "," : "", k, jesc(p.deviceName).c_str(), mem, p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? "true" : "false", p.vendorID);
+      const std::string pci = pci_address(d[k]);
+      snprintf(item, sizeof item, "%s{\"index\":%zu,\"name\":\"%s\",\"memMB\":%llu,\"sm\":0,\"pci\":\"%s\",\"integrated\":%s,\"vendor\":\"%04x\"}",
+               k ? "," : "", k, jesc(p.deviceName).c_str(), mem, pci.c_str(), p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? "true" : "false", p.vendorID);
       out += item;
     }
     vkDestroyInstance(i, nullptr);

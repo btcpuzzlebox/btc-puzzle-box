@@ -109,7 +109,10 @@ memory and PCI bus id).
   random, so nothing needs splitting). Progress and speed are summed; the first hit stops the other GPUs.
 - Vanity search: every enabled GPU searches; the pool stops them all once the requested number of keys is found.
 - A GPU that fails for good (self-test, driver) is taken out and the others carry on.
-- The GPU panel on the puzzle page shows each GPU's speed, keys checked and, when `nvidia-smi` is available, temperature,
-  load and power (matched by PCI bus id). Each GPU can be switched off or on and given its own GPU load, also mid-search;
+- The GPU panel on the puzzle page shows each GPU's speed, keys checked and temperature, load and power (matched by PCI
+  bus id): from `nvidia-smi` for NVIDIA GPUs, and on Linux from the amdgpu driver's files for AMD GPUs on the Vulkan
+  worker (`/sys/bus/pci/devices/<pci>/hwmon`, `gpu_busy_percent`; `--list-devices` gives each Vulkan GPU's PCI address).
+  An integrated GPU shows no power: the driver reports the whole processor's. The temperature limit uses the same
+  readings, so it works on AMD GPUs too; Intel GPUs have no reading yet and are never paused for heat. Each GPU can be switched off or on and given its own GPU load, also mid-search;
   "Default" follows the default GPU load in the Options tab. At least one GPU stays on. Settings are kept in `config.json`
   under `gpus`.

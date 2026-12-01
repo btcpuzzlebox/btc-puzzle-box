@@ -107,6 +107,33 @@ async function readGpuSensors({ execFileFn = execFile, ownPids = [] } = {}) {
   return out;
 }
 
+// Temperature, load and power of AMD GPUs from Linux's own files (the amdgpu driver; nvidia-smi does not see them), for
+// the GPUs the Vulkan worker runs. devices: [{ pci: "0000:64:00.0", integrated }] (pci as discoverDevices gives it).
+//   temperature: hwmon temp1_input (the "edge" sensor, m°C); load: gpu_busy_percent; power: hwmon power1_average or
+//   power1_input (µW). An integrated GPU reports the power of the whole processor, CPU included, so its power is left out.
+// Never throws: a file that is missing or unreadable (another driver, another OS) just leaves that value out.
+function readHwmonSensors({ devices = [], fs = require('node:fs'), root = '/sys/bus/pci/devices' } = {}) {
+  const out = {};
+  const read = (f) => { try { return String(fs.readFileSync(f, 'utf8')).trim(); } catch { return null; } };
+  const int = (v) => (v !== null && /^\d+$/.test(v) ? Number(v) : null);
+  for (const d of devices) {
+    const pci = String(d && d.pci || '').toLowerCase();
+    if (!/^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]$/.test(pci)) continue;   // never a path from anything else
+    const dir = `${root}/${pci}`;
+    let hw = [];
+    try { hw = fs.readdirSync(`${dir}/hwmon`).filter((n) => /^hwmon\d+$/.test(n)); } catch { /* no hwmon */ }
+    const h = hw.length ? `${dir}/hwmon/${hw[0]}` : null;
+    const t = h ? int(read(`${h}/temp1_input`)) : null;
+    const busy = int(read(`${dir}/gpu_busy_percent`));
+    const uw = h && !d.integrated ? int(read(`${h}/power1_average`)) ?? int(read(`${h}/power1_input`)) : null;
+    const s = { tempC: t === null ? null : Math.round(t / 1000), utilPct: busy !== null && busy <= 100 ? busy : null, powerW: uw === null ? null : Math.round(uw / 1e5) / 10 };
+    if (s.tempC !== null || s.utilPct !== null || s.powerW !== null) out[pci] = s;
+  }
+  return out;
+}
+// PCI addresses as one key: nvidia-smi writes the domain with 8 digits (00000000:01:00.0), Linux and Vulkan with 4
+const pciKey = (p) => String(p || '').toLowerCase().replace(/^0{4}(?=[0-9a-f]{4}:)/, '');
+
 // Plain words for why a searching GPU is slower than it could be, from readGpuSensors. -> [{ level: 'warn'|'info', text }]
 // Driver reasons (NVML clock event bits): 0x4 software power cap, 0x8 hardware slowdown, 0x20/0x40 thermal, 0x80 power brake.
 const SW_POWER = 0x4, HW_SLOW = 0x8, SW_THERMAL = 0x20, HW_THERMAL = 0x40, HW_BRAKE = 0x80;
@@ -200,7 +227,7 @@ class EnginePool extends EventEmitter {
 
   // ---------------------------------------------------------------- per-GPU settings
   gpuList() {
-    return this.gpus.map((g) => ({ index: g.index, name: g.name, memMB: g.memMB, pci: g.pci, enabled: g.enabled, backend: g.backend || 'cuda', vanity: canVanity(g),
+    return this.gpus.map((g) => ({ index: g.index, name: g.name, memMB: g.memMB, pci: g.pci, enabled: g.enabled, backend: g.backend || 'cuda', integrated: !!g.integrated, vanity: canVanity(g),
       sitsOut: !!(this.session && this.session.kind === 'vanity' && !canVanity(g)),   // idle: the vanity search is CUDA only
       duty: g.duty === null ? this.globalDuty : g.duty, dutyOwn: g.duty !== null, defaultDuty: this.globalDuty, state: g.enabled ? g.state : 'disabled', error: g.error,
       rate: g.running ? g.rate : 0, total: g.total.toString(), running: g.running, sensors: g.sensors, hold: g.hold,
@@ -464,9 +491,10 @@ class EnginePool extends EventEmitter {
   ownPids() { return this.gpus.map((g) => g.engine && g.engine.proc && g.engine.proc.pid).filter(Number.isInteger); }
   setSensors(byPci) {
     let changed = false;
-    for (const g of this.gpus) { const s = g.pci && byPci[g.pci.toLowerCase()]; if (s) { g.sensors = s; changed = true; } }
+    const by = {}; for (const [k, v] of Object.entries(byPci || {})) by[pciKey(k)] = v;
+    for (const g of this.gpus) { const s = g.pci && by[pciKey(g.pci)]; if (s) { g.sensors = s; changed = true; } }
     if (changed) this._emitStats(true);
   }
 }
 
-module.exports = { EnginePool, listDevices, discoverDevices, readGpuSensors, explainSlowdown };
+module.exports = { EnginePool, listDevices, discoverDevices, readGpuSensors, readHwmonSensors, pciKey, explainSlowdown };

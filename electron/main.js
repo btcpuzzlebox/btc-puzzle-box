@@ -10,7 +10,7 @@ const { loadConfig } = require('./config');
 const { startServer } = require('./server');
 const { initialStatus, reduceStatus, redact, formatRate, GPU_FAILURE_RE, parseClaimLine, claimNotification } = require('./status');
 const { isValidBitcoinAddress } = require('./address');
-const { EnginePool, discoverDevices, readGpuSensors } = require('./engine-pool');
+const { EnginePool, discoverDevices, readGpuSensors, readHwmonSensors } = require('./engine-pool');
 const { createPowerGuard, TEMP_LIMITS } = require('./power-guard');
 const { KangarooRunner } = require('./kangaroo-runner');
 const { runClaimDrill } = require('./claim-drill');
@@ -359,13 +359,15 @@ async function startNativeEngine() {
     log: (l) => console.log(redact(l)),
   });
   native.engine.setThrottle(cfg.throttle);
-  // the power guard (electron/power-guard.js) reads the power source and the temperatures nvidia-smi gives every 3 s
+  // the power guard (electron/power-guard.js) reads the power source and, every 3 s, the temperatures: nvidia-smi for
+  // NVIDIA GPUs, Linux's amdgpu files for the GPUs the Vulkan worker runs (readHwmonSensors)
   try { onBattery = !!powerMonitor.isOnBatteryPower(); } catch { onBattery = false; }
   powerMonitor.on('on-battery', () => { onBattery = true; applyGuard(); });
   powerMonitor.on('on-ac', () => { onBattery = false; applyGuard(); });
   const pollSensors = () => readGpuSensors({ ownPids: native.engine ? native.engine.ownPids() : [] }).then((s) => {
     if (!native.engine) return;
-    native.engine.setSensors(s);
+    const vk = native.engine.gpuList().filter((g) => g.backend === 'vulkan' && g.pci);
+    native.engine.setSensors({ ...(process.platform === 'linux' ? readHwmonSensors({ devices: vk }) : {}), ...s });
     applyGuard();
   });
   pollSensors(); setInterval(pollSensors, 3000).unref();
@@ -592,7 +594,7 @@ function startClaims() {
 
 // ---------------------------------------------------------------- power guard (battery and heat)
 // Which GPUs hold off searching right now: all of them on battery, a hot one until it is 10 °C cooler. The engine pool
-// stops a held GPU's work and starts it again when the hold lifts; the search goes on. CUDA engine only.
+// stops a held GPU's work and starts it again when the hold lifts; the search goes on. Native engine only (CUDA and Vulkan GPUs).
 const guard = createPowerGuard({ pauseOnBattery: cfg.pauseOnBattery, tempLimit: cfg.tempLimit });
 let onBattery = false;
 const batteryPause = () => useNative && cfg.pauseOnBattery && onBattery;

@@ -12,6 +12,9 @@ the version number.
   because it shares the CPU's power and drives the screen. Switch it on in the GPU list if you want it. A Radeon 780M
   (in a Ryzen 9 7940HS) walks about 28 million kangaroo jumps a second on #140. Vanity search still needs an NVIDIA
   card: during one, a Vulkan GPU waits ("Idle: vanity is CUDA only").
+- AMD GPUs show their temperature, load and power in the GPU list (on Linux, from the amdgpu driver), and the
+  **Temperature limit** now pauses them too. An integrated GPU shows no power, because the driver only reports the
+  whole processor's. Intel GPUs have no temperature reading yet.
 - Kangaroo searches start in a fraction of a second. On some processors (a Ryzen 9 7940HS here), setting up a
   large herd used to take about 5 minutes, because every random start point asked the processor's hardware random
   source again.

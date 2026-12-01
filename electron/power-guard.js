@@ -7,7 +7,7 @@
 //   Pause on battery: every GPU holds while the computer runs on battery; on by default, can be switched off.
 //   Temperature limit: a GPU at or above the limit holds until it is COOL_GAP °C cooler, so it does not flick on and
 //   off at the limit; 75/80/85/90 °C, or 0 for off.
-// Without a temperature reading (no nvidia-smi) a GPU is never held for heat.
+// Without a temperature reading (no nvidia-smi for an NVIDIA GPU, no amdgpu sensor for another) a GPU is never held for heat.
 
 const TEMP_LIMITS = [75, 80, 85, 90];   // and 0: off
 const COOL_GAP = 10;

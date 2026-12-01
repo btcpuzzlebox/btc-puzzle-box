@@ -1,5 +1,5 @@
 // GPU panel (desktop app, native engine): one row per GPU with on/off, duty, live speed, keys checked and, when
-// nvidia-smi is available, temperature, load and power. Talks only to window.puzzleboxNative (gpus, setGpu, on).
+// the driver gives them (nvidia-smi for NVIDIA, amdgpu's files for AMD on Linux), temperature, load and power. Talks only to window.puzzleboxNative (gpus, setGpu, on).
 // Everything from the driver is shown with textContent, never as HTML.
 
 const DUTIES = [["", "Default"], ["100", "100%"], ["75", "75%"], ["50", "50%"], ["25", "25%"]];
