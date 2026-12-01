@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // One command for a release:  npm run release -- 4.29.0
 //
+//   0. the release notes: CHANGELOG.md must have a "## x.y.z" section; it becomes dist/RELEASE-NOTES.md
 //   1. checks it is safe to start: the project identity (git author BTC Puzzle Box, the btcpuzzlebox remote, never a
 //      personal account), branch master, no uncommitted changes, master equal to origin/main, a new version number,
 //      Wine present (for the Windows installer), the Windows CUDA worker in native/build/ (from the CI job)
@@ -25,8 +26,19 @@ export const IDENTITY = { name: "BTC Puzzle Box", email: "btcpuzzlebox@proton.me
 
 const cmp = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
 
+// The notes for one version: its "## x.y.z" section of CHANGELOG.md, without the heading (null when there is none).
+export function releaseNotes(changelog, version) {
+  const lines = String(changelog || "").split("\n");
+  const at = lines.findIndex((l) => l.trim() === `## ${version}`);
+  if (at < 0) return null;
+  const end = lines.findIndex((l, i) => i > at && /^## /.test(l));
+  const body = lines.slice(at + 1, end < 0 ? undefined : end).join("\n").replace(/\n*Earlier versions:.*$/s, "").trim();
+  return body || null;
+}
+
 // Every reason not to start, as plain sentences (empty: go). `sh(cmd, args)` returns trimmed stdout, or null on failure.
-export function preflight({ version, current, sh, exists = (f) => fs.existsSync(path.join(ROOT, f)) }) {
+export function preflight({ version, current, sh, exists = (f) => fs.existsSync(path.join(ROOT, f)),
+  changelog = () => { try { return fs.readFileSync(path.join(ROOT, "CHANGELOG.md"), "utf8"); } catch { return ""; } } }) {
   const no = [];
   if (!/^\d+\.\d+\.\d+$/.test(version || "")) return [`give the new version as x.y.z (got "${version || ""}")`];
   if (cmp(version, current) <= 0) no.push(`${version} is not newer than the current ${current}`);
@@ -40,6 +52,7 @@ export function preflight({ version, current, sh, exists = (f) => fs.existsSync(
   if (!local || local !== remote) no.push("master must equal origin/main (push or pull first)");
   if (sh("which", ["wine"]) === null) no.push("Wine is needed for the Windows installer: sudo apt install wine64");
   // without it the Windows packages would quietly be WebGPU only (no CUDA engine, no vanity search)
+  if (!releaseNotes(changelog(), version)) no.push(`CHANGELOG.md has no "## ${version}" section: write the release notes first (rename "Unreleased" to ${version} and commit)`);
   if (!exists("native/build/puzzlebox-cuda.exe")) no.push("native/build/puzzlebox-cuda.exe is missing: download it from the latest Windows CUDA worker run (GitHub Actions) first");
   return no;
 }
@@ -74,6 +87,7 @@ async function main() {
     const deb = files.find((f) => f.endsWith(".deb"));
     if (sh("dpkg-deb", ["-f", path.join(dist, deb), "Version"]) !== version) throw new Error(`${deb} does not carry version ${version}`);
     writeSums({ dir: dist, version, sign: true, key: IDENTITY.email });
+    fs.writeFileSync(path.join(dist, "RELEASE-NOTES.md"), `${releaseNotes(fs.readFileSync(path.join(ROOT, "CHANGELOG.md"), "utf8"), version)}\n`);
     run("gpg", ["--verify", "SHA256SUMS.asc", "SHA256SUMS"], { cwd: dist });
     run("sha256sum", ["--check", "--ignore-missing", "SHA256SUMS"], { cwd: dist });
     run("git", ["add", "package.json", "package-lock.json"]);
@@ -84,7 +98,7 @@ async function main() {
     console.log(`\nReleased ${version}: committed, tagged v${version} and pushed as BTC Puzzle Box.\n` +
       `Not published on GitHub (this script never uses gh). Upload these from dist/:\n  ${[...files, "SHA256SUMS", "SHA256SUMS.asc"].join("\n  ")}\n` +
       `With gh logged in as btcpuzzlebox (check: gh auth status), from dist/:\n` +
-      `  gh release create v${version} --repo btcpuzzlebox/btc-puzzle-box --draft --title "${version}" ${[...files, "SHA256SUMS", "SHA256SUMS.asc"].map((f) => JSON.stringify(f)).join(" ")}`);
+      `  gh release create v${version} --repo btcpuzzlebox/btc-puzzle-box --draft --title "${version}" --notes-file RELEASE-NOTES.md ${[...files, "SHA256SUMS", "SHA256SUMS.asc"].map((f) => JSON.stringify(f)).join(" ")}`);
   } catch (e) {
     console.error(`\nRelease stopped: ${e.message}`);
     if (!committed) { sh("git", ["checkout", "--", "package.json", "package-lock.json"]); console.error("package.json and package-lock.json are back as they were."); }

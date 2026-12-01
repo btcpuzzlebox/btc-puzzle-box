@@ -11,7 +11,7 @@
 // implementation of the Bitcoin rules accepts (every signature valid, right outputs, sane fee, all destination address
 // types), that the orchestrator wires the standard and Shield variants and the relay copy correctly in each situation
 // (pools up, pools down, offline), that the relayed payload decrypts and never contains the private key.
-// What it cannot prove: what the real pools or relays will do. That needs a funded rehearsal (see CLAIM-REHEARSAL.md).
+// What it cannot prove: what the real pools or relays will do. That needs a funded rehearsal (see docs/CLAIM-REHEARSAL.md).
 import fs from "node:fs";
 import { addressToScript, parseTx, verifySpend } from "./tx-verify.mjs";
 import { containsKey, hexOf, p2pkhScriptFor, randomScalar, syntheticUtxos } from "./rehearsal-lib.mjs";

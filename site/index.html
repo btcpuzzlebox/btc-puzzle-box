@@ -106,7 +106,8 @@
         <a href="https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest">latest release</a>.</p></li>
       <li><h3>Check it</h3><p>Make sure the download is intact and signed by the project key:</p>
         <pre><code>sha256sum --check --ignore-missing SHA256SUMS
-gpg --verify SHA256SUMS.asc SHA256SUMS</code></pre></li>
+gpg --verify SHA256SUMS.asc SHA256SUMS</code></pre>
+        <p class="fp">The project key is <a href="https://github.com/btcpuzzlebox/btc-puzzle-box/blob/main/docs/release-key.asc">docs/release-key.asc</a> (import it once with <code>gpg --import</code>). Its fingerprint must read <code translate="no">A41F A166 837E EEA6 4231 A703 5722 E444 1966 C7D5</code>.</p></li>
       <li><h3>Install and start</h3>
         <pre><code>sudo apt install ./btc-puzzle-box_&lt;version&gt;_amd64.deb</code></pre>
         <p>Then start BTC Puzzle Box from the app menu, enter your payout address, and save a copy of your claim key to a USB stick or a password manager.</p></li>
@@ -130,7 +131,8 @@ gpg --verify SHA256SUMS.asc SHA256SUMS</code></pre></li>
       <li><h3>Check it</h3><p>In PowerShell, in your Downloads folder, compare the hash with the file's line in <code>SHA256SUMS</code>:</p>
         <pre><code>Get-FileHash .\btc-puzzle-box-&lt;version&gt;-setup.exe
 Select-String setup.exe .\SHA256SUMS</code></pre>
-        <p>With <a href="https://www.gpg4win.org/">Gpg4win</a> you can also check the signature: <code>gpg --verify SHA256SUMS.asc SHA256SUMS</code>.</p></li>
+        <p>With <a href="https://www.gpg4win.org/">Gpg4win</a> you can also check the signature: <code>gpg --verify SHA256SUMS.asc SHA256SUMS</code>.</p>
+        <p class="fp">The project key is <a href="https://github.com/btcpuzzlebox/btc-puzzle-box/blob/main/docs/release-key.asc">docs/release-key.asc</a> (import it once with <code>gpg --import</code>). Its fingerprint must read <code translate="no">A41F A166 837E EEA6 4231 A703 5722 E444 1966 C7D5</code>.</p></li>
       <li><h3>Install and start</h3><p>Run the installer; you can choose where it goes. The app is not code-signed yet, so Windows SmartScreen warns about an unknown publisher: choose <strong>More info</strong>, then <strong>Run anyway</strong>. With the zip, unzip it anywhere and run <code>btc-puzzle-box.exe</code>.</p></li>
       <li><h3>Back up your claim key</h3><p>On Windows the claim key is locked to your Windows account on that computer, so copying its file is no backup. Use <strong>Save a copy…</strong> in the app, which writes a copy you can restore anywhere.</p></li>
     </ol>

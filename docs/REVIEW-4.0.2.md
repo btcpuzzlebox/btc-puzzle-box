@@ -1,4 +1,6 @@
-> **Status at 4.28.0 (2026-11-30).** This review was written for v4.0.2. Each finding, checked against the code now:
+> **A dated record.** This review was written for v4.0.2; the open items are tracked in [SECURITY.md](../SECURITY.md) under *Known limitations*.
+>
+> **Status at 4.28.0 (2026-11-30).** Each finding, checked against the code now:
 >
 > | Finding | Now |
 > |---|---|

@@ -1,0 +1,24 @@
+# Runs the whole test suite (npm test) on every push and pull request: the CPU build of the native worker and its
+# tests, the JS unit and wiring tests, and the app smoke test in both engine modes (Electron is faked there, so its
+# binary is not downloaded). GitHub's runners have no GPU; the CUDA build is checked by the Windows worker job and on
+# real hardware. Only GitHub's own actions.
+name: Tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test

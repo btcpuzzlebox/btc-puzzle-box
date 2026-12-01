@@ -125,6 +125,7 @@ pre code { font: 500 13px/1.6 var(--mono); color: var(--text); }
 .js-os .os-panel + .os-panel { margin-top: 0; }
 .js-os .os-title { display: none; }
 .os-title { margin-bottom: 14px !important; font-size: 21px !important; color: var(--accent); }
+.fp code { overflow-wrap: anywhere; color: var(--text); }
 .os-preview { margin: 14px 0 0; font-size: 14px; color: var(--muted); }
 .os-panel[hidden] { display: none; }
 

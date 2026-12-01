@@ -1,19 +1,17 @@
-# BTC Puzzle Box: Ubuntu desktop app (Electron, system tray)
+# BTC Puzzle Box
 
-Standalone app that wraps the existing WebGPU logic in `app/` (unchanged). It runs the
-search in a window, and **closing or minimizing hides it to the system tray** while the
-search keeps running at full speed.
+[![Tests](https://github.com/btcpuzzlebox/btc-puzzle-box/actions/workflows/test.yml/badge.svg)](https://github.com/btcpuzzlebox/btc-puzzle-box/actions/workflows/test.yml)
 
-> **Engines.** The app can search with WebGPU (in Chromium) or with a native CUDA worker. See
-> [NATIVE.md](NATIVE.md) for the native engine: build, tuning, and exactly what has and has not been verified.
+A free desktop app for Ubuntu and Windows that searches the 2015 Bitcoin puzzles on your NVIDIA graphics card. If it
+ever finds a key, it builds the claim on your computer and sends the whole prize, privately, to your own address.
 
-> **Claim watch.** After a claim is submitted the app watches the chain and notifies you of confirmation, a lost race, or a stall; see [CLAIM-WATCH.md](CLAIM-WATCH.md).
->
-> **Dynamic claim fee.** The standard claim picks its fee rate from live network quotes (never below 69 sat/vB); see [CLAIM-FEE.md](CLAIM-FEE.md).
->
-> **Vanity addresses.** The Vanity tab of the main window (tray menu → "Vanity address search…" opens it) searches for a Bitcoin address (`1…` or `bc1q…`) with your prefix/suffix on the GPU and saves each key to its own file; see [VANITY.md](VANITY.md).
-> **Claim rehearsal.** `npm run rehearse` runs the real claim code on a throwaway key and verifies it independently, offline and free; `npm run rehearse:funded` does it for real with a small UTXO of your own; see [CLAIM-REHEARSAL.md](CLAIM-REHEARSAL.md).
-> **Claim libraries.** Run `npm run vendor:claim` once so no third-party code is fetched when a key is found; see [CLAIM-LIBS.md](CLAIM-LIBS.md).
+- **Web page:** <https://btcpuzzlebox.github.io/btc-puzzle-box/>
+- **Download:** the [latest release](https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest) (`.deb`, AppImage,
+  Windows installer and zip, with signed checksums)
+- **What changed:** [CHANGELOG.md](CHANGELOG.md)
+
+The odds are tiny: most people who run it will never find a key, and the electricity is real. Read
+[License and disclaimer](#license-and-disclaimer) first.
 
 ## For users
 
@@ -71,23 +69,6 @@ open the file. Copying the file by hand is no backup: use **Save a copy…**, wh
 (bought in the project's name), set `WIN_CSC_LINK` (path or base64 of the .pfx) and `WIN_CSC_KEY_PASSWORD` before
 `npm run dist:win:installer`, and electron-builder signs the installer and the app. Never commit the certificate.
 
-## Build from source (Ubuntu 26.04)
-
-```bash
-sudo apt install nodejs npm        # Node 20+ is fine
-npm install
-npm run dist:deb                   # -> dist/btc-puzzle-box_4.0.0_amd64.deb
-sudo apt install ./dist/btc-puzzle-box_*.deb
-```
-
-Launch **BTC Puzzle Box** from the app menu. The .deb installer sets the `chrome-sandbox` helper
-setuid root, which Ubuntu 24.04+/26.04 needs because AppArmor restricts unprivileged user
-namespaces. `npm run dist` also builds an AppImage (needs `libfuse2`, and on 26.04 it
-will only run with `--no-sandbox` for the same reason, so prefer the .deb).
-
-Try from source without installing: `npm install && npm start` (starts with `--no-sandbox`;
-development only).
-
 ## Using it
 
 1. Enter your payout address in the app (it is saved and checksum-validated by the app).
@@ -109,23 +90,6 @@ Tray menu: show/hide, status, vanity search, claim drill and claim key, Options�
   for confirmation in that case. The private key is never written to logs (redacted).
 - **No tray icon visible?** Ubuntu's AppIndicator extension must be enabled. Launching
   BTC Puzzle Box again always raises the existing window.
-
-## GPU modes
-
-Chromium on Linux needs the right Vulkan flags to reach the GPU. On start the app tries
-`default`, then `vulkan`, `vulkan-x11`, `vulkan-nosurface`, `native`, relaunching itself
-when a mode fails (WebGPU unavailable / software renderer) and remembering the first that
-works. Pin one in the Options tab (GPU mode) or with `PUZZLEBOX_GPU_PROFILE=vulkan puzzlebox`. Extra flags:
-`PUZZLEBOX_EXTRA_FLAGS="--flag1 --flag2"`. If nothing works:
-`sudo apt install mesa-vulkan-drivers vulkan-tools && vulkaninfo --summary`.
-
-## Notes
-
-- Config lives in `~/.config/BTC Puzzle Box/config.json`.
-- The Cloudflare analytics beacon in `index.html` is blocked in this desktop build.
-- The old browser/Chrome launcher is kept in `legacy/`. Its `npm start` script had a
-  payout address hardcoded; that is removed here. The payout address is always yours.
-- Tests for the address validator, log parser and local server: `npm test`.
 
 ## Choosing the puzzle
 
@@ -184,6 +148,62 @@ Nothing about the person who built the app is inside it:
   the Payout notice asks the user to copy the key file offline; the backup copy can be switched off there. The tray menu
   shows the key and opens its folder. `npm run claim-key -- check | read` checks the key and decrypts copies sent to it.
 - **Claim drill:** rehearses paying the install's payout address, with the relay copy addressed to the install's key.
+
+## How it is built
+
+An Electron app around the page in `app/`: it runs the search in a window, and closing or minimizing hides it to the
+system tray while the search keeps running at full speed. Topic notes are in `docs/`:
+
+- **Engines:** WebGPU (in Chromium) or a native CUDA worker. [docs/NATIVE.md](docs/NATIVE.md) covers the native
+  engine: build, tuning, and exactly what has and has not been verified.
+- **Claim watch:** after a claim is submitted the app watches the chain and notifies you of confirmation, a lost race,
+  or a stall; see [docs/CLAIM-WATCH.md](docs/CLAIM-WATCH.md).
+- **Dynamic claim fee:** the standard claim picks its fee rate from live network quotes (never below 69 sat/vB); see
+  [docs/CLAIM-FEE.md](docs/CLAIM-FEE.md).
+- **Vanity addresses:** the Vanity tab finds a Bitcoin address (`1…` or `bc1q…`) with your prefix or suffix on the
+  GPU and saves each key to its own file; see [docs/VANITY.md](docs/VANITY.md).
+- **Claim rehearsal:** `npm run rehearse` runs the real claim code on a throwaway key and verifies it independently,
+  offline and free; `npm run rehearse:funded` does it for real with a small UTXO of your own; see
+  [docs/CLAIM-REHEARSAL.md](docs/CLAIM-REHEARSAL.md).
+- **Claim libraries:** run `npm run vendor:claim` once so no third-party code is fetched when a key is found; see
+  [docs/CLAIM-LIBS.md](docs/CLAIM-LIBS.md).
+- **Words:** [CONTEXT.md](CONTEXT.md) is the glossary (key found, payout address, claim, GPU load…), and
+  [docs/adr/](docs/adr/) records the decisions that are hard to reverse.
+- **Contributing:** see [CONTRIBUTING.md](CONTRIBUTING.md). Security problems go privately, as [SECURITY.md](SECURITY.md) says.
+
+## Build from source (Ubuntu 26.04)
+
+```bash
+sudo apt install nodejs npm        # Node 20+ is fine
+npm install
+npm run dist:deb                   # -> dist/btc-puzzle-box_<version>_amd64.deb
+sudo apt install ./dist/btc-puzzle-box_*.deb
+```
+
+Launch **BTC Puzzle Box** from the app menu. The .deb installer sets the `chrome-sandbox` helper
+setuid root, which Ubuntu 24.04+/26.04 needs because AppArmor restricts unprivileged user
+namespaces. `npm run dist` also builds an AppImage (needs `libfuse2`, and on 26.04 it
+will only run with `--no-sandbox` for the same reason, so prefer the .deb).
+
+Try from source without installing: `npm install && npm start` (starts with `--no-sandbox`;
+development only).
+
+## GPU modes
+
+Chromium on Linux needs the right Vulkan flags to reach the GPU. On start the app tries
+`default`, then `vulkan`, `vulkan-x11`, `vulkan-nosurface`, `native`, relaunching itself
+when a mode fails (WebGPU unavailable / software renderer) and remembering the first that
+works. Pin one in the Options tab (GPU mode) or with `PUZZLEBOX_GPU_PROFILE=vulkan puzzlebox`. Extra flags:
+`PUZZLEBOX_EXTRA_FLAGS="--flag1 --flag2"`. If nothing works:
+`sudo apt install mesa-vulkan-drivers vulkan-tools && vulkaninfo --summary`.
+
+## Notes
+
+- Config lives in `~/.config/BTC Puzzle Box/config.json`.
+- The desktop app loads no analytics and opens no outside page in its window; web links go to your browser.
+- There is no built-in payout address anywhere in the code: the payout address is always yours.
+- Tests: `npm test` runs all of them (the CPU build of the worker, the JS tests and the app smoke test); GitHub
+  Actions runs the same on every push.
 
 ## License and disclaimer
 

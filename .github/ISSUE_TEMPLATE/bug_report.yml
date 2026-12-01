@@ -1,0 +1,47 @@
+name: Something is wrong
+description: The app does something it should not, or does not do what it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never paste a private key, a claim key file, or a key found. For a security problem, email btcpuzzlebox@proton.me instead (see SECURITY.md).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: The About tab shows it.
+      placeholder: "4.29.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options: [Ubuntu, Other Linux, Windows]
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: Graphics card and driver
+      placeholder: "RTX 4050, NVIDIA driver 580"
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Engine
+      description: Options tab, "Running now".
+      options: [Native CUDA, WebGPU, "Not sure"]
+  - type: textarea
+    id: report
+    attributes:
+      label: Diagnostics report
+      description: If the GPU check failed, press "Copy full report" in the app and paste it here. It holds no keys.
+      render: text
