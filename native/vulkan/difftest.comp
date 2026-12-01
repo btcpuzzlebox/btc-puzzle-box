@@ -3,6 +3,7 @@
 // Differential test (puzzlebox-vulkan --difftest N): for each scalar k in sx[], compute k*G and the hash160 of its
 // compressed key, so the host can compare every field operation, the curve and both hashes with the CPU reference.
 // sx[i] in: k; out: x.  sy[i] out: y.  The hash goes into the first 5 limbs of sy[n + i]; limb 7 is 1 if k*G is a point.
+#define FE_SAFEGCD   // test the safegcd inverse the kangaroo shaders use (the scan's Fermat chain has the self-test's known answers)
 #include "common.glsl"
 
 void main() {

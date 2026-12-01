@@ -5,6 +5,7 @@
 // signed distance (256-bit two's complement). --kangtest compares this walk with the CPU's, state for state.
 // Layouts match KangTab and DpRec in kangaroo.h byte for byte (std430).
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#define FE_SAFEGCD   // fe.glsl: the safegcd inverse (the kangaroo walk inverts every step)
 #include "fe.glsl"
 
 #define KANG_K 512

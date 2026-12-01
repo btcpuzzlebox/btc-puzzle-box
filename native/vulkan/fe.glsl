@@ -97,9 +97,108 @@ FE fe_mul(FE a, FE b) {
   }
   return fe_reduce512(t);
 }
+// Squaring is a plain multiplication here. A dedicated one (28 cross products doubled plus 8 squares, 36 limb products
+// instead of 64; the CUDA engine's fe_sqr) was measured on a Radeon 780M (RADV): kangaroo 40 vs 50 M jumps/s with the
+// Fermat inverse, scan ~13% slower. AMD's compiler does better with the one multiplication loop. (2026-12)
 FE fe_sqr(FE a) { return fe_mul(a, a); }
 FE fe_sqr_n(FE a, int n) { for (int i = 0; i < n; i++) a = fe_sqr(a); return a; }
 
+#ifdef FE_SAFEGCD
+// ------------------------------------------------------------------ inversion by safegcd (Bernstein-Yang divsteps)
+// Compiled into the kangaroo shaders and the differential test (they #define FE_SAFEGCD): on a Radeon 780M it made the
+// kangaroo walk ~40% faster (51 -> 72 M jumps/s; 3.2x on an RTX 4050 through Vulkan). The scan shaders keep the Fermat
+// chain below: they invert once per 257 keys, and the larger code alone cost the scan ~17% on RADV. (2026-12)
+// fe.h's fe_inv uses 62-bit limbs and 128-bit products; here the 32-bit variant of libsecp256k1's modinv (MIT): 9 signed
+// limbs of 30 bits, 64-bit products, 20 rounds of 30 divsteps. Constant time, so every invocation takes the same path.
+// fe_inv(0) == 0. --difftest checks it on every point it converts to affine (k*G for edge and random k), --kangtest on
+// every kangaroo step; the C++ prototype of this exact code matched fe.h on 2 million values (edge values included).
+const int SG_M30 = 0x3FFFFFFF;
+const uint SG_PINV30 = 0x2DDACACFu;   // p^-1 mod 2^30
+int sg_mod(int i) { return i == 0 ? -977 : (i == 1 ? -4 : (i == 8 ? 65536 : 0)); }   // p = -977 - 4*2^30 + 65536*2^240
+int sg_divsteps30(int zeta, uint f, uint g, out int t[4]) {
+  uint u = 1u, v = 0u, q = 0u, r = 1u;
+  for (int i = 0; i < 30; i++) {
+    uint m1 = uint(zeta >> 31);           // all ones when zeta < 0
+    uint m2 = 0u - (g & 1u);              // all ones when g is odd
+    uint x = (f ^ m1) - m1, y = (u ^ m1) - m1, z = (v ^ m1) - m1;
+    g += x & m2; q += y & m2; r += z & m2;
+    m1 &= m2;                             // swap-and-negate only when zeta < 0 and g is odd
+    zeta = (zeta ^ int(m1)) - 1;
+    f += g & m1; u += q & m1; v += r & m1;
+    g >>= 1; u <<= 1; v <<= 1;
+  }
+  t[0] = int(u); t[1] = int(v); t[2] = int(q); t[3] = int(r);
+  return zeta;
+}
+void sg_update_de(inout int d[9], inout int e[9], int t[4]) {
+  int u = t[0], v = t[1], q = t[2], r = t[3];
+  int sd = d[8] >> 31, se = e[8] >> 31;
+  int md = (u & sd) + (v & se), me = (q & sd) + (r & se);
+  int64_t cd = int64_t(u) * int64_t(d[0]) + int64_t(v) * int64_t(e[0]);
+  int64_t ce = int64_t(q) * int64_t(d[0]) + int64_t(r) * int64_t(e[0]);
+  md -= int((SG_PINV30 * uint(cd) + uint(md)) & uint(SG_M30));
+  me -= int((SG_PINV30 * uint(ce) + uint(me)) & uint(SG_M30));
+  cd += int64_t(-977) * int64_t(md); ce += int64_t(-977) * int64_t(me);
+  cd >>= 30; ce >>= 30;                   // the low 30 bits are zero now
+  for (int i = 1; i < 9; i++) {
+    cd += int64_t(u) * int64_t(d[i]) + int64_t(v) * int64_t(e[i]);
+    ce += int64_t(q) * int64_t(d[i]) + int64_t(r) * int64_t(e[i]);
+    cd += int64_t(sg_mod(i)) * int64_t(md); ce += int64_t(sg_mod(i)) * int64_t(me);
+    d[i - 1] = int(cd) & SG_M30; cd >>= 30;
+    e[i - 1] = int(ce) & SG_M30; ce >>= 30;
+  }
+  d[8] = int(cd); e[8] = int(ce);
+}
+void sg_update_fg(inout int f[9], inout int g[9], int t[4]) {
+  int u = t[0], v = t[1], q = t[2], r = t[3];
+  int64_t cf = int64_t(u) * int64_t(f[0]) + int64_t(v) * int64_t(g[0]);
+  int64_t cg = int64_t(q) * int64_t(f[0]) + int64_t(r) * int64_t(g[0]);
+  cf >>= 30; cg >>= 30;
+  for (int i = 1; i < 9; i++) {
+    cf += int64_t(u) * int64_t(f[i]) + int64_t(v) * int64_t(g[i]);
+    cg += int64_t(q) * int64_t(f[i]) + int64_t(r) * int64_t(g[i]);
+    f[i - 1] = int(cf) & SG_M30; cf >>= 30;
+    g[i - 1] = int(cg) & SG_M30; cg >>= 30;
+  }
+  f[8] = int(cf); g[8] = int(cg);
+}
+// r in (-2p, p) -> r * sign(f) in [0, p)
+void sg_normalize(inout int r[9], int fsign) {
+  int add = r[8] >> 31;
+  for (int i = 0; i < 9; i++) r[i] += sg_mod(i) & add;
+  int neg = fsign >> 31;
+  for (int i = 0; i < 9; i++) r[i] = (r[i] ^ neg) - neg;
+  for (int i = 0; i < 8; i++) { r[i + 1] += r[i] >> 30; r[i] &= SG_M30; }
+  add = r[8] >> 31;
+  for (int i = 0; i < 9; i++) r[i] += sg_mod(i) & add;
+  for (int i = 0; i < 8; i++) { r[i + 1] += r[i] >> 30; r[i] &= SG_M30; }
+}
+FE fe_inv(FE a) {
+  int d[9], e[9], f[9], g[9];
+  for (int i = 0; i < 9; i++) { d[i] = 0; e[i] = 0; f[i] = sg_mod(i); }
+  e[0] = 1;
+  for (int i = 0; i < 9; i++) {           // limb i = bits [30i, 30i + 30)
+    int b = 30 * i, w = b >> 5, s = b & 31;
+    uint lo = a.v[w] >> s;
+    uint hi = (s > 2 && w < 7) ? (a.v[w + 1] << (32 - s)) : 0u;
+    g[i] = int((lo | hi) & uint(SG_M30));
+  }
+  int zeta = -1;                          // zeta = -(delta + 1/2)
+  for (int i = 0; i < 20; i++) {          // 600 divsteps: enough for any 256-bit input
+    int t[4];
+    zeta = sg_divsteps30(zeta, uint(f[0]), uint(g[0]), t);
+    sg_update_de(d, e, t);
+    sg_update_fg(f, g, t);
+  }
+  sg_normalize(d, f[8]);                  // g == 0 and f == +-1 now; d * f is the inverse
+  FE r;
+  for (int i = 0; i < 8; i++) {           // word i = bits [32i, 32i + 32): s = 2i, so two limbs always cover it
+    int b = 32 * i, l = b / 30, s = b - 30 * l;
+    r.v[i] = (uint(d[l]) >> s) | (uint(d[l + 1]) << (30 - s));
+  }
+  return r;
+}
+#else
 // a^(p-2) with the standard secp256k1 addition chain (255 squarings, 15 multiplications).
 FE fe_inv(FE a) {
   FE x2 = fe_mul(fe_sqr(a), a);
@@ -119,6 +218,7 @@ FE fe_inv(FE a) {
   t = fe_mul(fe_sqr_n(t, 2), a);
   return t;
 }
+#endif
 
 // ------------------------------------------------------------------ curve (y^2 = x^3 + 7)
 Jac jac_inf() { Jac r; r.x = fe_one(); r.y = fe_one(); r.z = fe_zero(); return r; }
