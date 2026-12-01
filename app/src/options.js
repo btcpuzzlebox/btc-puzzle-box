@@ -11,7 +11,7 @@ const $ = (id) => document.getElementById(id);
 const PAYOUT_KEY = "puzzlecrack.payout";
 const CHECKS = ["autoStartSearch", "startHidden", "launchAtLogin", "keepAwake", "pauseOnBattery"];
 const RESTART_NAMES = { engine: "The engine change", gpuMode: "The GPU mode change", gpuLoad: "The new GPU load" };
-const ENGINE_NAMES = { native: "native CUDA", webgpu: "WebGPU" };
+const ENGINE_NAMES = { native: "native", webgpu: "WebGPU" };
 
 let state = null;
 let busy = false;
@@ -85,8 +85,8 @@ async function render(s) {
   for (const r of document.querySelectorAll('input[name="engine"]')) { r.checked = r.value === s.engine; r.disabled = busy || s.engineFixed; }
   $("opt-engine-native").disabled = busy || s.engineFixed || !s.nativeAvailable;
   $("opt-engine-now").textContent = `Running now: ${ENGINE_NAMES[s.engineRunning]}.`
-    + (s.nativeFailed ? " Native CUDA did not start, so this run uses WebGPU." : "")
-    + (!s.nativeAvailable ? " Native CUDA is not part of this build." : "")
+    + (s.nativeFailed ? " The native engine did not start, so this run uses WebGPU." : "")
+    + (!s.nativeAvailable ? " The native engine is not part of this build." : "")
     + (s.engineFixed ? " Set by PUZZLEBOX_ENGINE, so it cannot be changed here." : "");
 
   // which GPU the search runs on; on Windows, how to move it to the faster GPU of a laptop with two

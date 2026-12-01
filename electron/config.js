@@ -16,7 +16,7 @@ const DEFAULTS = {
   nativeFallback: false,  // native engine failed last launch: use WebGPU for one launch
   gpu: { profile: 'default', tried: [], locked: false },
   lastDrill: null,         // last claim drill: { at, ok, summary, dest }
-  gpus: {},               // per-GPU settings for the native engine: { [cuda index]: { enabled, duty } }
+  gpus: {},               // per-GPU settings for the native engine: { [cuda index or "vulkan-<n>"]: { enabled, duty } }
 };
 
 function loadConfig(dir) {

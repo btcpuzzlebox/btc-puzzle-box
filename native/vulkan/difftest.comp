@@ -1,0 +1,20 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// Differential test (puzzlebox-vulkan --difftest N): for each scalar k in sx[], compute k*G and the hash160 of its
+// compressed key, so the host can compare every field operation, the curve and both hashes with the CPU reference.
+// sx[i] in: k; out: x.  sy[i] out: y.  The hash goes into the first 5 limbs of sy[n + i]; limb 7 is 1 if k*G is a point.
+#include "common.glsl"
+
+void main() {
+  uint i = gl_GlobalInvocationID.x;
+  if (i >= pc.n) return;
+  Aff p;
+  bool ok = scalar_mul_g(sx[i], p);
+  uint h[5];
+  hash160_pub(2u + (p.y.v[0] & 1u), p.x, h);
+  sx[i] = p.x; sy[i] = p.y;
+  FE o = fe_zero();
+  for (int k = 0; k < 5; k++) o.v[k] = h[k];
+  o.v[7] = ok ? 1u : 0u;
+  sy[pc.n + i] = o;
+}

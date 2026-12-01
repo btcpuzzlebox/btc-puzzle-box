@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
-const { EnginePool, listDevices, readGpuSensors } = require('../electron/engine-pool');
+const { EnginePool, listDevices, discoverDevices, readGpuSensors } = require('../electron/engine-pool');
 
 class FakeEngine extends EventEmitter {
   constructor(dev, { fail = false } = {}) { super(); this.dev = dev; this.calls = []; this.fail = fail; this.duty = null; }
@@ -208,6 +208,71 @@ test('device listing: parses the worker, falls back to one GPU on any failure', 
   for (const bad of [(b, a, o, cb) => cb(new Error('boom'), ''), (b, a, o, cb) => cb(null, 'garbage'), (b, a, o, cb) => cb(null, '{"ev":"devices","devices":[]}'), () => { throw new Error('spawn'); }]) {
     assert.deepEqual((await listDevices('w', { execFileFn: bad })).map((d) => d.index), [0]);
   }
+});
+
+test('device listing, strict: a worker that finds no GPU reports none', async () => {
+  for (const bad of [(b, a, o, cb) => cb(new Error('boom'), ''), (b, a, o, cb) => cb(null, '{"ev":"devices","devices":[]}')]) {
+    assert.deepEqual(await listDevices('w', { execFileFn: bad, strict: true }), []);
+  }
+});
+
+// discoverDevices: CUDA first, Vulkan adds the GPUs CUDA does not have
+const lists = (byBin) => async (bin) => byBin[bin] || [];
+const RTX = { index: 0, name: 'RTX 4050', memMB: 6000, pci: '00000000:01:00.0', integrated: false, vendor: '' };
+const VK = [{ index: 0, name: 'Radeon 780M', memMB: 2048, pci: '', integrated: true, vendor: '1002' },
+  { index: 1, name: 'RTX 4050 (Vulkan)', memMB: 6000, pci: '', integrated: false, vendor: '10de' }];
+test('discovery: NVIDIA stays on CUDA, an AMD iGPU joins through Vulkan, switched off beside a discrete GPU', async () => {
+  const d = await discoverDevices({ cudaBin: 'cuda', vulkanBin: 'vk', list: lists({ cuda: [RTX], vk: VK }) });
+  assert.deepEqual(d.map((x) => [x.index, x.name, x.backend, x.bin, x.device]), [[0, 'RTX 4050', 'cuda', 'cuda', 0], [1, 'Radeon 780M', 'vulkan', 'vk', 0]]);
+  assert.equal(d[0].defaultEnabled, undefined);
+  assert.equal(d[1].defaultEnabled, false);
+  assert.equal(d[1].key, 'vulkan-0', 'its saved settings never land on a CUDA GPU');
+});
+test('discovery: an AMD-only machine runs everything through Vulkan, on by default', async () => {
+  const amd = [{ index: 0, name: 'RX 7800 XT', memMB: 16000, pci: '', integrated: false, vendor: '1002' }];
+  const d = await discoverDevices({ cudaBin: 'cuda', vulkanBin: 'vk', list: lists({ vk: amd }) });
+  assert.deepEqual(d.map((x) => [x.index, x.backend, x.defaultEnabled]), [[0, 'vulkan', undefined]]);
+  const igpu = await discoverDevices({ vulkanBin: 'vk', list: lists({ vk: [VK[0]] }) });
+  assert.equal(igpu[0].defaultEnabled, undefined, 'an integrated GPU alone is used');
+});
+test('discovery: NVIDIA without a working CUDA driver still gets the Vulkan engine; no GPU at all keeps one placeholder', async () => {
+  const d = await discoverDevices({ cudaBin: 'cuda', vulkanBin: 'vk', list: lists({ vk: VK }) });
+  assert.deepEqual(d.map((x) => x.name), ['Radeon 780M', 'RTX 4050 (Vulkan)']);
+  assert.deepEqual((await discoverDevices({ cudaBin: 'cuda', vulkanBin: 'vk', list: lists({}) })).map((x) => [x.backend, x.bin]), [['cuda', 'cuda']]);
+  assert.deepEqual((await discoverDevices({ vulkanBin: 'vk', list: lists({}) })).map((x) => [x.backend, x.bin]), [['vulkan', 'vk']]);
+  assert.deepEqual(await discoverDevices({ list: lists({}) }), []);
+});
+
+test('a Vulkan GPU: its own worker and device number, its saved settings, and it sits out the vanity search', async () => {
+  const devs = await discoverDevices({ cudaBin: 'cuda', vulkanBin: 'vk', list: lists({ cuda: [RTX], vk: VK }) });
+  const made = [];
+  const pool0 = new EnginePool({ bin: 'unused', devices: devs, statsEveryMs: 0, log: () => {} });
+  assert.deepEqual(pool0.gpus.map((g) => g.enabled), [true, false], 'the iGPU starts off');
+  const saved = [];
+  const pool = new EnginePool({ devices: devs, settings: { 0: { enabled: true }, 'vulkan-0': { enabled: true, duty: 50 } }, statsEveryMs: 0, log: () => {},
+    onSettings: (s) => saved.push(s), makeEngine: (d) => { const e = new FakeEngine(d); made[d.index] = e; return e; } });
+  assert.deepEqual(pool.gpus.map((g) => [g.enabled, g.duty]), [[true, null], [true, 50]], 'switched on by the user earlier');
+  await pool.start(); await tick();
+  assert.deepEqual(made.map((e) => [e.dev.bin, e.dev.device]), [['cuda', 0], ['vk', 0]]);
+  pool.configure(1, { duty: 75 });
+  assert.deepEqual(saved.at(-1), { 0: { enabled: true }, 'vulkan-0': { enabled: true, duty: 75 } });
+  pool.startSearch(P);
+  assert.deepEqual(made.map(starts), [1, 1], 'both GPUs run the puzzle search');
+  pool.stopSearch(); made[0].say({ ev: 'stopped', reason: 'stop' }); made[1].say({ ev: 'stopped', reason: 'stop' });
+  pool.startVanity({ mode: 1, windows: [{ lo: '00'.repeat(20), hi: '00' + 'ff'.repeat(19) }], residues: [], sufMod: '0', want: 1 }, 100);
+  assert.deepEqual(made.map((e) => e.calls.filter((c) => c[0] === 'vanity').length), [1, 0], 'only the CUDA GPU runs vanity');
+  const g = pool.gpuList();
+  assert.deepEqual(g.map((x) => [x.backend, x.vanity, x.sitsOut]), [['cuda', true, false], ['vulkan', false, true]]);
+  made[0].say({ ev: 'vhit', priv: 'k' }, 'vanity');
+  made[0].say({ ev: 'stopped', kind: 'vanity', reason: 'stop' }, 'vanity');
+  assert.equal(pool.kind, null, 'the vanity search ended without waiting for the Vulkan GPU');
+});
+test('vanity with only Vulkan GPUs says it needs an NVIDIA GPU', async () => {
+  const devs = await discoverDevices({ vulkanBin: 'vk', list: lists({ vk: [VK[0]] }) });
+  const pool = new EnginePool({ devices: devs, statsEveryMs: 0, log: () => {}, makeEngine: (d) => new FakeEngine(d) });
+  await pool.start(); await tick();
+  assert.throws(() => pool.startVanity({ mode: 1, windows: [{ lo: '00'.repeat(20), hi: '00' + 'ff'.repeat(19) }], residues: [], sufMod: '0', want: 1 }, 100), /needs an NVIDIA GPU/);
+  assert.equal(pool.kind, null);
 });
 
 const BIN = path.join(__dirname, '..', 'native', 'build', 'puzzlebox-cpu');

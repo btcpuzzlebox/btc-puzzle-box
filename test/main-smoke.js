@@ -123,7 +123,7 @@ const flatten = (items) => items.flatMap((i) => (i.submenu ? [i, ...flatten(i.su
   assert.match(win.opts.webPreferences.preload, /preload\.js$/);
   assert.deepEqual(st.gpuModes, [], 'no GPU mode with the native engine');
   await assert.rejects(async () => rec.handlers['app:gpu-diagnostics'](okSender), /WebGPU engine/);
-  assert.ok(labels.includes('Engine: native CUDA'));
+  assert.ok(labels.includes('Engine: native (CUDA)'));
   for (const ch of ['native:info', 'native:start', 'native:stop', 'native:throttle']) assert.ok(rec.handlers[ch], ch);
 
   const good = { senderFrame: { url: `${origin}/?console=1` } };

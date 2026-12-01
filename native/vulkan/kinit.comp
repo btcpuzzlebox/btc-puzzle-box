@@ -1,0 +1,21 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// Starting point of every kangaroo from its distance (kangaroo.h kang_init_one / kang_point): tame d*G, wild Q + d*G.
+// A point at infinity is stored as x = 0, and the host seeds that kangaroo again.
+#include "kangaroo.glsl"
+
+void main() {
+  uint g = gl_GlobalInvocationID.x;
+  if (g >= pc.n) return;
+  uint64_t d0 = kd[4u * g], d1 = kd[4u * g + 1u], d2 = kd[4u * g + 2u], d3 = kd[4u * g + 3u];
+  bool wild = (g & 1u) != 0u;
+  Aff a; bool ok;
+  if ((d0 | d1 | d2 | d3) == 0ul) {
+    ok = wild; a.x = K.qx; a.y = K.qy;
+  } else {
+    ok = scalar_mul_g(fe_from_d(d0, d1, d2, d3), a);
+    if (ok && wild) ok = jac_to_aff(jac_add_aff(jac_from_aff(a.x, a.y), K.qx, K.qy), a);
+  }
+  if (!ok) { a.x = fe_zero(); a.y = fe_zero(); }
+  kx[g] = a.x; ky[g] = a.y;
+}

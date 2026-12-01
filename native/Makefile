@@ -1,6 +1,9 @@
 # Native worker build.
 #   make            GPU worker  -> build/puzzlebox-cuda   (needs the CUDA toolkit: nvcc)
 #   make cpu        CPU reference worker -> build/puzzlebox-cpu (no GPU/CUDA needed; for tests)
+#   make vulkan     Vulkan worker for AMD and Intel GPUs -> build/puzzlebox-vulkan (needs glslang-tools, spirv-tools and
+#                   libvulkan-dev; the shaders in vulkan/ are compiled to SPIR-V and embedded in the binary)
+#   make vktest     on every Vulkan GPU: the GPU-vs-CPU differential test, then the self-test (VKALLOW_CPU=1 adds llvmpipe)
 #   make test       unit tests + protocol tests against the CPU worker (no GPU needed)
 #   make info       compile the GPU worker with register/spill statistics
 # Variables:  HALF=256 (batch half-size: 256 measured ~3.5% faster than 128 on an RTX 4050, alternating runs; try 128 or 512)
@@ -23,12 +26,20 @@ NVFLAGS = -O3 -std=c++17 -DBATCH_HALF=$(HALF) $(GENCODE) \
 U128DEF = $(if $(filter struct,$(U128)),-DPUZZLEBOX_U128_STRUCT)
 CPUFLAGS = -O2 -std=c++17 -DPUZZLEBOX_CPU -DBATCH_HALF=$(HALF) -pthread -w -x c++ $(U128DEF)
 SRC = src/worker.cu src/kernels.h src/kangaroo.h src/fe.h src/kat.h src/vkat.h src/lowkat.h src/bkat.h
+# Vulkan: its own batch half-size (128 measured fastest on a Radeon 780M and an RTX 4050 through Vulkan, against 64 and 256)
+VKHALF ?= 128
+VKFLAGS = -O2 -std=c++17 -DPUZZLEBOX_VULKAN -DBATCH_HALF=$(VKHALF) -pthread -w -x c++ -Ibuild $(U128DEF)
+GLSLFLAGS = -V --target-env vulkan1.1 -DBATCH_HALF=$(VKHALF) -Ivulkan
+VKSHADERS = build/vk_init.spv build/vk_search.spv build/vk_difftest.spv build/vk_kinit.spv build/vk_kstep.spv
 
 all: build/puzzlebox-cuda
 # the exact compiler command, rewritten only when it changes: the binaries depend on it
 build/flags.cuda: FORCE
 	@mkdir -p build
 	@echo '$(NVCC) $(NVFLAGS)' | cmp -s - $@ || echo '$(NVCC) $(NVFLAGS)' > $@
+build/flags.vulkan: FORCE
+	@mkdir -p build
+	@echo 'g++ $(VKFLAGS) glslang $(GLSLFLAGS)' | cmp -s - $@ || echo 'g++ $(VKFLAGS) glslang $(GLSLFLAGS)' > $@
 build/flags.cpu: FORCE
 	@mkdir -p build
 	@echo 'g++ $(CPUFLAGS)' | cmp -s - $@ || echo 'g++ $(CPUFLAGS)' > $@
@@ -39,11 +50,22 @@ info: $(SRC) Makefile build/flags.cuda
 cpu: build/puzzlebox-cpu
 build/puzzlebox-cpu: $(SRC) Makefile build/flags.cpu
 	g++ $(CPUFLAGS) -o $@ src/worker.cu
+vulkan: build/puzzlebox-vulkan
+build/vk_%.spv: vulkan/%.comp vulkan/fe.glsl vulkan/common.glsl vulkan/kangaroo.glsl build/flags.vulkan
+	glslangValidator $(GLSLFLAGS) -o $@ $<
+	spirv-val --target-env vulkan1.1 $@
+build/vk_spv.h: $(VKSHADERS)
+	cd build && xxd -i vk_init.spv > vk_spv.h && xxd -i vk_search.spv >> vk_spv.h && xxd -i vk_difftest.spv >> vk_spv.h && \
+	  xxd -i vk_kinit.spv >> vk_spv.h && xxd -i vk_kstep.spv >> vk_spv.h
+build/puzzlebox-vulkan: $(SRC) src/vk_backend.h Makefile build/flags.vulkan build/vk_spv.h
+	g++ $(VKFLAGS) -o $@ src/worker.cu -lvulkan
+vktest: vulkan
+	tests/vktest.sh build/puzzlebox-vulkan
 test: cpu
 	cd tests && g++ -O2 -std=c++17 -w -o u128_test u128_test.cpp && ./u128_test
 	cd tests && python3 gen_vectors.py vectors.txt && g++ -O2 -std=c++17 -w $(U128DEF) -o unit_test unit_test.cpp && ./unit_test vectors.txt
 	cd tests && python3 protocol_test.py ../build/puzzlebox-cpu
 clean:
 	rm -rf build tests/unit_test tests/u128_test tests/vectors.txt tests/worker_cpu
-.PHONY: all info cpu test clean FORCE
+.PHONY: all info cpu vulkan vktest test clean FORCE
 FORCE:

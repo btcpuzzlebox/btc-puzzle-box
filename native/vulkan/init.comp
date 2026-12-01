@@ -1,0 +1,16 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// Place each thread's first centre: base + ltid*S*G via the binary-weighted offset table (kernels.h init_thread).
+#include "common.glsl"
+
+void main() {
+  uint tid = gl_GlobalInvocationID.x;
+  if (tid >= pc.n) return;
+  uint ltid = tid + pc.tid_base;
+  Jac r = jac_from_aff(pc.bx, pc.by);
+  for (int b = 0; b < OFF_BITS; b++)
+    if (((ltid >> b) & 1u) != 0u) r = jac_add_aff(r, C.off_x[b], C.off_y[b]);
+  Aff a;
+  if (!jac_to_aff(r, a)) { a.x = fe_zero(); a.y = fe_zero(); }   // host treats x == 0 as "init failed"
+  sx[tid] = a.x; sy[tid] = a.y;
+}

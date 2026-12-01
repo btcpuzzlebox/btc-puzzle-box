@@ -1387,7 +1387,7 @@ const wireSearch = () => {
     }
     claimSetup?.remind();   // no copy of the claim key saved yet: show the note again (the search still starts)
     if (KANGAROO && !NATIVE_ENGINE) {
-      setBanner(`Puzzle #${PUZZLE_NUMBER} is searched with the kangaroo method, which needs the desktop app's native CUDA engine. Pick a puzzle up to #120 to search in the browser.`, true);
+      setBanner(`Puzzle #${PUZZLE_NUMBER} is searched with the kangaroo method, which needs the desktop app's native engine. Pick a puzzle up to #120 to search in the browser.`, true);
       startBtn.disabled = false;
       return;
     }
@@ -1789,8 +1789,11 @@ const main = async () => {
   try {
     if (NATIVE_ENGINE) {
       const info = await window.puzzleboxNative.info();   // resolves once the worker passed its self-test
-      $("m-gpu").textContent = `${info.gpu} · native CUDA`;
-      terminalLog(`GPU adapter: ${info.gpu} (native CUDA engine, ${info.threads} threads)`);
+      // which workers run (electron/engine-pool.js: CUDA for NVIDIA, Vulkan for AMD and Intel)
+      const backs = [...new Set((Array.isArray(info.gpus) ? info.gpus : []).filter((g) => g.enabled).map((g) => g.backend === "vulkan" ? "Vulkan" : "CUDA"))];
+      const engineName = `native ${backs.length ? backs.join(" + ") : info.engine === "vulkan" ? "Vulkan" : "CUDA"}`;
+      $("m-gpu").textContent = `${info.gpu} · ${engineName}`;
+      terminalLog(`GPU adapter: ${info.gpu} (${engineName} engine, ${info.threads} threads)`);
       terminalLog(`Native self-test: ${info.selftest}`);
     } else {
     const { adapter, device } = await initWebGPU();

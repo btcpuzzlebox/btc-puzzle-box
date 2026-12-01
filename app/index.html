@@ -387,7 +387,7 @@
 
   <p id="engine-line" class="engine-line" role="status" aria-live="polite">Starting the GPU engine…</p>
   <div id="no-api" class="v-card v-warn" hidden>
-    Vanity search runs in the BTC Puzzle Box desktop app with the native CUDA engine. To switch, open the <a href="#options">Options</a> tab and choose <strong>Native CUDA</strong> under Engine.
+    Vanity search runs in the BTC Puzzle Box desktop app with the native engine on an NVIDIA card (CUDA). To switch, open the <a href="#options">Options</a> tab and choose <strong>Native</strong> under Engine.
   </div>
   <!-- The GPU runs one search at a time. Stop puzzle search presses the Search tab's own Stop, then waits for the GPU. -->
   <div id="busy-puzzle" class="v-card v-busy" role="status" hidden>
@@ -544,9 +544,9 @@
         <fieldset class="opt-choice" aria-describedby="opt-engine-now">
           <legend class="sr-only">Engine</legend>
           <div class="opt-radio"><input type="radio" name="engine" id="opt-engine-auto" value="auto"><label for="opt-engine-auto">Automatic</label>
-            <p class="opt-help">Native CUDA when an NVIDIA card is ready, otherwise WebGPU.</p></div>
-          <div class="opt-radio"><input type="radio" name="engine" id="opt-engine-native" value="native"><label for="opt-engine-native">Native CUDA</label>
-            <p class="opt-help">Fastest. Needs an NVIDIA card and its driver. Vanity search works only with this engine.</p></div>
+            <p class="opt-help">The native engine when a GPU is ready for it, otherwise WebGPU.</p></div>
+          <div class="opt-radio"><input type="radio" name="engine" id="opt-engine-native" value="native"><label for="opt-engine-native">Native</label>
+            <p class="opt-help">Fastest. CUDA on an NVIDIA card, Vulkan on AMD and Intel GPUs (needs the GPU&rsquo;s driver). Vanity search works only with this engine, on an NVIDIA card.</p></div>
           <div class="opt-radio"><input type="radio" name="engine" id="opt-engine-webgpu" value="webgpu"><label for="opt-engine-webgpu">WebGPU</label>
             <p class="opt-help">Works on more graphics cards, much more slowly.</p></div>
           <p class="opt-now" id="opt-engine-now"></p>

@@ -83,6 +83,22 @@ Verified here, on the CPU, with the **same source files** the GPU compiles (`fe.
   Hand-written PTX carry chains for the multiply are the obvious next optimisation; add them only after
   `--bench` gives a baseline, and let the same tests judge them.
 
+## Vulkan engine (AMD and Intel GPUs)
+
+`make -C native vulkan` builds `native/build/puzzlebox-vulkan` from the same `worker.cu` (`-DPUZZLEBOX_VULKAN`, the
+back end in `src/vk_backend.h`) and the GLSL port of the kernels in `native/vulkan/`, compiled to SPIR-V and embedded
+(needs `glslang-tools spirv-tools libvulkan-dev`). It speaks the same line protocol and runs the puzzle scan and the
+kangaroo walk; vanity commands are refused (CUDA only). `make -C native vktest` runs, on every Vulkan GPU, the
+GPU-vs-CPU differential test (`--difftest`: k*G and hash160), the kangaroo check (`--kangtest`: every distinguished
+point and a spread of kangaroos against the CPU) and the self-test; `VKALLOW_CPU=1` adds llvmpipe.
+
+The app looks for both workers (`npm run build:native` builds both and the Linux packages ship both) and merges their
+device lists (`discoverDevices` in `electron/engine-pool.js`): CUDA's GPUs first, so their indices and saved settings
+are unchanged, then the Vulkan GPUs CUDA does not have (NVIDIA ones only when CUDA lists none). Saved settings of a
+Vulkan GPU live under `vulkan-<n>`. An integrated GPU starts switched off when there is a discrete one. A vanity search
+runs on the CUDA GPUs only; with no CUDA GPU it says it needs an NVIDIA GPU. `PUZZLEBOX_NATIVE_BIN` names one worker
+to use alone (a file name containing "vulkan" is taken as the Vulkan worker). No Windows Vulkan worker yet.
+
 ## Several GPUs
 
 The app runs one worker per enabled GPU (`electron/engine-pool.js`); to the rest of the app the pool looks like a single

@@ -4,6 +4,18 @@ What changed in each release, for people who use the app. The release script (`n
 section for the version it releases as the GitHub release notes, so write it before releasing: rename *Unreleased* to
 the version number.
 
+## Unreleased
+
+- **AMD and Intel GPUs** (Linux): a new native engine built on Vulkan runs the puzzle search and the kangaroo search
+  on GPUs that CUDA can't use. It sits beside the CUDA engine: NVIDIA cards stay on CUDA, and other GPUs show up in
+  the GPU list marked "Vulkan". An integrated GPU starts switched off when the computer also has a discrete one,
+  because it shares the CPU's power and drives the screen. Switch it on in the GPU list if you want it. A Radeon 780M
+  (in a Ryzen 9 7940HS) walks about 28 million kangaroo jumps a second on #140. Vanity search still needs an NVIDIA
+  card: during one, a Vulkan GPU waits ("Idle: vanity is CUDA only").
+- Kangaroo searches start in a fraction of a second. On some processors (a Ryzen 9 7940HS here), setting up a
+  large herd used to take about 5 minutes, because every random start point asked the processor's hardware random
+  source again.
+
 ## 4.31.0
 
 - The search record's bars are all the same size. During a search, the Live panel no longer repeats the time to an even

@@ -1,0 +1,63 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// The puzzle search (kernels.h search_thread, MODE 0): batches of BATCH_KEYS keys around a centre, one field inversion
+// per batch (Montgomery's trick), hash160 of every key compared with the target.
+#include "common.glsl"
+
+void check_key(uint ltid, uint64_t off, FE x, FE y) {
+  uint h[5];
+  hash160_pub(2u + (y.v[0] & 1u), x, h);
+  if (h[0] == C.target[0] && h[1] == C.target[1] && h[2] == C.target[2] && h[3] == C.target[3] && h[4] == C.target[4]) {
+    uint i = atomicAdd(hit_count, 1u);
+    if (i < MAX_HITS) { hits[i].tid = ltid; hits[i].pad = 0u; hits[i].off = off; }
+  }
+}
+
+void main() {
+  uint tid = gl_GlobalInvocationID.x;
+  if (tid >= pc.n) return;
+  uint ltid = tid + pc.tid_base;
+  FE px = sx[tid], py = sy[tid];
+  FE A[KG_ENTRIES];
+  for (uint b = 0u; b < pc.nb; b++) {
+    uint64_t c = uint64_t(BATCH_HALF) + (pc.batch0 + uint64_t(b)) * uint64_t(BATCH_KEYS);   // centre offset in the span
+
+    // Forward pass: running products of the divisors dx_i = kg_x[i] - px.
+    A[0] = fe_sub(C.kg_x[0], px);
+    for (int i = 1; i < KG_ENTRIES; i++) A[i] = fe_mul(A[i - 1], fe_sub(C.kg_x[i], px));
+    // One inversion, then walk back to the individual inverses.
+    FE u = fe_inv(A[KG_ENTRIES - 1]);
+    for (int i = KG_ENTRIES - 1; i > 0; i--) {
+      FE dxi = fe_sub(C.kg_x[i], px);
+      FE inv_i = fe_mul(u, A[i - 1]);
+      u = fe_mul(u, dxi);
+      A[i] = inv_i;
+    }
+    A[0] = u;
+
+    check_key(ltid, c, px, py);   // the centre itself
+    for (int i = 0; i < BATCH_HALF; i++) {
+      FE inv = A[i];
+      FE gx = C.kg_x[i], gy = C.kg_y[i];
+      FE sum_x = fe_add(px, gx);
+      // P + (i+1)G
+      FE lam = fe_mul(fe_sub(gy, py), inv);
+      FE x3 = fe_sub(fe_sqr(lam), sum_x);
+      FE y3 = fe_sub(fe_mul(lam, fe_sub(px, x3)), py);
+      check_key(ltid, c + 1ul + uint64_t(i), x3, y3);
+      // P - (i+1)G  (negated y of the table point)
+      lam = fe_mul(fe_sub(fe_neg(gy), py), inv);
+      x3 = fe_sub(fe_sqr(lam), sum_x);
+      y3 = fe_sub(fe_mul(lam, fe_sub(px, x3)), py);
+      check_key(ltid, c - 1ul - uint64_t(i), x3, y3);
+    }
+
+    // Advance the centre by BATCH_KEYS*G (table entry H, inverse already in A[H]).
+    FE gx = C.kg_x[BATCH_HALF], gy = C.kg_y[BATCH_HALF];
+    FE lam = fe_mul(fe_sub(gy, py), A[BATCH_HALF]);
+    FE nx = fe_sub(fe_sqr(lam), fe_add(px, gx));
+    FE ny = fe_sub(fe_mul(lam, fe_sub(px, nx)), py);
+    px = nx; py = ny;
+  }
+  sx[tid] = px; sy[tid] = py;
+}

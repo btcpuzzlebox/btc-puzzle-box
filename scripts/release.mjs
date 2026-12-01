@@ -51,6 +51,9 @@ export function preflight({ version, current, sh, exists = (f) => fs.existsSync(
   const local = sh("git", ["rev-parse", "master"]), remote = sh("git", ["rev-parse", "origin/main"]);
   if (!local || local !== remote) no.push("master must equal origin/main (push or pull first)");
   if (sh("which", ["wine"]) === null) no.push("Wine is needed for the Windows installer: sudo apt install wine64");
+  // the Linux packages carry the Vulkan worker (AMD and Intel GPUs) too: its shaders are compiled at build time
+  if (sh("which", ["glslangValidator"]) === null || sh("which", ["spirv-val"]) === null)
+    no.push("the Vulkan worker needs its build tools: sudo apt install glslang-tools spirv-tools libvulkan-dev");
   // without it the Windows packages would quietly be WebGPU only (no CUDA engine, no vanity search)
   if (!releaseNotes(changelog(), version)) no.push(`CHANGELOG.md has no "## ${version}" section: write the release notes first (rename "Unreleased" to ${version} and commit)`);
   if (!exists("native/build/puzzlebox-cuda.exe")) no.push("native/build/puzzlebox-cuda.exe is missing: download it from the latest Windows CUDA worker run (GitHub Actions) first");

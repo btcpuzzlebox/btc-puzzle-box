@@ -10,7 +10,7 @@ const { loadConfig } = require('./config');
 const { startServer } = require('./server');
 const { initialStatus, reduceStatus, redact, formatRate, GPU_FAILURE_RE, parseClaimLine, claimNotification } = require('./status');
 const { isValidBitcoinAddress } = require('./address');
-const { EnginePool, listDevices, readGpuSensors } = require('./engine-pool');
+const { EnginePool, discoverDevices, readGpuSensors } = require('./engine-pool');
 const { createPowerGuard, TEMP_LIMITS } = require('./power-guard');
 const { KangarooRunner } = require('./kangaroo-runner');
 const { runClaimDrill } = require('./claim-drill');
@@ -34,13 +34,19 @@ const asset = (n) => path.join(ROOT, 'build', n);
 const { cfg, save } = loadConfig(app.getPath('userData'));
 
 // ---------------------------------------------------------------- engine selection
-// "native": a CUDA worker process does the search (native/); "webgpu": the page does it in Chromium.
+// "native": a worker process per GPU does the search (native/: CUDA or Vulkan); "webgpu": the page does it in Chromium.
 // auto = native when the worker binary exists, and WebGPU for one launch after a native failure.
-const WORKER = process.platform === 'win32' ? 'puzzlebox-cuda.exe' : 'puzzlebox-cuda';   // Windows: built by CI (.github/workflows)
-const nativeBin = [process.env.PUZZLEBOX_NATIVE_BIN,
-  path.join(process.resourcesPath || '', 'native', WORKER),
-  path.join(ROOT, 'native', 'build', WORKER)]
-  .filter(Boolean).find((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } });
+// Two workers: puzzlebox-cuda (NVIDIA) and puzzlebox-vulkan (AMD and Intel GPUs; puzzle searches, no vanity yet). Each is
+// looked for in the packaged resources, then in native/build. PUZZLEBOX_NATIVE_BIN names one worker to use alone.
+// Windows: the CUDA worker is built by CI (.github/workflows); there is no Windows Vulkan worker yet.
+const exe = (n) => (process.platform === 'win32' ? `${n}.exe` : n);
+const findWorker = (name) => [path.join(process.resourcesPath || '', 'native', exe(name)), path.join(ROOT, 'native', 'build', exe(name))]
+  .find((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } });
+const onlyBin = process.env.PUZZLEBOX_NATIVE_BIN && (() => { try { return fs.statSync(process.env.PUZZLEBOX_NATIVE_BIN).isFile(); } catch { return false; } })()
+  ? process.env.PUZZLEBOX_NATIVE_BIN : null;
+const cudaBin = onlyBin ? (/vulkan/i.test(path.basename(onlyBin)) ? null : onlyBin) : findWorker('puzzlebox-cuda');
+const vulkanBin = onlyBin ? (/vulkan/i.test(path.basename(onlyBin)) ? onlyBin : null) : findWorker('puzzlebox-vulkan');
+const nativeBin = cudaBin || vulkanBin;
 const ENGINES = ['auto', 'native', 'webgpu'];
 const engineCfg = ENGINES.includes(process.env.PUZZLEBOX_ENGINE) ? process.env.PUZZLEBOX_ENGINE
   : (ENGINES.includes(cfg.engine) ? cfg.engine : 'auto');
@@ -268,7 +274,7 @@ function createWindow() {
 // puzzle search, a vanity search keeps running while the window is hidden in the tray.
 function showVanityTab() {
   if (!useNative || !native.engine) {
-    notify('BTC Puzzle Box', 'Vanity address search needs the native CUDA engine. Choose "Native CUDA" under Engine in the Options tab.');
+    notify('BTC Puzzle Box', 'Vanity address search needs the native engine on an NVIDIA card. Choose "Native" under Engine in the Options tab.');
     return;
   }
   showWindow();
@@ -331,13 +337,13 @@ function onNativeFatal(msg) {
   console.error('[PuzzleBox] native engine unavailable:', msg);
   if (engineCfg === 'auto') {
     cfg.nativeFallback = true; save();
-    notify('BTC Puzzle Box: native CUDA engine unavailable', `${msg}. Using the WebGPU engine for this session.`);
+    notify('BTC Puzzle Box: native GPU engine unavailable', `${msg}. Using the WebGPU engine for this session.`);
     relaunch();
     return;
   }
   showWindow();
   dialog.showMessageBox(win, {
-    type: 'error', title: 'BTC Puzzle Box: native CUDA engine failed', message: msg,
+    type: 'error', title: 'BTC Puzzle Box: native GPU engine failed', message: msg,
     detail: 'Choose Engine > WebGPU in the Options tab to use the browser engine, or fix the problem and restart.',
   }).catch(() => {});
 }
@@ -345,8 +351,8 @@ function onNativeFatal(msg) {
 async function startNativeEngine() {
   const extra = (process.env.PUZZLEBOX_NATIVE_ARGS || '').split(/\s+/).filter(Boolean);
   // one worker per enabled GPU; with one GPU this is exactly the single engine it always was
-  const devices = await listDevices(nativeBin);
-  console.log(`[PuzzleBox] GPUs: ${devices.map((d) => `${d.index} ${d.name}`).join(', ')}`);
+  const devices = await discoverDevices({ cudaBin, vulkanBin });
+  console.log(`[PuzzleBox] GPUs: ${devices.map((d) => `${d.index} ${d.name} (${d.backend}${d.defaultEnabled === false ? ', off by default' : ''})`).join(', ')}`);
   native.engine = new EnginePool({
     bin: nativeBin, args: extra, devices, settings: cfg.gpus || {},
     onSettings: (s) => { cfg.gpus = s; save(); },
@@ -711,7 +717,7 @@ function refresh() {
     ...(claimBusy ? [{ label: 'Stop retrying the prize claim…', click: giveUpClaims }] : []),
     ...(status.claim && status.claim.level !== 'info' ? [{ label: `Claim: ${status.claim.msg.slice(0, 70)}`, enabled: false }] : []),
     ...(status.gpu ? [{ label: `GPU: ${status.gpu.slice(0, 60)}`, enabled: false }] : []),
-    { label: `Engine: ${useNative ? 'native CUDA' : 'WebGPU (browser)'}`, enabled: false },
+    { label: `Engine: ${useNative ? `native (${[cudaBin && 'CUDA', vulkanBin && 'Vulkan'].filter(Boolean).join(' + ')})` : 'WebGPU (browser)'}`, enabled: false },
     { label: 'Vanity address search…', click: () => showVanityTab() },
     { label: drillRunning ? 'Claim drill: running…' : 'Run claim drill (offline check of the claim)', enabled: !drillRunning, click: () => startClaimDrill('tray') },
     { label: claimKey ? `Claim key: ${claimKey.npub.slice(0, 12)}…${claimKey.npub.slice(-6)}${backupState(claimKey.file, keyIo()) ? ' (copy saved)' : ' (NO COPY SAVED YET)'}` : 'Claim key: none (no backup copy)', enabled: false },

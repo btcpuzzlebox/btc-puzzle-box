@@ -10,8 +10,9 @@
 //                                   stop | throttle <percent> | quit
 //   stdout (one JSON object per line): ready | progress | hit | vhit | kready | dp | kprogress | stopped | error | fatal | reject | log
 //
-// Built two ways from this single file:  nvcc -> GPU engine;  g++ -DPUZZLEBOX_CPU -> CPU reference engine
-// (used by the tests; identical kernels, run sequentially).
+// Built three ways from this single file:  nvcc -> GPU engine (CUDA);  g++ -DPUZZLEBOX_CPU -> CPU reference engine
+// (used by the tests; identical kernels, run sequentially);  g++ -DPUZZLEBOX_VULKAN -> Vulkan engine for AMD and Intel
+// GPUs (src/vk_backend.h; the kernels are the GLSL port in native/vulkan/: the puzzle scan and kangaroo, not vanity yet).
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -36,7 +37,7 @@
 #include "lowkat.h"
 #include "bkat.h"
 
-#ifndef PUZZLEBOX_CPU
+#if !defined(PUZZLEBOX_CPU) && !defined(PUZZLEBOX_VULKAN)
 #include <cuda_runtime.h>
 #endif
 
@@ -81,12 +82,41 @@ static u128 random128() {
 }
 static double now_s() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
+#ifdef PUZZLEBOX_VULKAN
+#include "vk_backend.h"
+#endif
+
 // ------------------------------------------------------------------------------------ backend
 struct Backend {
   std::string name, err;
   u32 default_threads = 0, st_small = 0, st_big = 0;
   u32 cap = 0;
-#ifndef PUZZLEBOX_CPU
+#if defined(PUZZLEBOX_VULKAN)  // ---------------- Vulkan back end (src/vk_backend.h): the puzzle scan and kangaroo; vanity needs CUDA
+  VkEngine vk;
+  bool vkok(bool ok) { if (!ok) err = vk.err; return ok; }
+  bool init(int device, int) {
+    if (!vkok(vk.init(device))) return false;
+    name = vk.name;
+    default_threads = vk.integrated ? 16384 : 65536;   // tuned by --bench; one dispatch stays far below the driver's time limit
+    st_small = 3000; st_big = 4096;
+    return true;
+  }
+  bool alloc(u32 n) { if (!vkok(vk.alloc(n))) return false; cap = vk.cap; return true; }
+  bool set_consts(const SearchConsts& c) { return vkok(vk.set_consts(c)); }
+  bool init_chunk(const aff& base, u32 n, u32 tid_base) { return vkok(vk.init_chunk(base, n, tid_base)); }
+  bool launch(u64 batch0, u32 nb, u32 n, u32 tid_base, float* ms, int mode = 0) { return vkok(vk.launch(batch0, nb, n, tid_base, ms, mode)); }
+  bool read_hits(std::vector<HitRec>& out) { return vkok(vk.read_hits(out)); }
+  bool read_state(u32 tid, fe* x, fe* y) { return vkok(vk.read_state(tid, x, y)); }
+  bool kalloc(u32 n) { return vkok(vk.kalloc(n)); }
+  bool kset_consts(const KangConsts& c) { return vkok(vk.kset_consts(c)); }
+  bool kupload_d(const std::vector<u64>& d) { return vkok(vk.kupload_d(d)); }
+  bool kinit(u32 n) { return vkok(vk.kinit(n)); }
+  bool kstep(u32 nthreads, u32 steps, float* ms) { return vkok(vk.kstep(nthreads, steps, ms)); }
+  bool kread_dps(std::vector<DpRec>& out, u32* total) { return vkok(vk.kread_dps(out, total)); }
+  bool kread(u32 g, fe* x, fe* y, u64 d[4]) { return vkok(vk.kread(g, x, y, d)); }
+  bool kwrite(u32 g, const fe& x, const fe& y, const u64 d[4]) { return vkok(vk.kwrite(g, x, y, d)); }
+  std::string extra() { return vk.extra(); }
+#elif !defined(PUZZLEBOX_CPU)
   int dev = 0, sm = 0;
   fe *dx = nullptr, *dy = nullptr;
   HitRec* dhits = nullptr; u32* dcnt = nullptr;
@@ -398,6 +428,12 @@ static bool selftest(Engine& en, std::string* detail) {
       if (all.size() != 1 || en.hit_key(chunk_start, all[0]) != key) { *detail = std::string("known-answer test FAILED (low key 0x") + kat.key_hex + ")"; return false; }
     }
   }
+#ifdef PUZZLEBOX_VULKAN
+  // The Vulkan engine has no vanity search yet: its scan known answers above passed. Kangaroo is checked at the start
+  // of every session and every minute (kang_check), and by --kangtest.
+  *detail = std::to_string(cases.size()) + " known-answer cases + negative control + " + std::to_string(KAT_LOW_COUNT) + " low keys (Vulkan: scan and kangaroo)";
+  return true;
+#endif
   // Vanity kernels: prefix window, prefix window + suffix, suffix only. Answers come from the independent Python
   // reference (vkat.h). Extra random hits are legitimate for short patterns, so the planted key must be among the hits
   // and EVERY hit must satisfy the same predicate on the CPU; the negative control must not find the other key.
@@ -757,13 +793,16 @@ static void add256(const u64 a[4], const u64 b[4], u64 out[4]) {
   u128 t = 0; for (int i = 0; i < 4; i++) { t = (u128)a[i] + b[i] + (u64)(t >> 64); out[i] = (u64)t; }
 }
 static bool lt256(const u64 a[4], const u64 b[4]) { for (int i = 3; i >= 0; i--) { if (a[i] != b[i]) return a[i] < b[i]; } return false; }
+// Kangaroo start distances only need to be spread uniformly, not secret: a generator seeded once with 256 bits from
+// random_device. Calling random_device for every word cost ~60 us a call on a Ryzen 9 7940HS (libstdc++ reads the
+// hardware entropy source each time), which held a #140 herd (524,288 kangaroos) about 5 minutes before kready.
 static void rand_below(const u64 bound[4], u64 out[4]) {   // uniform in [0, bound), bound > 0
-  static std::random_device rd;
+  static std::mt19937_64 rd = [] { std::random_device dev; std::seed_seq s{dev(), dev(), dev(), dev(), dev(), dev(), dev(), dev()}; return std::mt19937_64(s); }();
   int top = 3; while (top > 0 && bound[top] == 0) top--;
   const int bits = 64 - kp_clz64(bound[top]);
   const u64 mask = bits == 64 ? ~0ULL : ((1ULL << bits) - 1);
   for (;;) {
-    for (int i = 0; i < 4; i++) out[i] = i <= top ? (((u64)rd() << 32) | rd()) : 0;
+    for (int i = 0; i < 4; i++) out[i] = i <= top ? rd() : 0;
     out[top] &= mask;
     if (lt256(out, bound)) return;
   }
@@ -849,9 +888,89 @@ static bool run_kangaroo(Engine& en, const Cmd& cmd) {
   return true;
 }
 
+#ifdef PUZZLEBOX_VULKAN
+// --difftest N: k*G and hash160 for N scalars on the GPU, each compared with the CPU reference (fe.h). Edge cases first
+// (0, 1, 2, small keys, n-1, n-2, bit patterns that stress carries), then random scalars. Exit 0 only if all agree.
+// --kangtest LAUNCHES: a kangaroo herd on the GPU around a random public key, seeded as a session seeds it, then
+// LAUNCHES launches of the walk. Every distinguished point reported is checked against the CPU (its x is the point of
+// its kangaroo at that distance, and is distinguished), and so is a spread of kangaroos at the end (point == d*G, or
+// Q + d*G for wild ones). Exit 0 only if all agree.
+static int run_kangtest(Engine& en, int launches, u64 seed) {
+  std::mt19937_64 rng(seed);
+  Cmd cmd;
+  u64 q[4] = {(rng() & ((1ULL << 39) - 1)) | (1ULL << 39), 0, 0, 0}; aff Q;
+  if (!scalar_mul_g(q, &Q)) return 3;
+  cmd.kqx = Q.x; cmd.kqy = Q.y; cmd.kstart[0] = 1ULL << 39; cmd.kwidth[0] = 1ULL << 39; cmd.kdp = 6;
+  for (int i = 0; i < KANG_K; i++) { cmd.kjump[i][0] = 1 + (rng() % (1ULL << 20)); cmd.kjump[i][1] = 0; }
+  const u32 nthreads = std::min<u32>(en.threads, 1024), n = nthreads * KANG_KPT;
+  KangConsts kc{};
+  for (int i = 0; i < KANG_K; i++) {
+    u64 k[4] = {cmd.kjump[i][0], 0, 0, 0}; aff a; scalar_mul_g(k, &a);
+    kc.jx[i] = a.x; kc.jy[i] = a.y; kc.jd[i][0] = cmd.kjump[i][0]; kc.jd[i][1] = 0;
+  }
+  kc.qx = cmd.kqx; kc.qy = cmd.kqy; kc.dp_mask = (1ULL << cmd.kdp) - 1;
+  auto die = [&](const std::string& m) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc("kangtest: " + m).c_str()); return 3; };
+  if (!en.be.kset_consts(kc) || !en.be.kalloc(n)) return die(en.be.err);
+  std::vector<u64> dist((size_t)n * 4);
+  for (u32 g = 0; g < n; g++) kang_seed(cmd, g, &dist[4 * (size_t)g]);
+  if (!en.be.kupload_d(dist) || !en.be.kinit(n)) return die(en.be.err);
+  size_t bad = 0, dps = 0, checked = 0; std::string first; const u32 steps = 8; double ms_all = 0;
+  std::vector<DpRec> out;
+  for (int L = 0; L < launches; L++) {
+    float ms = 0; u32 total = 0;
+    if (!en.be.kstep(nthreads, steps, &ms) || !en.be.kread_dps(out, &total)) return die(en.be.err);
+    ms_all += ms;
+    for (const DpRec& r : out) {   // the reported point must be where its distance says, and distinguished
+      aff want; dps++;
+      const bool ok = kang_point(r.idx, r.d, cmd.kqx, cmd.kqy, &want) && fe_eq(want.x, r.x) && (((r.x.v[0] >> 32) & kc.dp_mask) == 0);
+      if (!ok) { if (!bad) first = "dp of kangaroo " + std::to_string(r.idx); bad++; }
+    }
+  }
+  for (u32 g = 0; g < n; g += (g < 4 || g + 4 >= n) ? 1 : 97) {   // the first and last few, then every 97th
+    std::string why; checked++;
+    if (!kang_check(en, cmd, g, &why)) { if (!bad) first = why; bad++; }
+  }
+  const double jps = ms_all > 0 ? (double)n * steps * launches / (ms_all / 1000.0) : 0;
+  emit("{\"ev\":\"kangtest\",\"gpu\":\"%s\",\"kangaroos\":%u,\"jumps\":%llu,\"dps\":%zu,\"checked\":%zu,\"mismatches\":%zu,\"jumpsPerSec\":%.0f%s%s%s}",
+       jesc(en.be.name).c_str(), n, (unsigned long long)n * steps * launches, dps, checked, bad, jps,
+       bad ? ",\"first\":\"" : "", bad ? jesc(first).c_str() : "", bad ? "\"" : "");
+  return bad ? 5 : 0;
+}
+
+static int run_difftest(Engine& en, int n, u64 seed) {
+  const u64 N[4] = {0xBFD25E8CD0364141ULL, 0xBAAEDCE6AF48A03BULL, 0xFFFFFFFFFFFFFFFEULL, 0xFFFFFFFFFFFFFFFFULL};   // the group order
+  std::vector<fe> k;
+  auto add = [&](u64 a, u64 b, u64 c, u64 d) { fe f; f.v[0] = a; f.v[1] = b; f.v[2] = c; f.v[3] = d; k.push_back(f); };
+  add(0, 0, 0, 0); add(1, 0, 0, 0); add(2, 0, 0, 0); add(3, 0, 0, 0); add(65537, 0, 0, 0); add(0, 1ULL << 6, 0, 0);
+  add(N[0] - 1, N[1], N[2], N[3]); add(N[0] - 2, N[1], N[2], N[3]);
+  add(~0ULL, ~0ULL, 0, 0); add(~0ULL, ~0ULL, ~0ULL, 0x7FFFFFFFFFFFFFFFULL); add(0x00000000FFFFFFFFULL, 0xFFFFFFFF00000000ULL, 0x00000000FFFFFFFFULL, 0xFFFFFFFF00000000ULL);
+  std::mt19937_64 rng(seed);
+  while ((int)k.size() < n) add(rng(), rng(), rng(), rng() & 0x7FFFFFFFFFFFFFFFULL);
+  std::vector<fe> ox, oy, oh;
+  double t0 = now_s();
+  if (!en.be.vk.difftest(k, ox, oy, oh)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc("difftest: " + en.be.vk.err).c_str()); return 3; }
+  double ms = (now_s() - t0) * 1000.0;
+  size_t bad = 0; std::string first;
+  for (size_t i = 0; i < k.size(); i++) {
+    aff a; const bool ok = scalar_mul_g(k[i].v, &a);
+    const bool gok = (oh[i].v[3] >> 32) == 1;
+    u32 h[5] = {0, 0, 0, 0, 0}; if (ok) hash160_pub(2u + (u32)(a.y.v[0] & 1), a.x, h);
+    const u32 gh[5] = {(u32)oh[i].v[0], (u32)(oh[i].v[0] >> 32), (u32)oh[i].v[1], (u32)(oh[i].v[1] >> 32), (u32)oh[i].v[2]};
+    bool same = ok == gok;
+    if (same && ok) { same = fe_eq(a.x, ox[i]) && fe_eq(a.y, oy[i]); for (int w = 0; w < 5; w++) same = same && h[w] == gh[w]; }
+    if (!same) { if (!bad) first = "k=" + hex256s(k[i].v); bad++; }
+  }
+  emit("{\"ev\":\"difftest\",\"gpu\":\"%s\",\"n\":%zu,\"seed\":%llu,\"mismatches\":%zu,\"ms\":%.0f%s%s%s}", jesc(en.be.name).c_str(), k.size(),
+       (unsigned long long)seed, bad, ms, bad ? ",\"first\":\"" : "", bad ? jesc(first).c_str() : "", bad ? "\"" : "");
+  return bad ? 5 : 0;
+}
+#endif
+
 // --list-devices: one JSON line describing every device this build can use, then exit. No self-test, no allocation.
 static int list_devices() {
-#ifdef PUZZLEBOX_CPU
+#if defined(PUZZLEBOX_VULKAN)
+  emit("%s", VkEngine::list_json().c_str());
+#elif defined(PUZZLEBOX_CPU)
   emit("{\"ev\":\"devices\",\"devices\":[{\"index\":0,\"name\":\"CPU reference\",\"memMB\":0,\"sm\":0,\"pci\":\"\"}]}");
 #else
   int n = 0; cudaError_t e = cudaGetDeviceCount(&n);
@@ -872,6 +991,7 @@ static int list_devices() {
 
 int main(int argc, char** argv) {
   int device = 0, bps = 0; long threads_override = 0; bool selftest_only = false; int bench_s = 0;
+  int difftest_n = 0, kangtest_n = 0; u64 difftest_seed = (u64)std::random_device{}();
   Engine en;
   for (int i = 1; i < argc; i++) {
     std::string a = argv[i]; auto nx = [&]() { return i + 1 < argc ? std::string(argv[++i]) : std::string("0"); };
@@ -884,10 +1004,19 @@ int main(int argc, char** argv) {
     else if (a == "--selftest-only") selftest_only = true;
     else if (a == "--bench") bench_s = atoi(nx().c_str());
     else if (a == "--list-devices") return list_devices();
+    else if (a == "--difftest") difftest_n = atoi(nx().c_str());
+    else if (a == "--kangtest") kangtest_n = atoi(nx().c_str());
+    else if (a == "--seed") difftest_seed = strtoull(nx().c_str(), nullptr, 10);
     else if (a == "--help") { puts("puzzlebox-cuda [--list-devices] [--device N] [--blocks-per-sm N] [--threads N] [--chunk-batches N] [--target-ms N] [--selftest-only] [--bench SECONDS]"); return 0; }
   }
   if (!en.be.init(device, bps)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc("GPU init failed: " + en.be.err).c_str()); return 3; }
+#ifdef PUZZLEBOX_VULKAN
+  if (difftest_n > 0) return run_difftest(en, difftest_n, difftest_seed);
+#endif
   en.threads = threads_override > 0 ? (u32)std::min<long>(threads_override, 1L << OFF_BITS) : std::min<u32>(en.be.default_threads, 1u << OFF_BITS);
+#ifdef PUZZLEBOX_VULKAN
+  if (kangtest_n > 0) return run_kangtest(en, kangtest_n, difftest_seed);
+#endif
   std::string detail;
   if (!selftest(en, &detail)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc("self-test failed: " + detail).c_str()); return 3; }
   // Real chunk geometry (the self-test used a small span).
@@ -895,8 +1024,10 @@ int main(int argc, char** argv) {
   if (!en.build_consts((u128)BATCH_KEYS * en.chunk_batches)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.err).c_str()); return 3; }
   emit("{\"ev\":\"ready\",\"gpu\":\"%s\",\"selftest\":\"%s\",\"threads\":%u,\"batchKeys\":%d,\"chunkKeys\":\"%s\",\"engine\":\"%s\"}",
        jesc(en.be.name).c_str(), jesc(detail).c_str(), en.threads, BATCH_KEYS, dec128((u128)en.threads * en.S).c_str(),
-#ifdef PUZZLEBOX_CPU
+#if defined(PUZZLEBOX_CPU)
        "cpu"
+#elif defined(PUZZLEBOX_VULKAN)
+       "vulkan"
 #else
        "cuda"
 #endif
@@ -917,6 +1048,14 @@ int main(int argc, char** argv) {
       superseded = !g_cmds.empty(); }       // any later queued start/stop/quit overrides this start
     if ((c.kind == "start" || c.kind == "vanity" || c.kind == "kangaroo") && superseded) continue;
     if (c.kind == "start") { g_stop = false; g_superseded = false; g_stop_acked = false; if (!run_session(en, c)) return 4; }
+#ifdef PUZZLEBOX_VULKAN
+    // no vanity kernels here (the app never sends one to this worker): refuse it and stay up; a fatal would only make
+    // the supervisor restart the worker and send the same command again
+    else if (c.kind == "vanity") {
+      emit("{\"ev\":\"error\",\"msg\":\"the vanity address search needs the CUDA engine (an NVIDIA GPU)\"}");
+      emit("{\"ev\":\"stopped\",\"kind\":\"vanity\",\"reason\":\"stop\",\"found\":0}");
+    }
+#endif
     else if (c.kind == "vanity") { g_stop = false; g_superseded = false; g_stop_acked = false; if (!run_vanity(en, c)) return 4; }
     else if (c.kind == "kangaroo") { g_stop = false; g_superseded = false; g_stop_acked = false; if (!run_kangaroo(en, c)) return 4; }
     else if (c.kind == "stop") { if (g_stop_acked) g_stop_acked = false; else emit("{\"ev\":\"stopped\",\"reason\":\"idle\"}"); }

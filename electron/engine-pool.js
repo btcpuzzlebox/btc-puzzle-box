@@ -17,10 +17,15 @@ const { EventEmitter } = require('node:events');
 const { execFile } = require('node:child_process');
 const { NativeEngine } = require('./native');
 
+// The vanity address search exists only in the CUDA worker; the Vulkan worker (AMD, Intel) runs the puzzle searches.
+const canVanity = (g) => (g.backend || 'cuda') === 'cuda';
+const VANITY_NEEDS_CUDA = 'The vanity address search needs an NVIDIA GPU (CUDA). This computer\'s GPUs run the puzzle search through Vulkan, which has no vanity search yet.';
 const clampDuty = (n) => (Number.isInteger(n) && n >= 1 && n <= 100 ? n : 100);
 
-// Asks the worker which devices it can use. Never throws: on any failure it reports device 0 only.
-function listDevices(bin, { execFileFn = execFile, timeoutMs = 20000 } = {}) {
+// Asks the worker which devices it can use. Never throws: on any failure it reports device 0 only, or, with
+// strict, no device at all (discoverDevices: a worker that finds no GPU must not invent one).
+function listDevices(bin, { execFileFn = execFile, timeoutMs = 20000, strict = false } = {}) {
+  const fallback = strict ? [] : [{ index: 0, name: 'GPU 0', memMB: 0, pci: '' }];
   return new Promise((resolve) => {
     try {
       execFileFn(bin, ['--list-devices'], { timeout: timeoutMs }, (err, stdout) => {
@@ -28,13 +33,38 @@ function listDevices(bin, { execFileFn = execFile, timeoutMs = 20000 } = {}) {
           const line = String(stdout || '').split('\n').find((l) => l.includes('"devices"'));
           const devs = line ? JSON.parse(line).devices : null;
           if (Array.isArray(devs) && devs.length && devs.every((d) => Number.isInteger(d.index) && d.index >= 0)) {
-            return resolve(devs.map((d) => ({ index: d.index, name: String(d.name || `GPU ${d.index}`), memMB: Number(d.memMB) || 0, pci: String(d.pci || '') })));
+            return resolve(devs.map((d) => ({ index: d.index, name: String(d.name || `GPU ${d.index}`), memMB: Number(d.memMB) || 0, pci: String(d.pci || ''),
+              integrated: d.integrated === true, vendor: typeof d.vendor === 'string' ? d.vendor.toLowerCase() : '' })));
           }
         } catch { /* fall through */ }
-        resolve([{ index: 0, name: 'GPU 0', memMB: 0, pci: '' }]);
+        resolve(fallback);
       });
-    } catch { resolve([{ index: 0, name: 'GPU 0', memMB: 0, pci: '' }]); }
+    } catch { resolve(fallback); }
   });
+}
+
+// Every GPU the two workers can use, as one list for EnginePool. The CUDA worker (NVIDIA) comes first, so the pool's
+// indices, which key the saved per-GPU settings, stay what they were before the Vulkan engine existed. The Vulkan worker
+// adds the GPUs CUDA does not have: AMD and Intel, and NVIDIA ones too when CUDA lists none (no CUDA driver). Each
+// entry says which worker runs it (bin, backend) and that worker's own device number (device). Saved settings of a
+// Vulkan GPU are kept under key "vulkan-<device>", so a launch where CUDA lists nothing cannot hand them to an NVIDIA GPU.
+// An integrated GPU starts switched off when there is a discrete one: it draws on the same power budget as the CPU and
+// drives the display, so it adds little and makes the desktop sluggish. The user can switch it on in the GPU panel.
+const NVIDIA = '10de';
+async function discoverDevices({ cudaBin, vulkanBin, list = listDevices } = {}) {
+  const cuda = cudaBin ? await list(cudaBin, { strict: true }) : [];
+  let vk = vulkanBin ? await list(vulkanBin, { strict: true }) : [];
+  if (cuda.length) vk = vk.filter((d) => d.vendor !== NVIDIA);
+  const all = [
+    ...cuda.map((d) => ({ ...d, backend: 'cuda', bin: cudaBin, device: d.index })),
+    ...vk.map((d) => ({ ...d, backend: 'vulkan', bin: vulkanBin, device: d.index, key: `vulkan-${d.index}` })),
+  ];
+  if (!all.length) {   // neither worker found a GPU: the worker that exists says why when it starts (and the app falls back)
+    if (cudaBin) all.push({ index: 0, name: 'GPU 0', memMB: 0, pci: '', backend: 'cuda', bin: cudaBin, device: 0 });
+    else if (vulkanBin) all.push({ index: 0, name: 'GPU 0', memMB: 0, pci: '', backend: 'vulkan', bin: vulkanBin, device: 0 });
+  }
+  const discrete = all.some((d) => !d.integrated);
+  return all.map((d, i) => ({ ...d, index: i, ...(d.integrated && discrete ? { defaultEnabled: false } : {}) }));
 }
 
 // Temperature and load from nvidia-smi, keyed by PCI bus id (CUDA's device order can differ from nvidia-smi's).
@@ -100,16 +130,18 @@ function explainSlowdown(s, { appName = 'BTC Puzzle Box' } = {}) {
 }
 
 class EnginePool extends EventEmitter {
-  // devices: [{index, name, memMB, pci}]; settings: { [index]: { enabled, duty } } (missing = enabled, duty from throttle)
+  // devices: [{index, name, memMB, pci, backend?, bin?, device?, defaultEnabled?}]; settings: { [index]: { enabled, duty } } (missing = enabled, duty from throttle)
   constructor({ bin, args = [], devices, settings = {}, makeEngine, log = console.log, onSettings = () => {}, statsEveryMs = 1000 } = {}) {
     super();
     if (!Array.isArray(devices) || !devices.length) throw new Error('EnginePool needs at least one device');
     this.log = log; this.onSettings = onSettings;
-    this.makeEngine = makeEngine || ((dev) => new NativeEngine({ bin, args: [...args, '--device', String(dev.index)], log: (l) => log(`[gpu ${dev.index}] ${l}`) }));
+    // dev.bin / dev.device: the worker and its own device number (discoverDevices); a plain list uses bin and index
+    this.makeEngine = makeEngine || ((dev) => new NativeEngine({ bin: dev.bin || bin, args: [...args, '--device', String(Number.isInteger(dev.device) ? dev.device : dev.index)], log: (l) => log(`[gpu ${dev.index}] ${l}`) }));
     this.globalDuty = 100;
     this.gpus = devices.map((d) => {
-      const s = settings[d.index] || {};
-      return { ...d, enabled: s.enabled !== false, duty: Number.isInteger(s.duty) ? clampDuty(s.duty) : null,
+      const key = d.key || String(d.index);   // where its saved settings live (discoverDevices)
+      const s = settings[key] || {};
+      return { ...d, key, enabled: typeof s.enabled === 'boolean' ? s.enabled : d.defaultEnabled !== false, duty: Number.isInteger(s.duty) ? clampDuty(s.duty) : null,
                engine: null, state: 'off', error: null, rate: 0, total: 0n, last: 0n, running: false, sensors: null,
                hold: null };   // 'battery' | 'heat' | null: held off by the power guard (setHolds)
     });
@@ -168,7 +200,8 @@ class EnginePool extends EventEmitter {
 
   // ---------------------------------------------------------------- per-GPU settings
   gpuList() {
-    return this.gpus.map((g) => ({ index: g.index, name: g.name, memMB: g.memMB, pci: g.pci, enabled: g.enabled,
+    return this.gpus.map((g) => ({ index: g.index, name: g.name, memMB: g.memMB, pci: g.pci, enabled: g.enabled, backend: g.backend || 'cuda', vanity: canVanity(g),
+      sitsOut: !!(this.session && this.session.kind === 'vanity' && !canVanity(g)),   // idle: the vanity search is CUDA only
       duty: g.duty === null ? this.globalDuty : g.duty, dutyOwn: g.duty !== null, defaultDuty: this.globalDuty, state: g.enabled ? g.state : 'disabled', error: g.error,
       rate: g.running ? g.rate : 0, total: g.total.toString(), running: g.running, sensors: g.sensors, hold: g.hold,
       slow: g.running ? explainSlowdown(g.sensors) : [] }));
@@ -198,7 +231,7 @@ class EnginePool extends EventEmitter {
     this._emitStats(true);
     return this.gpuList();
   }
-  settings() { const s = {}; for (const g of this.gpus) s[g.index] = { enabled: g.enabled, ...(g.duty === null ? {} : { duty: g.duty }) }; return s; }
+  settings() { const s = {}; for (const g of this.gpus) s[g.key] = { enabled: g.enabled, ...(g.duty === null ? {} : { duty: g.duty }) }; return s; }
 
   _duty(g) { return g.duty === null ? this.globalDuty : g.duty; }
   setThrottle(n) {
@@ -260,6 +293,7 @@ class EnginePool extends EventEmitter {
     if (this.kind === 'puzzle') throw new Error('The puzzle search is running. Stop it first: the GPU runs one search at a time.');
     if (this.kind === 'vanity') throw new Error('A vanity search is already running.');
     const probe = new NativeEngine({ bin: 'x', log: () => {} }); probe.startVanity(plan, 100);   // validates; throws on bad input
+    if (!this.gpus.some((g) => canVanity(g) && g.enabled && g.state !== 'failed')) throw new Error(VANITY_NEEDS_CUDA);
     if (Number.isInteger(throttle)) this.globalDuty = clampDuty(throttle);
     this.kind = 'vanity'; this.session = { kind: 'vanity', plan }; this._resetSession(); this.vanityFound = 0;
     for (const g of this._active()) this._startOn(g);
@@ -273,6 +307,7 @@ class EnginePool extends EventEmitter {
 
   _startOn(g) {
     const s = this.session; if (!s || !g.engine) return;
+    if (s.kind === 'vanity' && !canVanity(g)) return;   // the Vulkan engine has no vanity search: this GPU sits it out
     g.last = 0n; g.running = true;
     try {
       if (s.kind === 'puzzle') g.engine.startSearch({ ...s.params, throttle: this._duty(g) });
@@ -434,4 +469,4 @@ class EnginePool extends EventEmitter {
   }
 }
 
-module.exports = { EnginePool, listDevices, readGpuSensors, explainSlowdown };
+module.exports = { EnginePool, listDevices, discoverDevices, readGpuSensors, explainSlowdown };

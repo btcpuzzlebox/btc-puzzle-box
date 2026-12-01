@@ -52,13 +52,13 @@ export const initGpuPanel = async (api = globalThis.puzzleboxNative, root = docu
     root.querySelector("#gpu-count").textContent = gpus.length === 1 ? "1 GPU" : `${gpus.length} GPUs`;
     for (const g of gpus) {
       const p = rowFor(g);
-      p.name.textContent = `${g.index} · ${g.name}`;
+      p.name.textContent = `${g.index} · ${g.name}${g.backend === "vulkan" ? " · Vulkan" : ""}`;
       if (document.activeElement !== p.on) p.on.checked = !!g.enabled;
       p.on.disabled = busy;
       // held by the power guard (electron/power-guard.js): on battery, or cooling down
-      const st = g.running ? "searching" : g.enabled && g.hold ? `hold-${g.hold}` : g.state;
+      const st = g.running ? "searching" : g.enabled && g.hold ? `hold-${g.hold}` : g.enabled && g.sitsOut && g.state === "ready" ? "no-vanity" : g.state;
       const temp = g.sensors && g.sensors.tempC != null ? `: ${g.sensors.tempC} °C` : "";
-      p.badge.textContent = st === "searching" ? "Searching" : st === "hold-battery" ? "Paused: on battery" : st === "hold-heat" ? `Cooling down${temp}` : STATE_TEXT[st] || st;
+      p.badge.textContent = st === "searching" ? "Searching" : st === "no-vanity" ? "Idle: vanity is CUDA only" : st === "hold-battery" ? "Paused: on battery" : st === "hold-heat" ? `Cooling down${temp}` : STATE_TEXT[st] || st;
       p.badge.dataset.state = st;
       if (document.activeElement !== p.duty) p.duty.value = g.dutyOwn ? String(g.duty) : "";
       const def = Number.isInteger(g.defaultDuty) ? g.defaultDuty : g.dutyOwn ? null : g.duty;   // the default GPU load (Options)
