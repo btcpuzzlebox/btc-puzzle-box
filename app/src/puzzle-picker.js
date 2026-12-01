@@ -44,7 +44,7 @@ export const applyPuzzleText = (n = PUZZLE_NUMBER, sats = null) => {
   const keys = keyspaceWords(n).replace(/ keys$/, "");
   setText("odds-note", kangaroo
     ? `The key is one of ${keys} (2${sup(n - 1)}). The bars are for trying keys one by one; with its public key, kangaroo needs about 2${sup(Math.round((n - 1) / 2 + 1))} jumps instead.`
-    : `The key is one of ${keys} (2${sup(n - 1)}). The bars show how long until there is an even chance of having found it.`);
+    : `The key is one of ${keys} (2${sup(n - 1)}). The search picks keys at random, so it can check one twice; the bars allow for that and show how long until there is an even chance of having found it.`);
   setText("faq-puzzle-h", `What's Puzzle ${n}?`);
   setText("faq-puzzle-p", `A wallet the Bitcoin Puzzle creator funded on purpose in 2015 as a public, solvable challenge (puzzle ${n} of 256). ` +
     `Its key is somewhere between 2${sup(n - 1)} and 2${sup(n)}. Verify the address on-chain anytime: ${TARGET_ADDRESS}.`);

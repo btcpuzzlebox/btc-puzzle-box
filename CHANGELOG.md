@@ -6,6 +6,8 @@ the version number.
 
 ## Unreleased
 
+- The search record's bars are all the same size. During a search, the Live panel no longer repeats the time to an even
+  chance (the odds section has it); the odds note says once that the search picks keys at random.
 - Hardening: the claim drill runs as an Electron utility process, so the app can no longer be started as plain Node
   (the RunAsNode fuse is off). The drill still cannot reach the network: its entry script loads the guard first.
 - Screenshots of the real app in the README and on the web page.

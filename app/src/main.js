@@ -518,7 +518,8 @@ const showBuildVersion = async () => {
   } catch { /* Cache API unavailable — leave blank */ }
 };
 
-// Median time to find the key at the current rate, in human-readable units.
+// Median time to find the key at the current rate, for the odds race ("~360K yrs", "~4 months", "~3 days").
+// (The Live panel used to show it too, with "random sampling with replacement" spelled out; the odds section says it once.)
 //
 // ln(2), NOT one half. Half a full sweep is the median for a search that never revisits a key: a
 // shuffle of all N keys scanned once, or a cyclic sweep from a random start. This search is
@@ -530,39 +531,6 @@ const showBuildVersion = async () => {
 // The label matters as much as the number. "random search" reads as a shuffle to anyone who knows
 // the distinction, and a shuffle is exactly the search for which N/2 would have been right.
 // Derivation, Monte Carlo and the objections that were checked: docs/eta-median-correction.md.
-const formatEta = (rangeBig, rate) => {
-  if (rate <= 0) return "—";
-  const fullSec = Number(rangeBig) / rate;
-  if (!isFinite(fullSec)) return "—";
-  return `${prettyDuration(fullSec * Math.LN2)} (random sampling with replacement)`;
-};
-
-// Word-scale names for the enormous year counts this workload produces.
-const YEAR_SCALES = [
-  [1e24, "septillion"], [1e21, "sextillion"], [1e18, "quintillion"],
-  [1e15, "quadrillion"], [1e12, "trillion"], [1e9, "billion"],
-  [1e6, "million"], [1e3, "thousand"],
-];
-
-const prettyDuration = (sec) => {
-  if (sec < 60) return `${sec.toFixed(1)} s`;
-  if (sec < 3600) return `${(sec / 60).toFixed(1)} min`;
-  if (sec < 86400) return `${(sec / 3600).toFixed(1)} h`;
-  const days = sec / 86400;
-  if (days < 365) return `${days.toFixed(1)} days`;
-  const years = days / 365.25;
-  if (years < 1000) return `${Math.round(years).toLocaleString()} years`;
-  for (const [v, name] of YEAR_SCALES) {
-    if (years >= v) {
-      const q = years / v;
-      return `${q < 10 ? q.toFixed(1) : Math.round(q).toLocaleString()} ${name} years`;
-    }
-  }
-  return `${Math.round(years).toLocaleString()} years`;
-};
-
-// Ladder-short ETA for the odds race ("~360K yrs", "~4 months", "~3 days"),
-// distinct from formatEta above, which returns the long telemetry string.
 const formatEtaLadder = (rangeBig, rate) => {
   if (!rate || rate <= 0) return "—";
   const medianSec = (Number(rangeBig) / rate) * Math.LN2;
@@ -1472,7 +1440,7 @@ const wireSearch = () => {
     try {
       await coordinator.start({
         rangeStart, rangeEnd, targetAddress, puzzle: PUZZLE_NUMBER, payout: searchPayout,
-        ...(KANGAROO ? { kangarooPuzzle: PUZZLE_NUMBER, onKangaroo: (st) => { kangarooPanel?.update(st); if (st.rate > 0) $("m-eta").textContent = document.getElementById("kg-eta")?.textContent || "—"; } } : {}),
+        ...(KANGAROO ? { kangarooPuzzle: PUZZLE_NUMBER, onKangaroo: (st) => { kangarooPanel?.update(st); } } : {}),
         onProgress: ({ totalChecked, rate, dispatchKeys, chunkPriv, chunkSpan }) => {
           // rate is null until the first dispatch lands in the rolling window.
           $("m-rate").textContent = rate === null ? "—" : fmtBig(Math.floor(rate));
@@ -1483,7 +1451,6 @@ const wireSearch = () => {
             coverage.observe({ sessionTotal: totalChecked, chunkStart: chunkPriv }); showCoverage();
           }
           $("m-range").textContent = "0x" + chunkPriv.toString(16) + "  +" + chunkSpan;
-          if (!KANGAROO) $("m-eta").textContent = formatEta(rangeEnd - rangeStart, rate);
           liveRung.update({ rate, rangeBig: rangeEnd - rangeStart });
           $("m-dispatch").textContent = fmt(dispatchKeys);
           noteDispatch();
