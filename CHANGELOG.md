@@ -4,7 +4,7 @@ What changed in each release, for people who use the app. The release script (`n
 section for the version it releases as the GitHub release notes, so write it before releasing: rename *Unreleased* to
 the version number.
 
-## Unreleased
+## 4.31.0
 
 - The search record's bars are all the same size. During a search, the Live panel no longer repeats the time to an even
   chance (the odds section has it); the odds note says once that the search picks keys at random.
