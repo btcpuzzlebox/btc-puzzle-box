@@ -5,6 +5,7 @@
 #                   libvulkan-dev; the shaders in vulkan/ are compiled to SPIR-V and embedded in the binary)
 #   make vktest     on every Vulkan GPU: the GPU-vs-CPU differential test, then the self-test (VKALLOW_CPU=1 adds llvmpipe)
 #   make test       unit tests + protocol tests against the CPU worker (no GPU needed)
+#   make gputest    GPU field arithmetic (multiply, square, safegcd inverse, ...) against the CPU code (needs nvcc and a GPU)
 #   make info       compile the GPU worker with register/spill statistics
 # Variables:  HALF=256 (batch half-size: 256 measured ~3.5% faster than 128 on an RTX 4050, alternating runs; try 128 or 512)
 #             ARCHS="75 86 89" (GPU generations built in: RTX 20, RTX 30, RTX 40; newer cards run the compute_75 PTX through
@@ -65,7 +66,9 @@ test: cpu
 	cd tests && g++ -O2 -std=c++17 -w -o u128_test u128_test.cpp && ./u128_test
 	cd tests && python3 gen_vectors.py vectors.txt && g++ -O2 -std=c++17 -w $(U128DEF) -o unit_test unit_test.cpp && ./unit_test vectors.txt
 	cd tests && python3 protocol_test.py ../build/puzzlebox-cpu
+gputest: tests/gpu_fe_test.cu src/fe.h src/u128.h Makefile build/flags.cuda
+	$(NVCC) $(NVFLAGS) -o build/gpu_fe_test tests/gpu_fe_test.cu && build/gpu_fe_test
 clean:
 	rm -rf build tests/unit_test tests/u128_test tests/vectors.txt tests/worker_cpu
-.PHONY: all info cpu vulkan vktest test clean FORCE
+.PHONY: all info cpu vulkan vktest test gputest clean FORCE
 FORCE:

@@ -96,7 +96,8 @@ KP_HD KP_INLINE fe fe_reduce512(const u64 t[8]) {
   return res;
 }
 
-// 256x256 -> 512 schoolbook, then reduce.
+// 256x256 -> 512 schoolbook, then reduce. (A PTX version with 32-bit carry chains was measured 7% slower in the kangaroo
+// walk on an RTX 4050: nvcc's own code for these 64-bit products is better. 2026-12.)
 KP_HD KP_INLINE fe fe_mul(const fe& a, const fe& b) {
   u64 t[8];
   KP_UNROLL for (int i = 0; i < 8; i++) t[i] = 0;
@@ -111,12 +112,38 @@ KP_HD KP_INLINE fe fe_mul(const fe& a, const fe& b) {
   }
   return fe_reduce512(t);
 }
-KP_HD KP_INLINE fe fe_sqr(const fe& a) { return fe_mul(a, a); }
+
+// a^2: the 6 cross products once, doubled, plus the 4 squares (10 limb products instead of 16). Checked against
+// fe_mul(a, a) by tests/unit_test.cpp and, on the GPU, by tests/gpu_fe_test.cu.
+KP_HD KP_INLINE fe fe_sqr(const fe& a) {
+  u64 t[8];
+  KP_UNROLL for (int i = 0; i < 8; i++) t[i] = 0;
+  KP_UNROLL for (int i = 0; i < 3; i++) {
+    u64 carry = 0;
+    KP_UNROLL for (int j = i + 1; j < 4; j++) {
+      u128 x = (u128)a.v[i] * a.v[j] + t[i + j] + carry;
+      t[i + j] = (u64)x;
+      carry = (u64)(x >> 64);
+    }
+    t[i + 4] = carry;
+  }
+  KP_UNROLL for (int i = 7; i > 0; i--) t[i] = (t[i] << 1) | (t[i - 1] >> 63);   // the cross sum is below 2^511
+  t[0] <<= 1;
+  u64 carry = 0;
+  KP_UNROLL for (int i = 0; i < 4; i++) {
+    const u128 sq = (u128)a.v[i] * a.v[i];
+    u128 x = (u128)t[2 * i] + (u64)sq + carry; t[2 * i] = (u64)x;
+    x = (u128)t[2 * i + 1] + (u64)(sq >> 64) + (u64)(x >> 64); t[2 * i + 1] = (u64)x;
+    carry = (u64)(x >> 64);
+  }
+  return fe_reduce512(t);
+}
 
 KP_HD KP_INLINE fe fe_sqr_n(fe a, int n) { for (int i = 0; i < n; i++) a = fe_sqr(a); return a; }
 
-// a^(p-2) with the standard secp256k1 addition chain (255 squarings, 15 multiplications).
-KP_HD fe fe_inv(const fe& a) {
+// a^(p-2) with the standard secp256k1 addition chain (255 squarings, 15 multiplications). Kept as the independent
+// check of fe_inv below (tests/unit_test.cpp compares the two).
+KP_HD fe fe_inv_fermat(const fe& a) {
   fe x2 = fe_mul(fe_sqr(a), a);
   fe x3 = fe_mul(fe_sqr(x2), a);
   fe x6 = fe_mul(fe_sqr_n(x3, 3), x3);
@@ -133,6 +160,122 @@ KP_HD fe fe_inv(const fe& a) {
   t = fe_mul(fe_sqr_n(t, 3), x2);
   t = fe_mul(fe_sqr_n(t, 2), a);
   return t;
+}
+
+// ------------------------------------------------------------------ inversion by safegcd (Bernstein-Yang divsteps)
+// The constant-time variant of libsecp256k1's modinv64 (MIT), written again for this file: 10 rounds of 59 divsteps on
+// numbers in signed base 2^62. About 5x cheaper than the Fermat chain, and with no data-dependent branch, so every thread
+// of a warp follows the same path. fe_inv(0) == 0, like the Fermat chain.
+struct kp_s128 { u64 lo; int64_t hi; };   // signed 128-bit accumulator: only what safegcd needs
+KP_HD KP_INLINE kp_s128 s128_mul(int64_t a, int64_t b) {
+  kp_s128 r; r.lo = (u64)a * (u64)b;
+#if defined(__CUDA_ARCH__)
+  r.hi = (int64_t)__mul64hi((long long)a, (long long)b);
+#else
+  u64 h = kp_mulhi64((u64)a, (u64)b);   // unsigned high half, corrected for the signs
+  if (a < 0) h -= (u64)b;
+  if (b < 0) h -= (u64)a;
+  r.hi = (int64_t)h;
+#endif
+  return r;
+}
+KP_HD KP_INLINE void s128_mac(kp_s128& r, int64_t a, int64_t b) {
+  const kp_s128 p = s128_mul(a, b);
+  const u64 l = r.lo + p.lo;
+  r.hi += p.hi + (int64_t)(l < r.lo); r.lo = l;
+}
+KP_HD KP_INLINE void s128_sar62(kp_s128& r) { r.lo = (r.lo >> 62) | ((u64)r.hi << 2); r.hi >>= 62; }
+
+#define SG_M62 (~0ULL >> 2)
+#define SG_P0 (-(int64_t)0x1000003D1LL)   // p in signed 62-bit limbs: {-(2^32+977), 0, 0, 0, 256}
+#define SG_P4 ((int64_t)256)
+#define SG_PINV62 0x27C7F6E22DDACACFULL     // p^-1 mod 2^62
+
+struct sg_t2 { int64_t u, v, q, r; };
+
+// 59 divsteps on the low bits of f and g; returns the new zeta (= -(delta + 1/2)), the matrix scaled by 2^62.
+KP_HD KP_INLINE int64_t sg_divsteps59(int64_t zeta, u64 f, u64 g, sg_t2* t) {
+  u64 u = 8, v = 0, q = 0, r = 8;
+  for (int i = 3; i < 62; i++) {
+    u64 m1 = (u64)(zeta >> 63);          // all ones when zeta < 0
+    const u64 m2 = 0 - (g & 1);          // all ones when g is odd
+    const u64 x = (f ^ m1) - m1, y = (u ^ m1) - m1, z = (v ^ m1) - m1;
+    g += x & m2; q += y & m2; r += z & m2;
+    m1 &= m2;                            // swap-and-negate only when zeta < 0 and g is odd
+    zeta = (zeta ^ (int64_t)m1) - 1;
+    f += g & m1; u += q & m1; v += r & m1;
+    g >>= 1; u <<= 1; v <<= 1;
+  }
+  t->u = (int64_t)u; t->v = (int64_t)v; t->q = (int64_t)q; t->r = (int64_t)r;
+  return zeta;
+}
+
+// [d, e] <- t * [d, e] / 2^62 (mod p), keeping both in (-2p, p).
+KP_HD KP_INLINE void sg_update_de(int64_t d[5], int64_t e[5], const sg_t2& t) {
+  const int64_t sd = d[4] >> 63, se = e[4] >> 63;
+  int64_t md = (t.u & sd) + (t.v & se), me = (t.q & sd) + (t.r & se);
+  kp_s128 cd = s128_mul(t.u, d[0]), ce = s128_mul(t.q, d[0]);
+  s128_mac(cd, t.v, e[0]); s128_mac(ce, t.r, e[0]);
+  md -= (int64_t)((SG_PINV62 * cd.lo + (u64)md) & SG_M62);
+  me -= (int64_t)((SG_PINV62 * ce.lo + (u64)me) & SG_M62);
+  s128_mac(cd, SG_P0, md); s128_mac(ce, SG_P0, me);
+  s128_sar62(cd); s128_sar62(ce);                       // the low 62 bits are zero now
+  KP_UNROLL for (int i = 1; i < 5; i++) {
+    s128_mac(cd, t.u, d[i]); s128_mac(cd, t.v, e[i]);
+    s128_mac(ce, t.q, d[i]); s128_mac(ce, t.r, e[i]);
+    if (i == 4) { s128_mac(cd, SG_P4, md); s128_mac(ce, SG_P4, me); }   // p's limbs 1..3 are zero
+    d[i - 1] = (int64_t)(cd.lo & SG_M62); s128_sar62(cd);
+    e[i - 1] = (int64_t)(ce.lo & SG_M62); s128_sar62(ce);
+  }
+  d[4] = (int64_t)cd.lo; e[4] = (int64_t)ce.lo;
+}
+
+// [f, g] <- t * [f, g] / 2^62 (exact).
+KP_HD KP_INLINE void sg_update_fg(int64_t f[5], int64_t g[5], const sg_t2& t) {
+  kp_s128 cf = s128_mul(t.u, f[0]), cg = s128_mul(t.q, f[0]);
+  s128_mac(cf, t.v, g[0]); s128_mac(cg, t.r, g[0]);
+  s128_sar62(cf); s128_sar62(cg);
+  KP_UNROLL for (int i = 1; i < 5; i++) {
+    s128_mac(cf, t.u, f[i]); s128_mac(cf, t.v, g[i]);
+    s128_mac(cg, t.q, f[i]); s128_mac(cg, t.r, g[i]);
+    f[i - 1] = (int64_t)(cf.lo & SG_M62); s128_sar62(cf);
+    g[i - 1] = (int64_t)(cg.lo & SG_M62); s128_sar62(cg);
+  }
+  f[4] = (int64_t)cf.lo; g[4] = (int64_t)cg.lo;
+}
+
+// r in (-2p, p) -> r * sign(f) in [0, p)
+KP_HD KP_INLINE void sg_normalize(int64_t r[5], int64_t fsign) {
+  int64_t add = r[4] >> 63;
+  r[0] += SG_P0 & add; r[4] += SG_P4 & add;
+  const int64_t neg = fsign >> 63;
+  KP_UNROLL for (int i = 0; i < 5; i++) r[i] = (r[i] ^ neg) - neg;
+  KP_UNROLL for (int i = 0; i < 4; i++) { r[i + 1] += r[i] >> 62; r[i] &= (int64_t)SG_M62; }
+  add = r[4] >> 63;
+  r[0] += SG_P0 & add; r[4] += SG_P4 & add;
+  KP_UNROLL for (int i = 0; i < 4; i++) { r[i + 1] += r[i] >> 62; r[i] &= (int64_t)SG_M62; }
+}
+
+KP_HD fe fe_inv(const fe& a) {
+  int64_t d[5] = {0, 0, 0, 0, 0}, e[5] = {1, 0, 0, 0, 0};
+  int64_t f[5] = {SG_P0, 0, 0, 0, SG_P4};
+  int64_t g[5] = {(int64_t)(a.v[0] & SG_M62), (int64_t)(((a.v[0] >> 62) | (a.v[1] << 2)) & SG_M62),
+                  (int64_t)(((a.v[1] >> 60) | (a.v[2] << 4)) & SG_M62), (int64_t)(((a.v[2] >> 58) | (a.v[3] << 6)) & SG_M62),
+                  (int64_t)(a.v[3] >> 56)};
+  int64_t zeta = -1;
+  for (int i = 0; i < 10; i++) {   // 590 divsteps: enough for any 256-bit input
+    sg_t2 t;
+    zeta = sg_divsteps59(zeta, (u64)f[0], (u64)g[0], &t);
+    sg_update_de(d, e, t);
+    sg_update_fg(f, g, t);
+  }
+  sg_normalize(d, f[4]);           // g == 0 and f == +-1 now; d * f is the inverse
+  fe r;
+  r.v[0] = (u64)d[0] | ((u64)d[1] << 62);
+  r.v[1] = ((u64)d[1] >> 2) | ((u64)d[2] << 60);
+  r.v[2] = ((u64)d[2] >> 4) | ((u64)d[3] << 58);
+  r.v[3] = ((u64)d[3] >> 6) | ((u64)d[4] << 56);
+  return r;
 }
 
 // ------------------------------------------------------------------ curve (y^2 = x^3 + 7)

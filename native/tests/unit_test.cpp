@@ -54,6 +54,30 @@ int main(int argc, char** argv) {
       if (h != b) fail(kind, line); cnt[6]++;
     } else if (got < 1) { n--; }
   }
+  // fe_inv (safegcd) against the Fermat chain: edge values, then random ones; and a * fe_inv(a) == 1; and fe_sqr(a) == fe_mul(a, a)
+  {
+    long sg = 0;
+    if (!fe_is_zero(fe_inv(fe_zero()))) fail("SAFEGCD", "inv(0) != 0\n");
+    std::vector<fe> xs;
+    const u64 P[4] = {0xFFFFFFFEFFFFFC2FULL, ~0ULL, ~0ULL, ~0ULL};
+    for (u64 k = 1; k < 64; k++) { fe a = {{k, 0, 0, 0}}; xs.push_back(a); fe b = {{P[0] - k, ~0ULL, ~0ULL, ~0ULL}}; xs.push_back(b); }
+    for (int i = 0; i < 256; i++) { fe a = fe_zero(); a.v[i >> 6] = 1ULL << (i & 63); if (!fe_ge_p(a)) xs.push_back(a); }
+    for (int i = 0; i < 256; i++) { fe a = {{P[0], P[1], P[2], P[3]}}; a.v[i >> 6] ^= 1ULL << (i & 63); if (!fe_ge_p(a) && !fe_is_zero(a)) xs.push_back(a); }
+    u64 s = 0x9e3779b97f4a7c15ULL;
+    auto rnd = [&]() { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return s; };
+    for (int i = 0; i < 1000000; i++) {
+      fe a = {{rnd(), rnd(), rnd(), rnd()}};
+      const int shape = i & 7;   // sparse and short inputs too
+      if (shape == 1) a.v[3] = a.v[2] = a.v[1] = 0; else if (shape == 2) a.v[0] &= 0xFF; else if (shape == 3) a.v[3] = ~0ULL;
+      if (!fe_ge_p(a) && !fe_is_zero(a)) xs.push_back(a);
+    }
+    for (const fe& a : xs) {
+      const fe r = fe_inv(a);
+      if (!fe_eq(r, fe_inv_fermat(a)) || !fe_eq(fe_mul(a, r), fe_one()) || !fe_eq(fe_sqr(a), fe_mul(a, a))) { if (bad++ < 5) printf("FAIL SAFEGCD %s\n", to_hex(a).c_str()); }
+      sg++;
+    }
+    printf("safegcd inverse vs Fermat, square vs multiply: %ld values\n", sg);
+  }
   printf("checked %ld vectors (fe ops %ld, neg %ld, inv %ld, scalar-mul %ld, sha %ld, rmd %ld, hash160 %ld, reduce512 %ld): %ld failures\n",
          n, cnt[0], cnt[1], cnt[2], cnt[3], cnt[4], cnt[5], cnt[6], cnt[7], bad);
   return bad ? 1 : 0;
