@@ -73,3 +73,45 @@ test('anything but a clean pass is a failure, with the reason', async () => {
   r = await runClaimDrill({ root: ROOT, reportDir: dir, spawnFn: fakeSpawn('', 0, { throws: true }) });
   assert.equal(r.ok, false); assert.match(r.summary, /could not start/);
 });
+
+// a fake Electron utility process: 'exit' (no 'close'), pipes that end on their own, kill() without a signal
+const fakeFork = (stdout, code = 0, { exitFirst = true } = {}) => {
+  const calls = [];
+  const fork = (modulePath, args, opts) => {
+    calls.push({ modulePath, args, opts });
+    const c = new EventEmitter(); c.stdout = new EventEmitter(); c.stderr = new EventEmitter(); c.kill = () => true;
+    setImmediate(() => {
+      if (exitFirst) c.emit('exit', code);          // the process can exit before its last output is read
+      c.stdout.emit('data', stdout); c.stdout.emit('end'); c.stderr.emit('end');
+      if (!exitFirst) c.emit('exit', code);
+    });
+    return c;
+  };
+  return { fork, calls };
+};
+
+test('in the app the drill is a utility process started at the entry script, its output read to the end', async () => {
+  const pass = { ok: true, summary: '57/57 checks passed', results: [{ section: '1', name: 'x', ok: true }] };
+  const { fork, calls } = fakeFork(JSON.stringify(pass), 0);
+  const r = await runClaimDrill({ root: ROOT, reportDir: tmp(), fork, npub: TEST_NPUB });
+  assert.equal(r.ok, true, 'a pass whose output arrives after the exit still counts');
+  assert.equal(calls[0].modulePath, path.join(ROOT, 'scripts', 'claim-drill-entry.mjs'));
+  assert.equal(calls[0].opts.execArgv, undefined, 'no --import: a utility process ignores it');
+  assert.ok(calls[0].args.includes('--json') && calls[0].args.includes('--npub'));
+  const bad = await runClaimDrill({ root: ROOT, reportDir: tmp(), fork: fakeFork(JSON.stringify(pass), 1, { exitFirst: false }).fork });
+  assert.equal(bad.ok, false, 'a non-zero exit is never a pass');
+});
+
+test('the app never starts its own binary as plain Node: the drill uses utilityProcess, and RunAsNode is off', () => {
+  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  assert.match(main, /runClaimDrill\(\{ fork: utilityProcess \? \(m, a, o\) => utilityProcess\.fork\(m, a, o\) : null,/);
+  for (const dir of ['electron', 'scripts']) for (const f of fs.readdirSync(path.join(ROOT, dir)).filter((n) => /\.(m?js)$/.test(n)))
+    assert.doesNotMatch(fs.readFileSync(path.join(ROOT, dir, f), 'utf8'), /ELECTRON_RUN_AS_NODE/, `${dir}/${f}`);
+  assert.equal(require('../package.json').build.electronFuses.runAsNode, false);
+});
+
+test('the entry script loads the no-network guard, and only then the rehearsal', () => {
+  const entry = fs.readFileSync(path.join(ROOT, 'scripts', 'claim-drill-entry.mjs'), 'utf8').split('\n').filter((l) => /^\s*(await )?import/.test(l));
+  assert.deepEqual(entry, ['await import("./no-network.mjs");', 'await import("./claim-rehearsal.mjs");']);
+  assert.ok(require('../package.json').build.files.includes('scripts/claim-drill-entry.mjs'), 'it ships in the packages');
+});

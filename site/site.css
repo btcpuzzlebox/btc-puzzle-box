@@ -87,6 +87,11 @@ main { max-width: 1000px; margin: 0 auto; padding: 0 20px; }
 .range-num span { display: inline-block; }
 .range-cap { margin: 14px 0 0; max-width: 66ch; font-size: 15px; line-height: 1.6; color: var(--muted); }
 
+/* ---- Screenshots: the real app, framed like its window ---- */
+.shots figure { margin: 0 0 28px; }
+.shots img { display: block; width: 100%; height: auto; border-radius: var(--r-card); border: 1px solid var(--line-strong); box-shadow: 0 18px 50px rgba(10, 4, 14, 0.55); }
+.shots figcaption { margin-top: 10px; max-width: 70ch; font-size: 14px; color: var(--muted); }
+
 /* ---- Rows: label left, text right, hairline between (the app's About tab) ---- */
 .rows { margin: 0; border-top: 1px solid var(--line); }
 .rows > div { display: grid; grid-template-columns: 13rem 1fr; gap: 4px 24px; padding: 15px 0; border-bottom: 1px solid var(--line); }

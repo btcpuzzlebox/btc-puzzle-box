@@ -6,18 +6,38 @@
 // started with scripts/no-network.mjs, which makes every network API throw.
 //
 // When a valid payout address is set, the drill builds its transactions to THAT address (--dest), so it rehearses the
-// claim you would really get. Pure Node (the process is spawned with an injectable spawn), so it is testable.
+// claim you would really get.
+//
+// In the app the drill runs as an Electron utility process (fork: utilityProcess.fork, passed by main.js), so the app
+// never has to start its own binary as plain Node (the RunAsNode fuse is off). Under plain Node (the tests) it is
+// spawned with node itself. Either way it starts at scripts/claim-drill-entry.mjs, which loads no-network.mjs before
+// the rehearsal (a utility process ignores --import, so the guard cannot be a command-line flag).
 const fs = require('node:fs');
 const path = require('node:path');
+const { EventEmitter } = require('node:events');
 const { spawn } = require('node:child_process');
+
+// A utility process looks like a child process here: its 'exit' becomes 'close' once both pipes have ended, so the last
+// line of output is never lost (a pipe that never ends is given up on after 2 s).
+function asChild(utility) {
+  const ev = new EventEmitter();
+  let code = null, outDone = !utility.stdout, errDone = !utility.stderr, closed = false;
+  const close = () => { if (!closed && code !== null && outDone && errDone) { closed = true; ev.emit('close', code); } };
+  if (utility.stdout) utility.stdout.on('end', () => { outDone = true; close(); });
+  if (utility.stderr) utility.stderr.on('end', () => { errDone = true; close(); });
+  utility.on('exit', (c) => { code = c; close(); setTimeout(() => { outDone = errDone = true; close(); }, 2000).unref?.(); });
+  utility.on('error', (type) => ev.emit('error', new Error(`the drill process failed (${type})`)));
+  return { stdout: utility.stdout, stderr: utility.stderr, on: (n, f) => ev.on(n, f), kill: () => utility.kill() };
+}
 
 const ADDRESS = /^(1|3)[1-9A-HJ-NP-Za-km-z]{25,34}$|^bc1[02-9ac-hj-np-z]{11,87}$/;
 
 // root: the folder holding scripts/ and app/ (in a packaged app, the app.asar.unpacked copy)
-function runClaimDrill({ root, dest = '', npub = '', reportDir, execPath = process.execPath, spawnFn = spawn, timeoutMs = 180000, now = () => new Date() } = {}) {
+function runClaimDrill({ root, dest = '', npub = '', reportDir, fork = null, execPath = process.execPath, spawnFn = spawn, timeoutMs = 180000, now = () => new Date() } = {}) {
   return new Promise((resolve) => {
     const started = now();
-    const args = ['--import', path.join(root, 'scripts', 'no-network.mjs'), path.join(root, 'scripts', 'claim-rehearsal.mjs'), '--json'];
+    const script = path.join(root, 'scripts', 'claim-drill-entry.mjs');
+    const args = ['--json'];
     const useDest = typeof dest === 'string' && ADDRESS.test(dest.trim());
     if (useDest) args.push('--dest', dest.trim());
     if (typeof npub === 'string' && /^npub1[02-9ac-hj-np-z]{58}$/.test(npub)) args.push('--npub', npub);   // this install's claim key
@@ -40,7 +60,9 @@ function runClaimDrill({ root, dest = '', npub = '', reportDir, execPath = proce
     // record the timeout first: killing the child makes it 'close', which must not be read as a result
     const timer = setTimeout(() => { finish({ ok: false, summary: `did not finish within ${timeoutMs / 1000} s`, error: 'timeout', results: [] }); try { child && child.kill('SIGKILL'); } catch { /* gone */ } }, timeoutMs);
     try {
-      child = spawnFn(execPath, args, { cwd: root, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+      child = fork
+        ? asChild(fork(script, args, { cwd: root, stdio: 'pipe', serviceName: 'BTC Puzzle Box claim drill' }))
+        : spawnFn(execPath, [script, ...args], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (e) { return finish({ ok: false, summary: 'could not start the drill', error: e.message, results: [] }); }
     child.stdout.on('data', (d) => { out += d; if (out.length > 4e6) out = out.slice(-4e6); });
     child.stderr.on('data', (d) => { err += d; if (err.length > 1e5) err = err.slice(-1e5); });

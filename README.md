@@ -13,6 +13,12 @@ ever finds a key, it builds the claim on your computer and sends the whole prize
 The odds are tiny: most people who run it will never find a key, and the electricity is real. Read
 [License and disclaimer](#license-and-disclaimer) first.
 
+![The Search tab during a search: the search record drawn to scale, the payout address and Start search](docs/screenshots/search.png)
+
+More of the app: [live figures, the GPU list and the odds](docs/screenshots/live.png),
+[Options](docs/screenshots/options.png), [About](docs/screenshots/about.png). These are from an RTX 4050 laptop GPU
+after a short search.
+
 ## For users
 
 BTC Puzzle Box lets your NVIDIA graphics card search for the private key of one of the

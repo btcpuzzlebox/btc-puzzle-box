@@ -1,6 +1,6 @@
 'use strict';
 const {
-  app, BrowserWindow, Tray, Menu, nativeImage, Notification, powerSaveBlocker, dialog, shell, session, ipcMain, powerMonitor, safeStorage,
+  app, BrowserWindow, Tray, Menu, nativeImage, Notification, powerSaveBlocker, dialog, shell, session, ipcMain, powerMonitor, safeStorage, utilityProcess,
 } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -413,7 +413,8 @@ let claimKeyMod = null;   // scripts/claim-key.mjs (selfTest, readCopies, copies
 const keyIo = () => (claimKeyMod ? { parse: claimKeyMod.parseKey, text: claimKeyMod.keyText } : {});
 function startClaimDrill(source = 'tray') {
   if (drillRunning) return drillRunning;
-  drillRunning = runClaimDrill({ root: unpackedDir(ROOT), dest: isValidBitcoinAddress(cfg.pay) ? cfg.pay : '', npub: claimKey ? claimKey.npub : '', reportDir: path.join(app.getPath('userData'), 'claim-drills') })
+  // a utility process: the app never starts its own binary as plain Node (RunAsNode fuse off, package.json)
+  drillRunning = runClaimDrill({ fork: utilityProcess ? (m, a, o) => utilityProcess.fork(m, a, o) : null, root: unpackedDir(ROOT), dest: isValidBitcoinAddress(cfg.pay) ? cfg.pay : '', npub: claimKey ? claimKey.npub : '', reportDir: path.join(app.getPath('userData'), 'claim-drills') })
     .then((r) => {
       cfg.lastDrill = { at: r.at, ok: r.ok, summary: r.summary, dest: r.dest }; save();
       console.log(`[PuzzleBox] claim drill: ${r.ok ? 'PASSED' : 'FAILED'} ${r.summary}${r.reportFile ? ` (${r.reportFile})` : ''}`);

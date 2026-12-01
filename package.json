@@ -60,6 +60,7 @@
       "scripts/tx-verify.mjs",
       "scripts/rehearsal-lib.mjs",
       "scripts/no-network.mjs",
+      "scripts/claim-drill-entry.mjs",
       "scripts/claim-key.mjs"
     ],
     "asar": true,
@@ -70,7 +71,7 @@
       "scripts/**/*"
     ],
     "electronFuses": {
-      "runAsNode": true,
+      "runAsNode": false,
       "enableCookieEncryption": true,
       "enableNodeOptionsEnvironmentVariable": false,
       "enableNodeCliInspectArguments": false,

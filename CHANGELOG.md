@@ -6,6 +6,9 @@ the version number.
 
 ## Unreleased
 
+- Hardening: the claim drill runs as an Electron utility process, so the app can no longer be started as plain Node
+  (the RunAsNode fuse is off). The drill still cannot reach the network: its entry script loads the guard first.
+- Screenshots of the real app in the README and on the web page.
 - **Check for updates** on the About tab, next to the version: it asks GitHub for the latest published release, only
   when you press it, and offers the download if there is a newer one.
 - **Battery and heat guard** (CUDA engine), in Options under *While searching*, both on by default and both can be
