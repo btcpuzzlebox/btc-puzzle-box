@@ -18,8 +18,9 @@ struct VkPush { u32 n, tid_base; u64 batch0; u32 nb, mode, pad0, pad1; fe bx, by
 static_assert(sizeof(VkPush) == 96, "push constant layout must match common.glsl");
 struct VkHits { u32 count, pad; HitRec rec[MAX_HITS]; };   // binding 3 in common.glsl
 struct VkDps { u32 count, pad; DpRec rec[KANG_MAX_DP]; };  // binding 8 in kangaroo.glsl
-// Descriptor bindings: 0 SearchConsts, 1 sx, 2 sy, 3 hits (scan, difftest); 4 KangConsts, 5 kx, 6 ky, 7 kd, 8 dps (kangaroo).
-static const uint32_t VK_BINDINGS = 9;
+// Descriptor bindings: 0 SearchConsts, 1 sx, 2 sy, 3 hits (scan, difftest); 4 KangTab, 5 kx, 6 ky, 7 kd, 8 dps, 9 walk state,
+// 10 loop slot (kangaroo).
+static const uint32_t VK_BINDINGS = 11;
 
 struct VkEngine {
   std::string err, name;
@@ -34,7 +35,7 @@ struct VkEngine {
   VkPipeline p_init = VK_NULL_HANDLE, p_search = VK_NULL_HANDLE, p_diff = VK_NULL_HANDLE, p_kinit = VK_NULL_HANDLE, p_kstep = VK_NULL_HANDLE;
   struct Buf { VkBuffer b = VK_NULL_HANDLE; VkDeviceMemory m = VK_NULL_HANDLE; VkDeviceSize size = 0; void* map = nullptr; };
   Buf consts, sx, sy, hits;                 // scan
-  Buf kconsts, kx, ky, kd, kdps;            // kangaroo
+  Buf ktab, kx, ky, kd, kdps, kst, kslot;   // kangaroo
   u32 cap = 0, kcap = 0;
 
   bool fail(const std::string& what, VkResult r) { err = what + " failed (VkResult " + std::to_string((int)r) + ")"; return false; }
@@ -112,7 +113,7 @@ struct VkEngine {
         !pipeline(vk_difftest_spv, sizeof(vk_difftest_spv), &p_diff) || !pipeline(vk_kinit_spv, sizeof(vk_kinit_spv), &p_kinit) ||
         !pipeline(vk_kstep_spv, sizeof(vk_kstep_spv), &p_kstep)) return false;
     if (!make_buf(consts, sizeof(SearchConsts), true) || !make_buf(hits, sizeof(VkHits), true) ||
-        !make_buf(kconsts, sizeof(KangConsts), true) || !make_buf(kdps, sizeof(VkDps), true)) return false;
+        !make_buf(ktab, sizeof(KangTab), true) || !make_buf(kdps, sizeof(VkDps), true)) return false;
     return true;
   }
 
@@ -165,7 +166,7 @@ struct VkEngine {
   }
   // point every binding that has a buffer at it (a shader only uses its own bindings, so the others may stay empty)
   void bind() {
-    const Buf* bufs[VK_BINDINGS] = {&consts, &sx, &sy, &hits, &kconsts, &kx, &ky, &kd, &kdps};
+    const Buf* bufs[VK_BINDINGS] = {&consts, &sx, &sy, &hits, &ktab, &kx, &ky, &kd, &kdps, &kst, &kslot};
     VkDescriptorBufferInfo bi[VK_BINDINGS]; VkWriteDescriptorSet w[VK_BINDINGS]; uint32_t n = 0;
     for (uint32_t i = 0; i < VK_BINDINGS; i++) {
       if (!bufs[i]->b) continue;
@@ -257,13 +258,20 @@ struct VkEngine {
     if (n > kcap) {
       vkDeviceWaitIdle(dev);
       if (!make_buf(kx, (VkDeviceSize)n * sizeof(fe), false) || !make_buf(ky, (VkDeviceSize)n * sizeof(fe), false) ||
-          !make_buf(kd, (VkDeviceSize)n * 4 * sizeof(u64), false)) return false;
+          !make_buf(kd, (VkDeviceSize)n * 4 * sizeof(u64), false) || !make_buf(kst, (VkDeviceSize)n * sizeof(u32), false) ||
+          !make_buf(kslot, (VkDeviceSize)n * sizeof(u64), false)) return false;
       kcap = n; bind();
     }
     return true;
   }
-  bool kset_consts(const KangConsts& c) { memcpy(kconsts.map, &c, sizeof(c)); return true; }
-  bool kupload_d(const std::vector<u64>& d) { return transfer(kd, 0, (void*)d.data(), (VkDeviceSize)d.size() * sizeof(u64), true); }
+  bool kset_tab(const KangTab& c) { memcpy(ktab.map, &c, sizeof(c)); return true; }
+  // distances for every kangaroo, and a fresh walk state
+  bool kupload_d(const std::vector<u64>& d) {
+    const size_t n = d.size() / 4;
+    std::vector<u32> st(n, KS_INIT); std::vector<u64> sl(n, KSLOT_INIT);
+    return transfer(kd, 0, (void*)d.data(), (VkDeviceSize)d.size() * sizeof(u64), true) &&
+           transfer(kst, 0, st.data(), (VkDeviceSize)n * sizeof(u32), true) && transfer(kslot, 0, sl.data(), (VkDeviceSize)n * sizeof(u64), true);
+  }
   bool kinit(u32 n) { VkPush pc{}; pc.n = n; return dispatch(p_kinit, pc, n); }
   bool kstep(u32 nthreads, u32 steps, float* ms) {
     static_cast<VkDps*>(kdps.map)->count = 0;
@@ -274,13 +282,18 @@ struct VkEngine {
     const VkDps* p = static_cast<const VkDps*>(kdps.map);
     *total = p->count; out.assign(p->rec, p->rec + std::min<u32>(p->count, KANG_MAX_DP)); return true;
   }
-  bool kread(u32 g, fe* x, fe* y, u64 d[4]) {
+  bool kread(u32 g, fe* x, fe* y, u64 d[4], u32* st = nullptr, u64* slot = nullptr) {
     return transfer(kx, (VkDeviceSize)g * sizeof(fe), x, sizeof(fe), false) && transfer(ky, (VkDeviceSize)g * sizeof(fe), y, sizeof(fe), false) &&
-           transfer(kd, (VkDeviceSize)g * 4 * sizeof(u64), d, 4 * sizeof(u64), false);
+           transfer(kd, (VkDeviceSize)g * 4 * sizeof(u64), d, 4 * sizeof(u64), false) &&
+           (!st || transfer(kst, (VkDeviceSize)g * sizeof(u32), st, sizeof(u32), false)) &&
+           (!slot || transfer(kslot, (VkDeviceSize)g * sizeof(u64), slot, sizeof(u64), false));
   }
+  // a (re)seeded kangaroo: its point, distance and a fresh walk state
   bool kwrite(u32 g, const fe& x, const fe& y, const u64 d[4]) {
+    u32 st = KS_INIT; u64 sl = KSLOT_INIT;
     return transfer(kx, (VkDeviceSize)g * sizeof(fe), (void*)&x, sizeof(fe), true) && transfer(ky, (VkDeviceSize)g * sizeof(fe), (void*)&y, sizeof(fe), true) &&
-           transfer(kd, (VkDeviceSize)g * 4 * sizeof(u64), (void*)d, 4 * sizeof(u64), true);
+           transfer(kd, (VkDeviceSize)g * 4 * sizeof(u64), (void*)d, 4 * sizeof(u64), true) &&
+           transfer(kst, (VkDeviceSize)g * sizeof(u32), &st, sizeof(u32), true) && transfer(kslot, (VkDeviceSize)g * sizeof(u64), &sl, sizeof(u64), true);
   }
 
   std::string extra() const {

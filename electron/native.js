@@ -120,13 +120,14 @@ class NativeEngine extends EventEmitter {
   }
   stopSearch() { this.desired = null; this._write('stop'); }
 
-  // Kangaroo (public-key puzzles). k = { qx, qy (64 hex), start, width (hex), dpBits, jumps: [32 hex] }. A restarted worker
+  // Kangaroo (public-key puzzles). k = { qx, qy (64 hex), start, width (hex), dpBits, jumps: [3 x 512 hex: tables 1, 2, 3]
+  // (app/src/kangaroo.js) }. A restarted worker
   // resumes with fresh kangaroos (the stored distinguished points keep all earlier work).
   startKangaroo(k, throttle = 100) {
     if (this.kind === 'vanity') throw new Error('A vanity address search is running. Stop it first: the GPU runs one search at a time.');
     const H64 = /^[0-9a-f]{64}$/i, HX = /^[0-9a-f]{1,64}$/i, J = /^[0-9a-f]{1,32}$/i;
     const ok = k && H64.test(k.qx) && H64.test(k.qy) && HX.test(k.start) && HX.test(k.width) && Number.isInteger(k.dpBits) && k.dpBits >= 0 && k.dpBits <= 40 &&
-      Array.isArray(k.jumps) && k.jumps.length === 32 && k.jumps.every((j) => J.test(j) && /[1-9a-f]/i.test(j));
+      Array.isArray(k.jumps) && k.jumps.length === 3 * 512 && k.jumps.every((j) => J.test(j) && /[1-9a-f]/i.test(j));
     if (!ok) throw new Error('invalid kangaroo parameters');
     const duty = Number.isInteger(throttle) && throttle >= 1 && throttle <= 100 ? throttle : 100;
     this.kind = 'kangaroo'; this.kangaroo = k; this.desiredDuty = duty;

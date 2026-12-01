@@ -28,6 +28,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <memory>
 #include <vector>
 
 #include "kernels.h"
@@ -108,12 +109,12 @@ struct Backend {
   bool read_hits(std::vector<HitRec>& out) { return vkok(vk.read_hits(out)); }
   bool read_state(u32 tid, fe* x, fe* y) { return vkok(vk.read_state(tid, x, y)); }
   bool kalloc(u32 n) { return vkok(vk.kalloc(n)); }
-  bool kset_consts(const KangConsts& c) { return vkok(vk.kset_consts(c)); }
+  bool kset_tab(const KangTab& c) { return vkok(vk.kset_tab(c)); }
   bool kupload_d(const std::vector<u64>& d) { return vkok(vk.kupload_d(d)); }
   bool kinit(u32 n) { return vkok(vk.kinit(n)); }
   bool kstep(u32 nthreads, u32 steps, float* ms) { return vkok(vk.kstep(nthreads, steps, ms)); }
   bool kread_dps(std::vector<DpRec>& out, u32* total) { return vkok(vk.kread_dps(out, total)); }
-  bool kread(u32 g, fe* x, fe* y, u64 d[4]) { return vkok(vk.kread(g, x, y, d)); }
+  bool kread(u32 g, fe* x, fe* y, u64 d[4], u32* st = nullptr, u64* slot = nullptr) { return vkok(vk.kread(g, x, y, d, st, slot)); }
   bool kwrite(u32 g, const fe& x, const fe& y, const u64 d[4]) { return vkok(vk.kwrite(g, x, y, d)); }
   std::string extra() { return vk.extra(); }
 #elif !defined(PUZZLEBOX_CPU)
@@ -181,11 +182,15 @@ struct Backend {
     e = cudaMemcpy(y, dy + tid, sizeof(fe), cudaMemcpyDeviceToHost); return e == cudaSuccess ? true : fail("read state", e);
   }
   // ---- kangaroo
-  fe *kx = nullptr, *ky = nullptr; u64* kd = nullptr; DpRec* kdps = nullptr; u32* kcnt = nullptr; u32 kcap = 0;
+  fe *kx = nullptr, *ky = nullptr; u64* kd = nullptr; u32* kst = nullptr; u64* kslot = nullptr; DpRec* kdps = nullptr; u32* kcnt = nullptr;
+  KangTab* ktab = nullptr; u32 kcap = 0;
   bool kalloc(u32 n) {
     if (n <= kcap) return true;
-    cudaFree(kx); cudaFree(ky); cudaFree(kd); cudaFree(kdps); cudaFree(kcnt);
+    cudaFree(kx); cudaFree(ky); cudaFree(kd); cudaFree(kst); cudaFree(kslot); cudaFree(kdps); cudaFree(kcnt);
     cudaError_t e;
+    if (!ktab && (e = cudaMalloc(&ktab, sizeof(KangTab))) != cudaSuccess) return fail("cudaMalloc jump tables", e);
+    if ((e = cudaMalloc(&kst, (size_t)n * sizeof(u32))) != cudaSuccess) return fail("cudaMalloc kangaroo state", e);
+    if ((e = cudaMalloc(&kslot, (size_t)n * sizeof(u64))) != cudaSuccess) return fail("cudaMalloc kangaroo state", e);
     if ((e = cudaMalloc(&kx, (size_t)n * sizeof(fe))) != cudaSuccess) return fail("cudaMalloc kangaroo x", e);
     if ((e = cudaMalloc(&ky, (size_t)n * sizeof(fe))) != cudaSuccess) return fail("cudaMalloc kangaroo y", e);
     if ((e = cudaMalloc(&kd, (size_t)n * 4 * sizeof(u64))) != cudaSuccess) return fail("cudaMalloc kangaroo d", e);
@@ -193,17 +198,24 @@ struct Backend {
     if ((e = cudaMalloc(&kcnt, sizeof(u32))) != cudaSuccess) return fail("cudaMalloc dp count", e);
     kcap = n; return true;
   }
-  bool kset_consts(const KangConsts& c) { cudaError_t e = cudaMemcpyToSymbol(c_kang, &c, sizeof(c)); return e == cudaSuccess ? true : fail("kangaroo consts", e); }
-  bool kupload_d(const std::vector<u64>& d) { cudaError_t e = cudaMemcpy(kd, d.data(), d.size() * sizeof(u64), cudaMemcpyHostToDevice); return e == cudaSuccess ? true : fail("upload distances", e); }
+  bool kset_tab(const KangTab& c) { cudaError_t e = cudaMemcpy(ktab, &c, sizeof(c), cudaMemcpyHostToDevice); return e == cudaSuccess ? true : fail("jump tables", e); }
+  // distances for every kangaroo, and a fresh walk state
+  bool kupload_d(const std::vector<u64>& d) {
+    const size_t n = d.size() / 4;
+    cudaError_t e = cudaMemcpy(kd, d.data(), d.size() * sizeof(u64), cudaMemcpyHostToDevice); if (e != cudaSuccess) return fail("upload distances", e);
+    std::vector<u32> st(n, KS_INIT); std::vector<u64> sl(n, KSLOT_INIT);
+    e = cudaMemcpy(kst, st.data(), n * sizeof(u32), cudaMemcpyHostToDevice); if (e != cudaSuccess) return fail("upload state", e);
+    e = cudaMemcpy(kslot, sl.data(), n * sizeof(u64), cudaMemcpyHostToDevice); return e == cudaSuccess ? true : fail("upload state", e);
+  }
   bool kinit(u32 n) {
-    k_kinit<<<(n + KP_BLOCK - 1) / KP_BLOCK, KP_BLOCK>>>(n, kx, ky, kd);
+    k_kinit<<<(n + KP_BLOCK - 1) / KP_BLOCK, KP_BLOCK>>>(n, kx, ky, kd, ktab);
     cudaError_t e = cudaGetLastError(); if (e != cudaSuccess) return fail("k_kinit launch", e);
     e = cudaDeviceSynchronize(); return e == cudaSuccess ? true : fail("k_kinit", e);
   }
   bool kstep(u32 nthreads, u32 steps, float* ms) {
     cudaError_t e = cudaMemset(kcnt, 0, sizeof(u32)); if (e != cudaSuccess) return fail("memset", e);
     cudaEventRecord(e0);
-    k_kstep<<<(nthreads + KP_BLOCK - 1) / KP_BLOCK, KP_BLOCK>>>(nthreads, steps, kx, ky, kd, kdps, kcnt);
+    k_kstep<<<(nthreads + KSTEP_BLOCK - 1) / KSTEP_BLOCK, KSTEP_BLOCK>>>(nthreads, steps, kx, ky, kd, kst, kslot, kdps, kcnt, ktab);
     cudaEventRecord(e1);
     e = cudaGetLastError(); if (e != cudaSuccess) return fail("k_kstep launch", e);
     e = cudaEventSynchronize(e1); if (e != cudaSuccess) return fail("k_kstep", e);
@@ -215,14 +227,20 @@ struct Backend {
     *total = c; if (c > KANG_MAX_DP) c = KANG_MAX_DP; if (!c) return true;
     out.resize(c); e = cudaMemcpy(out.data(), kdps, c * sizeof(DpRec), cudaMemcpyDeviceToHost); return e == cudaSuccess ? true : fail("read dps", e);
   }
-  bool kread(u32 g, fe* x, fe* y, u64 d[4]) {
+  bool kread(u32 g, fe* x, fe* y, u64 d[4], u32* st = nullptr, u64* slot = nullptr) {
     cudaError_t e = cudaMemcpy(x, kx + g, sizeof(fe), cudaMemcpyDeviceToHost); if (e != cudaSuccess) return fail("read kangaroo", e);
     e = cudaMemcpy(y, ky + g, sizeof(fe), cudaMemcpyDeviceToHost); if (e != cudaSuccess) return fail("read kangaroo", e);
+    if (st && (e = cudaMemcpy(st, kst + g, sizeof(u32), cudaMemcpyDeviceToHost)) != cudaSuccess) return fail("read kangaroo", e);
+    if (slot && (e = cudaMemcpy(slot, kslot + g, sizeof(u64), cudaMemcpyDeviceToHost)) != cudaSuccess) return fail("read kangaroo", e);
     e = cudaMemcpy(d, kd + 4 * (size_t)g, 4 * sizeof(u64), cudaMemcpyDeviceToHost); return e == cudaSuccess ? true : fail("read kangaroo", e);
   }
+  // a (re)seeded kangaroo: its point, distance and a fresh walk state
   bool kwrite(u32 g, const fe& x, const fe& y, const u64 d[4]) {
+    const u32 st = KS_INIT; const u64 sl = KSLOT_INIT;
     cudaError_t e = cudaMemcpy(kx + g, &x, sizeof(fe), cudaMemcpyHostToDevice); if (e != cudaSuccess) return fail("write kangaroo", e);
     e = cudaMemcpy(ky + g, &y, sizeof(fe), cudaMemcpyHostToDevice); if (e != cudaSuccess) return fail("write kangaroo", e);
+    if ((e = cudaMemcpy(kst + g, &st, sizeof(u32), cudaMemcpyHostToDevice)) != cudaSuccess) return fail("write kangaroo", e);
+    if ((e = cudaMemcpy(kslot + g, &sl, sizeof(u64), cudaMemcpyHostToDevice)) != cudaSuccess) return fail("write kangaroo", e);
     e = cudaMemcpy(kd + 4 * (size_t)g, d, 4 * sizeof(u64), cudaMemcpyHostToDevice); return e == cudaSuccess ? true : fail("write kangaroo", e);
   }
   std::string extra() {
@@ -248,19 +266,32 @@ struct Backend {
   bool read_hits(std::vector<HitRec>& out) { out.assign(hits.begin(), hits.begin() + std::min<u32>(cnt, MAX_HITS)); return true; }
   bool read_state(u32 tid, fe* x, fe* y) { *x = sx[tid]; *y = sy[tid]; return true; }
   // ---- kangaroo
-  std::vector<fe> kxv, kyv; std::vector<u64> kdv; std::vector<DpRec> kdpv; u32 kcntv = 0;
-  bool kalloc(u32 n) { if (kxv.size() < n) { kxv.assign(n, fe_zero()); kyv.assign(n, fe_zero()); kdv.assign((size_t)n * 4, 0); } kdpv.assign(KANG_MAX_DP, DpRec{}); return true; }
-  bool kset_consts(const KangConsts& c) { c_kang = c; return true; }
-  bool kupload_d(const std::vector<u64>& d) { std::copy(d.begin(), d.end(), kdv.begin()); return true; }
-  bool kinit(u32 n) { for (u32 g = 0; g < n; g++) kang_init_one(g, kxv.data(), kyv.data(), kdv.data()); return true; }
+  std::vector<fe> kxv, kyv; std::vector<u64> kdv, kslotv; std::vector<u32> kstv; std::vector<DpRec> kdpv; u32 kcntv = 0;
+  std::unique_ptr<KangTab> ktab{new KangTab()};
+  bool kalloc(u32 n) {
+    if (kxv.size() < n) { kxv.assign(n, fe_zero()); kyv.assign(n, fe_zero()); kdv.assign((size_t)n * 4, 0); kstv.assign(n, KS_INIT); kslotv.assign(n, KSLOT_INIT); }
+    kdpv.assign(KANG_MAX_DP, DpRec{}); return true;
+  }
+  bool kset_tab(const KangTab& c) { *ktab = c; return true; }
+  bool kupload_d(const std::vector<u64>& d) {
+    std::copy(d.begin(), d.end(), kdv.begin());
+    std::fill(kstv.begin(), kstv.end(), KS_INIT); std::fill(kslotv.begin(), kslotv.end(), KSLOT_INIT); return true;
+  }
+  bool kinit(u32 n) { for (u32 g = 0; g < n; g++) kang_init_one(g, kxv.data(), kyv.data(), kdv.data(), ktab.get()); return true; }
   bool kstep(u32 nthreads, u32 steps, float* ms) {
     kcntv = 0; double t0 = now_s();
-    for (u32 t = 0; t < nthreads; t++) kang_thread(t, steps, kxv.data(), kyv.data(), kdv.data(), kdpv.data(), &kcntv, c_kang.jx, c_kang.jy, c_kang.jd);
+    const KangTab* T = ktab.get();
+    for (u32 t = 0; t < nthreads; t++) kang_thread(t, nthreads, steps, kxv.data(), kyv.data(), kdv.data(), kstv.data(), kslotv.data(), kdpv.data(), &kcntv, T, T->jx[0], T->jy[0], T->jd[0]);
     *ms = (float)((now_s() - t0) * 1000.0); return true;
   }
   bool kread_dps(std::vector<DpRec>& out, u32* total) { *total = kcntv; out.assign(kdpv.begin(), kdpv.begin() + std::min<u32>(kcntv, KANG_MAX_DP)); return true; }
-  bool kread(u32 g, fe* x, fe* y, u64 d[4]) { *x = kxv[g]; *y = kyv[g]; for (int l = 0; l < 4; l++) d[l] = kdv[4 * (size_t)g + l]; return true; }
-  bool kwrite(u32 g, const fe& x, const fe& y, const u64 d[4]) { kxv[g] = x; kyv[g] = y; for (int l = 0; l < 4; l++) kdv[4 * (size_t)g + l] = d[l]; return true; }
+  bool kread(u32 g, fe* x, fe* y, u64 d[4], u32* st = nullptr, u64* slot = nullptr) {
+    *x = kxv[g]; *y = kyv[g]; for (int l = 0; l < 4; l++) d[l] = kdv[4 * (size_t)g + l];
+    if (st) *st = kstv[g]; if (slot) *slot = kslotv[g]; return true;
+  }
+  bool kwrite(u32 g, const fe& x, const fe& y, const u64 d[4]) {
+    kxv[g] = x; kyv[g] = y; for (int l = 0; l < 4; l++) kdv[4 * (size_t)g + l] = d[l]; kstv[g] = KS_INIT; kslotv[g] = KSLOT_INIT; return true;
+  }
   std::string extra() { return "cpu"; }
 #endif
 };
@@ -339,8 +370,19 @@ struct Cmd {
   int atype = 0;                                     // 0: P2PKH "1...", 1: P2WPKH "bc1q..."
   u32 nlin = 0; u64 lwant = 0; u32 lrow[MAX_LIN][5] = {{0}};
   // kangaroo
-  fe kqx = {{0, 0, 0, 0}}, kqy = {{0, 0, 0, 0}}; u64 kstart[4] = {0, 0, 0, 0}, kwidth[4] = {0, 0, 0, 0}; int kdp = 0; u64 kjump[KANG_K][2] = {{0, 0}};
+  fe kqx = {{0, 0, 0, 0}}, kqy = {{0, 0, 0, 0}}; u64 kstart[4] = {0, 0, 0, 0}, kwidth[4] = {0, 0, 0, 0}; int kdp = 0; std::vector<u64> kjump;   // 3 tables x KANG_K jumps x 2 limbs
+  fe kcx = {{0, 0, 0, 0}}, kcy = {{0, 0, 0, 0}};   // Q' = Q - centre*G, centre = start + floor(width/2)
 };
+// Q' for a kangaroo command (app/src/kangaroo.js centredPoint). False when Q' is the point at infinity.
+static bool kang_centred(Cmd& c) {
+  u64 h[4] = {(c.kwidth[0] >> 1) | (c.kwidth[1] << 63), (c.kwidth[1] >> 1) | (c.kwidth[2] << 63), (c.kwidth[2] >> 1) | (c.kwidth[3] << 63), c.kwidth[3] >> 1};
+  u128 t = 0; for (int i = 0; i < 4; i++) { t = (u128)c.kstart[i] + h[i] + (u64)(t >> 64); h[i] = (u64)t; }   // centre (below 2^255)
+  aff C;
+  if (!scalar_mul_g(h, &C)) { c.kcx = c.kqx; c.kcy = c.kqy; return true; }   // centre 0 (start 0, width 1): never, kept exact
+  aff out;
+  if (!jac_to_aff(jac_add_aff(jac_from_aff(c.kqx, c.kqy), C.x, fe_neg(C.y)), &out)) return false;
+  c.kcx = out.x; c.kcy = out.y; return true;
+}
 static bool upload_vanity(Engine& en, const Cmd& cmd) {
   memcpy(en.consts.plo, cmd.plo, sizeof(cmd.plo)); memcpy(en.consts.phi, cmd.phi, sizeof(cmd.phi));
   en.consts.nwin = cmd.nwin; en.consts.nres = cmd.nres;
@@ -597,19 +639,21 @@ static void reader_thread() {
       c.rs = parse_hex128(a); c.re = parse_hex128(b); pkh_words(h, c.pkh); c.duty = (n >= 5 && duty >= 1 && duty <= 100) ? duty : 100;
       g_superseded = true; g_stop = true;   // a new start ends any running session; main() clears the flags when it begins the new one
     } else if (c.kind == "kangaroo") {
-      // kangaroo <qx 64 hex> <qy 64 hex> <start hex> <width hex> <dpBits> <duty> <jump0 hex> ... <jump31 hex>
+      // kangaroo <qx 64 hex> <qy 64 hex> <start hex> <width hex> <dpBits> <duty> <3 x 512 jumps hex: tables 1, 2, 3>
       std::istringstream is(line); std::string k, qx, qy, st, wd; int dp = -1, kdut = 100;
       bool ok = (bool)(is >> k >> qx >> qy >> st >> wd >> dp >> kdut) && qx.size() == 64 && qy.size() == 64 && is_hex(qx) && is_hex(qy) &&
                 is_hex(st) && is_hex(wd) && st.size() <= 64 && wd.size() <= 64 && dp >= 0 && dp <= 40 && kdut >= 1 && kdut <= 100;
       if (ok) { hex256(qx, c.kqx.v); hex256(qy, c.kqy.v); hex256(st, c.kstart); hex256(wd, c.kwidth); }
-      for (int j = 0; ok && j < KANG_K; j++) {
+      c.kjump.assign(3 * KANG_K * 2, 0);
+      for (int j = 0; ok && j < 3 * KANG_K; j++) {
         std::string jh; ok = (bool)(is >> jh) && is_hex(jh) && jh.size() <= 32;
-        if (ok) { u64 t[4]; hex256(jh, t); c.kjump[j][0] = t[0]; c.kjump[j][1] = t[1]; ok = (t[0] | t[1]) != 0; }
+        if (ok) { u64 t[4]; hex256(jh, t); c.kjump[2 * j] = t[0]; c.kjump[2 * j + 1] = t[1]; ok = (t[0] | t[1]) != 0; }
       }
       std::string extra; if (ok && (is >> extra)) ok = false;
       // Q must be on the curve: y^2 == x^3 + 7, both below p
       if (ok) { fe y2 = fe_sqr(c.kqy), x3 = fe_add(fe_mul(fe_sqr(c.kqx), c.kqx), fe{{7, 0, 0, 0}}); ok = !fe_ge_p(c.kqx) && !fe_ge_p(c.kqy) && fe_eq(y2, x3); }
       if (ok) ok = (c.kwidth[0] | c.kwidth[1] | c.kwidth[2] | c.kwidth[3]) != 0 && c.kwidth[3] < (1ULL << 62) && c.kstart[3] < (1ULL << 62);
+      if (ok) ok = kang_centred(c);   // false when Q is the centre itself (the main process checks that case first)
       if (!ok) { emit("{\"ev\":\"error\",\"msg\":\"bad kangaroo command\"}"); continue; }
       c.kdp = dp; c.duty = kdut;
       g_superseded = true; g_stop = true;
@@ -789,9 +833,6 @@ static bool run_vanity(Engine& en, const Cmd& cmd) {
 // tame/wild collision and checks the key (app/src/kangaroo.js). Kangaroos are re-checked against the CPU at the start
 // and every minute (point == distance*G, or Q + distance*G); a mismatch stops the engine (a kernel error would
 // otherwise waste the whole search).
-static void add256(const u64 a[4], const u64 b[4], u64 out[4]) {
-  u128 t = 0; for (int i = 0; i < 4; i++) { t = (u128)a[i] + b[i] + (u64)(t >> 64); out[i] = (u64)t; }
-}
 static bool lt256(const u64 a[4], const u64 b[4]) { for (int i = 3; i >= 0; i--) { if (a[i] != b[i]) return a[i] < b[i]; } return false; }
 // Kangaroo start distances only need to be spread uniformly, not secret: a generator seeded once with 256 bits from
 // random_device. Calling random_device for every word cost ~60 us a call on a Ryzen 9 7940HS (libstdc++ reads the
@@ -807,36 +848,49 @@ static void rand_below(const u64 bound[4], u64 out[4]) {   // uniform in [0, bou
     if (lt256(out, bound)) return;
   }
 }
+// Start distances (app/src/kangaroo.js startDistance): tame [0, ceil(w/8)), wild [-floor(w/2), w - floor(w/2)), signed.
 static void kang_seed(const Cmd& cmd, u32 g, u64 d[4]) {
-  if ((g & 1u) == 0) { u64 r[4]; rand_below(cmd.kwidth, r); add256(cmd.kstart, r, d); }        // tame: start + [0, w)
-  else {                                                                                       // wild: [0, w/2)
-    u64 half[4] = {(cmd.kwidth[0] >> 1) | (cmd.kwidth[1] << 63), (cmd.kwidth[1] >> 1) | (cmd.kwidth[2] << 63), (cmd.kwidth[2] >> 1) | (cmd.kwidth[3] << 63), cmd.kwidth[3] >> 1};
-    if ((half[0] | half[1] | half[2] | half[3]) == 0) half[0] = 1;
-    rand_below(half, d);
+  const u64* w = cmd.kwidth;
+  if ((g & 1u) == 0) {
+    u64 b[4];   // ceil(w/8) = (w + 7) >> 3
+    u128 t = (u128)w[0] + 7; b[0] = (u64)t; u64 c = (u64)(t >> 64);
+    for (int i = 1; i < 4; i++) { t = (u128)w[i] + c; b[i] = (u64)t; c = (u64)(t >> 64); }
+    u64 e[4] = {(b[0] >> 3) | (b[1] << 61), (b[1] >> 3) | (b[2] << 61), (b[2] >> 3) | (b[3] << 61), b[3] >> 3};
+    rand_below(e, d);
+  } else {
+    u64 r[4]; rand_below(w, r);
+    const u64 h[4] = {(w[0] >> 1) | (w[1] << 63), (w[1] >> 1) | (w[2] << 63), (w[2] >> 1) | (w[3] << 63), w[3] >> 1};
+    u64 br = 0; for (int i = 0; i < 4; i++) { const u64 x = r[i] - h[i], b1 = r[i] < h[i] ? 1 : 0, x2 = x - br, b2 = x < br ? 1 : 0; d[i] = x2; br = b1 | b2; }
   }
 }
 static bool kang_check(Engine& en, const Cmd& cmd, u32 g, std::string* why) {
   fe x, y; u64 d[4];
   if (!en.be.kread(g, &x, &y, d)) { *why = en.be.err; return false; }
-  aff want; if (!kang_point(g, d, cmd.kqx, cmd.kqy, &want)) { *why = "kangaroo " + std::to_string(g) + " at infinity"; return false; }
+  aff want; if (!kang_point(g, d, cmd.kcx, cmd.kcy, &want)) { *why = "kangaroo " + std::to_string(g) + " at infinity"; return false; }
   if (!fe_eq(want.x, x) || !fe_eq(want.y, y)) { *why = "kangaroo " + std::to_string(g) + " is not where its distance says (kernel error)"; return false; }
   return true;
 }
 static bool kang_reseed(Engine& en, const Cmd& cmd, u32 g) {
   u64 d[4]; aff a;
-  for (int tries = 0; tries < 8; tries++) { kang_seed(cmd, g, d); if (kang_point(g, d, cmd.kqx, cmd.kqy, &a)) return en.be.kwrite(g, a.x, a.y, d); }
+  for (int tries = 0; tries < 8; tries++) { kang_seed(cmd, g, d); if (kang_point(g, d, cmd.kcx, cmd.kcy, &a)) return en.be.kwrite(g, a.x, a.y, d); }
   return false;
+}
+// The jump points of the three tables (1,536 scalar multiplications on the CPU, a fraction of a second), Q' and the DP mask.
+static bool kang_tables(const Cmd& cmd, KangTab& T) {
+  for (int t = 0; t < 3; t++) for (int i = 0; i < KANG_K; i++) {
+    const u64* j = &cmd.kjump[2 * ((size_t)t * KANG_K + i)];
+    u64 k[4] = {j[0], j[1], 0, 0}; aff a;
+    if (!scalar_mul_g(k, &a)) return false;
+    T.jx[t][i] = a.x; T.jy[t][i] = a.y; T.jd[t][i][0] = j[0]; T.jd[t][i][1] = j[1];
+  }
+  T.qx = cmd.kcx; T.qy = cmd.kcy; T.dp_mask = cmd.kdp ? ((1ULL << cmd.kdp) - 1) : 0;
+  return true;
 }
 static bool run_kangaroo(Engine& en, const Cmd& cmd) {
   const u32 nthreads = en.threads, n = nthreads * KANG_KPT;
-  KangConsts kc{};
-  for (int i = 0; i < KANG_K; i++) {
-    u64 k[4] = {cmd.kjump[i][0], cmd.kjump[i][1], 0, 0}; aff a;
-    if (!scalar_mul_g(k, &a)) { emit("{\"ev\":\"error\",\"msg\":\"bad jump table\"}"); return true; }
-    kc.jx[i] = a.x; kc.jy[i] = a.y; kc.jd[i][0] = cmd.kjump[i][0]; kc.jd[i][1] = cmd.kjump[i][1];
-  }
-  kc.qx = cmd.kqx; kc.qy = cmd.kqy; kc.dp_mask = cmd.kdp ? ((1ULL << cmd.kdp) - 1) : 0;
-  if (!en.be.kset_consts(kc) || !en.be.kalloc(n)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
+  std::unique_ptr<KangTab> tab(new KangTab());
+  if (!kang_tables(cmd, *tab)) { emit("{\"ev\":\"error\",\"msg\":\"bad jump table\"}"); return true; }
+  if (!en.be.kalloc(n) || !en.be.kset_tab(*tab)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
   { std::lock_guard<std::mutex> lk(g_mu); g_reseed.clear(); }
   std::vector<u64> dist((size_t)n * 4);
   for (u32 g = 0; g < n; g++) kang_seed(cmd, g, &dist[4 * (size_t)g]);
@@ -851,7 +905,7 @@ static bool run_kangaroo(Engine& en, const Cmd& cmd) {
   emit("{\"ev\":\"kready\",\"kangaroos\":%u,\"threads\":%u}", n, nthreads);
   g_duty = cmd.duty;
 
-  u128 jumps = 0, dps = 0; u32 steps = 4, lost = 0;
+  u128 jumps = 0, dps = 0; u32 steps = 4, lost = 0, stuck = 0;
   std::deque<std::pair<double, u128>> win; double last_prog = 0, last_check = now_s(); const double t_begin = now_s();
   std::vector<DpRec> out; u32 check_g = 3;
   while (!g_stop) {
@@ -859,9 +913,14 @@ static bool run_kangaroo(Engine& en, const Cmd& cmd) {
     for (u32 g : rs) if (g < n && !kang_reseed(en, cmd, g)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
     float ms = 0; u32 total = 0;
     if (!en.be.kstep(nthreads, steps, &ms) || !en.be.kread_dps(out, &total)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
-    jumps += (u128)n * steps; dps += out.size();
+    jumps += (u128)n * steps;
     if (total > out.size()) { lost += total - (u32)out.size(); steps = std::max<u32>(1, steps / 2); }
     for (const DpRec& r : out) {
+      if (r.pad) {   // stuck in a loop it cannot leave: start it again elsewhere
+        stuck++; if (r.idx < n && !kang_reseed(en, cmd, r.idx)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
+        continue;
+      }
+      dps++;
       emit("{\"ev\":\"dp\",\"x\":\"%s\",\"d\":\"%s\",\"t\":%d,\"i\":%u}", hex256s(r.x.v).c_str(), hex256s(r.d).c_str(), (int)(r.idx & 1u), r.idx);
     }
     const double t = now_s();
@@ -881,62 +940,106 @@ static bool run_kangaroo(Engine& en, const Cmd& cmd) {
     if (t - last_prog >= 1.0) {
       last_prog = t; double rate = 0;
       if (win.size() >= 2 && win.back().first - win.front().first >= 1.0) rate = (double)(win.back().second - win.front().second) / (win.back().first - win.front().first);
-      emit("{\"ev\":\"kprogress\",\"kind\":\"kangaroo\",\"jumps\":\"%s\",\"rate\":%.0f,\"dps\":\"%s\",\"lost\":%u,\"kangaroos\":%u}", dec128(jumps).c_str(), rate, dec128(dps).c_str(), lost, n);
+      emit("{\"ev\":\"kprogress\",\"kind\":\"kangaroo\",\"jumps\":\"%s\",\"rate\":%.0f,\"dps\":\"%s\",\"lost\":%u,\"stuck\":%u,\"kangaroos\":%u}", dec128(jumps).c_str(), rate, dec128(dps).c_str(), lost, stuck, n);
     }
   }
   emit("{\"ev\":\"stopped\",\"kind\":\"kangaroo\",\"reason\":\"%s\",\"jumps\":\"%s\",\"seconds\":%.1f}", end_reason(), dec128(jumps).c_str(), now_s() - t_begin);
   return true;
 }
 
-#ifdef PUZZLEBOX_VULKAN
-// --difftest N: k*G and hash160 for N scalars on the GPU, each compared with the CPU reference (fe.h). Edge cases first
-// (0, 1, 2, small keys, n-1, n-2, bit patterns that stress carries), then random scalars. Exit 0 only if all agree.
 // --kangtest LAUNCHES: a kangaroo herd on the GPU around a random public key, seeded as a session seeds it, then
-// LAUNCHES launches of the walk. Every distinguished point reported is checked against the CPU (its x is the point of
-// its kangaroo at that distance, and is distinguished), and so is a spread of kangaroos at the end (point == d*G, or
-// Q + d*G for wild ones). Exit 0 only if all agree.
+// LAUNCHES launches of the walk, twice: with real-sized jump tables, and with tiny jumps (1..4) that make the walk loop
+// all the time, so the 2-cycle, loop and stuck rules run thousands of times. Every distinguished point reported is checked
+// against the CPU (its x is the point of its kangaroo at that distance, and is distinguished); then four threads'
+// kangaroos are walked again on the CPU (kangaroo.h, the same steps from the same start) and must end in exactly the same
+// point, distance and walk state. Exit 0 only if all agree.
 static int run_kangtest(Engine& en, int launches, u64 seed) {
   std::mt19937_64 rng(seed);
-  Cmd cmd;
-  u64 q[4] = {(rng() & ((1ULL << 39) - 1)) | (1ULL << 39), 0, 0, 0}; aff Q;
-  if (!scalar_mul_g(q, &Q)) return 3;
-  cmd.kqx = Q.x; cmd.kqy = Q.y; cmd.kstart[0] = 1ULL << 39; cmd.kwidth[0] = 1ULL << 39; cmd.kdp = 6;
-  for (int i = 0; i < KANG_K; i++) { cmd.kjump[i][0] = 1 + (rng() % (1ULL << 20)); cmd.kjump[i][1] = 0; }
-  const u32 nthreads = std::min<u32>(en.threads, 1024), n = nthreads * KANG_KPT;
-  KangConsts kc{};
-  for (int i = 0; i < KANG_K; i++) {
-    u64 k[4] = {cmd.kjump[i][0], 0, 0, 0}; aff a; scalar_mul_g(k, &a);
-    kc.jx[i] = a.x; kc.jy[i] = a.y; kc.jd[i][0] = cmd.kjump[i][0]; kc.jd[i][1] = 0;
-  }
-  kc.qx = cmd.kqx; kc.qy = cmd.kqy; kc.dp_mask = (1ULL << cmd.kdp) - 1;
   auto die = [&](const std::string& m) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc("kangtest: " + m).c_str()); return 3; };
-  if (!en.be.kset_consts(kc) || !en.be.kalloc(n)) return die(en.be.err);
-  std::vector<u64> dist((size_t)n * 4);
-  for (u32 g = 0; g < n; g++) kang_seed(cmd, g, &dist[4 * (size_t)g]);
-  if (!en.be.kupload_d(dist) || !en.be.kinit(n)) return die(en.be.err);
-  size_t bad = 0, dps = 0, checked = 0; std::string first; const u32 steps = 8; double ms_all = 0;
-  std::vector<DpRec> out;
-  for (int L = 0; L < launches; L++) {
-    float ms = 0; u32 total = 0;
-    if (!en.be.kstep(nthreads, steps, &ms) || !en.be.kread_dps(out, &total)) return die(en.be.err);
-    ms_all += ms;
-    for (const DpRec& r : out) {   // the reported point must be where its distance says, and distinguished
-      aff want; dps++;
-      const bool ok = kang_point(r.idx, r.d, cmd.kqx, cmd.kqy, &want) && fe_eq(want.x, r.x) && (((r.x.v[0] >> 32) & kc.dp_mask) == 0);
-      if (!ok) { if (!bad) first = "dp of kangaroo " + std::to_string(r.idx); bad++; }
+  const u32 nthreads = en.threads, n = nthreads * KANG_KPT, steps = 8;
+  size_t bad = 0, dps = 0, stuck = 0, compared = 0; std::string first; double ms_all = 0; u64 jumps = 0;
+  for (int phase = 0; phase < 2; phase++) {
+    Cmd cmd;
+    u64 q[4] = {(rng() & ((1ULL << 39) - 1)) | (1ULL << 39), 0, 0, 0}; aff Q;
+    if (!scalar_mul_g(q, &Q)) return 3;
+    cmd.kqx = Q.x; cmd.kqy = Q.y; cmd.kstart[0] = 1ULL << 39; cmd.kwidth[0] = 1ULL << 39; cmd.kdp = phase ? 2 : 6;
+    cmd.kjump.assign(3 * KANG_K * 2, 0);
+    for (int j = 0; j < 3 * KANG_K; j++) cmd.kjump[2 * j] = phase ? 1 + rng() % 4 : 1 + rng() % (1ULL << (22 + j / KANG_K));
+    if (!kang_centred(cmd)) return die("centre");
+    std::unique_ptr<KangTab> tab(new KangTab());
+    if (!kang_tables(cmd, *tab) || !en.be.kalloc(n) || !en.be.kset_tab(*tab)) return die(en.be.err);
+    std::vector<u64> dist((size_t)n * 4);
+    for (u32 g = 0; g < n; g++) kang_seed(cmd, g, &dist[4 * (size_t)g]);
+    if (!en.be.kupload_d(dist) || !en.be.kinit(n)) return die(en.be.err);
+    // the CPU copy of four threads' kangaroos, taken before the walk
+    const u32 probe[4] = {0, 1, nthreads / 2, nthreads - 1};
+    std::vector<fe> cx(n), cy(n); std::vector<u64> cd((size_t)n * 4), cslot(n); std::vector<u32> cst(n);
+    for (u32 t : probe) for (int j = 0; j < KANG_KPT; j++) {
+      const u32 g = t + (u32)j * nthreads;
+      if (!en.be.kread(g, &cx[g], &cy[g], &cd[4 * (size_t)g], &cst[g], &cslot[g])) return die(en.be.err);
+      if (fe_is_zero(cx[g])) return die("a start point at infinity");
+    }
+    std::vector<DpRec> out;
+    for (int L = 0; L < launches; L++) {
+      float ms = 0; u32 total = 0;
+      if (!en.be.kstep(nthreads, steps, &ms) || !en.be.kread_dps(out, &total)) return die(en.be.err);
+      if (!phase) { ms_all += ms; jumps += (u64)n * steps; }
+      for (const DpRec& r : out) {   // the reported point must be where its distance says, and distinguished
+        if (r.pad) { stuck++; continue; }
+        aff want; dps++;
+        const bool ok = kang_point(r.idx, r.d, cmd.kcx, cmd.kcy, &want) && fe_eq(want.x, r.x) && kang_is_dp(r.x, tab->dp_mask);
+        if (!ok) { if (!bad) first = "dp of kangaroo " + std::to_string(r.idx); bad++; }
+      }
+    }
+    // the same walk on the CPU must end exactly where the GPU's did
+    std::vector<DpRec> cdps(KANG_MAX_DP); u32 ccnt = 0;
+    for (u32 t : probe) {
+      kang_thread(t, nthreads, steps * (u32)launches, cx.data(), cy.data(), cd.data(), cst.data(), cslot.data(), cdps.data(), &ccnt,
+                  tab.get(), tab->jx[0], tab->jy[0], tab->jd[0]);
+      for (int j = 0; j < KANG_KPT; j++) {
+        const u32 g = t + (u32)j * nthreads; fe x, y; u64 d[4], slot; u32 st; compared++;
+        if (!en.be.kread(g, &x, &y, d, &st, &slot)) return die(en.be.err);
+        const bool same = fe_eq(x, cx[g]) && fe_eq(y, cy[g]) && st == cst[g] && slot == cslot[g] && memcmp(d, &cd[4 * (size_t)g], sizeof(d)) == 0;
+        if (!same) { if (!bad) first = std::string(phase ? "looping walk" : "walk") + ": kangaroo " + std::to_string(g) + " differs from the CPU"; bad++; }
+      }
     }
   }
-  for (u32 g = 0; g < n; g += (g < 4 || g + 4 >= n) ? 1 : 97) {   // the first and last few, then every 97th
-    std::string why; checked++;
-    if (!kang_check(en, cmd, g, &why)) { if (!bad) first = why; bad++; }
-  }
-  const double jps = ms_all > 0 ? (double)n * steps * launches / (ms_all / 1000.0) : 0;
-  emit("{\"ev\":\"kangtest\",\"gpu\":\"%s\",\"kangaroos\":%u,\"jumps\":%llu,\"dps\":%zu,\"checked\":%zu,\"mismatches\":%zu,\"jumpsPerSec\":%.0f%s%s%s}",
-       jesc(en.be.name).c_str(), n, (unsigned long long)n * steps * launches, dps, checked, bad, jps,
+  const double jps = ms_all > 0 ? (double)jumps / (ms_all / 1000.0) : 0;
+  emit("{\"ev\":\"kangtest\",\"gpu\":\"%s\",\"kangaroos\":%u,\"jumps\":%llu,\"dps\":%zu,\"stuck\":%zu,\"compared\":%zu,\"mismatches\":%zu,\"jumpsPerSec\":%.0f%s%s%s}",
+       jesc(en.be.name).c_str(), n, (unsigned long long)jumps, dps, stuck, compared, bad, jps,
        bad ? ",\"first\":\"" : "", bad ? jesc(first).c_str() : "", bad ? "\"" : "");
   return bad ? 5 : 0;
 }
 
+// --ktrace (CPU build): one kangaroo's walk, step by step, for tests/kangaroo-worker.test.mjs to replay with the
+// reference (app/src/kangaroo.js walkStep). stdin, one line: <x> <y> <d (64 hex, two's complement)> <state> <slot> <steps>
+// <3 x 512 jumps>. stdout: one line per step "<lo64(x)> <state> <slot>" (hex, decimal, hex), then "<x> <y> <d>".
+static int run_ktrace() {
+  std::string line; if (!std::getline(std::cin, line)) return 2;
+  std::istringstream is(line); std::string xs, ys, ds, ss; unsigned long st0 = 0; unsigned long steps = 0;
+  if (!(is >> xs >> ys >> ds >> st0 >> ss >> steps)) return 2;
+  Cmd cmd; cmd.kjump.assign(3 * KANG_K * 2, 0);
+  for (int j = 0; j < 3 * KANG_K; j++) { std::string h; if (!(is >> h)) return 2; u64 t[4]; hex256(h, t); cmd.kjump[2 * j] = t[0]; cmd.kjump[2 * j + 1] = t[1]; }
+  std::unique_ptr<KangTab> tab(new KangTab());
+  if (!kang_tables(cmd, *tab)) return 2;
+  tab->dp_mask = ~0ULL;   // no distinguished points
+  const u32 n = KANG_KPT;
+  std::vector<fe> kx(n), ky(n); std::vector<u64> kd((size_t)n * 4, 0), kslot(n, KSLOT_INIT); std::vector<u32> kst(n, KS_INIT);
+  hex256(xs, kx[0].v); hex256(ys, ky[0].v); hex256(ds, &kd[0]); kst[0] = (u32)st0; { u64 t[4]; hex256(ss, t); kslot[0] = t[0]; }
+  for (u32 j = 1; j < n; j++) { u64 k[4] = {1000003ULL * j + 7, 0, 0, 0}; aff a; scalar_mul_g(k, &a); kx[j] = a.x; ky[j] = a.y; }   // company for the batch
+  std::vector<DpRec> dps(KANG_MAX_DP); u32 cnt = 0;
+  for (unsigned long s = 0; s < steps; s++) {
+    cnt = 0;
+    kang_thread(0, 1, 1, kx.data(), ky.data(), kd.data(), kst.data(), kslot.data(), dps.data(), &cnt, tab.get(), tab->jx[0], tab->jy[0], tab->jd[0]);
+    printf("%llx %u %llx\n", (unsigned long long)kx[0].v[0], kst[0], (unsigned long long)kslot[0]);
+  }
+  printf("%s %s %s\n", hex256s(kx[0].v).c_str(), hex256s(ky[0].v).c_str(), hex256s(&kd[0]).c_str());
+  return 0;
+}
+
+#ifdef PUZZLEBOX_VULKAN
+// --difftest N: k*G and hash160 for N scalars on the GPU, each compared with the CPU reference (fe.h). Edge cases first
+// (0, 1, 2, small keys, n-1, n-2, bit patterns that stress carries), then random scalars. Exit 0 only if all agree.
 static int run_difftest(Engine& en, int n, u64 seed) {
   const u64 N[4] = {0xBFD25E8CD0364141ULL, 0xBAAEDCE6AF48A03BULL, 0xFFFFFFFFFFFFFFFEULL, 0xFFFFFFFFFFFFFFFFULL};   // the group order
   std::vector<fe> k;
@@ -1006,6 +1109,7 @@ int main(int argc, char** argv) {
     else if (a == "--list-devices") return list_devices();
     else if (a == "--difftest") difftest_n = atoi(nx().c_str());
     else if (a == "--kangtest") kangtest_n = atoi(nx().c_str());
+    else if (a == "--ktrace") return run_ktrace();
     else if (a == "--seed") difftest_seed = strtoull(nx().c_str(), nullptr, 10);
     else if (a == "--help") { puts("puzzlebox-cuda [--list-devices] [--device N] [--blocks-per-sm N] [--threads N] [--chunk-batches N] [--target-ms N] [--selftest-only] [--bench SECONDS]"); return 0; }
   }
@@ -1014,9 +1118,7 @@ int main(int argc, char** argv) {
   if (difftest_n > 0) return run_difftest(en, difftest_n, difftest_seed);
 #endif
   en.threads = threads_override > 0 ? (u32)std::min<long>(threads_override, 1L << OFF_BITS) : std::min<u32>(en.be.default_threads, 1u << OFF_BITS);
-#ifdef PUZZLEBOX_VULKAN
   if (kangtest_n > 0) return run_kangtest(en, kangtest_n, difftest_seed);
-#endif
   std::string detail;
   if (!selftest(en, &detail)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc("self-test failed: " + detail).c_str()); return 3; }
   // Real chunk geometry (the self-test used a small span).

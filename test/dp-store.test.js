@@ -10,14 +10,18 @@ const { DpFileStore, REC } = require('../electron/dp-store');
 
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'kp-dps-')), 'p.dpb');
 const rnd = (bytes) => BigInt('0x' + randomBytes(bytes).toString('hex'));
-const resolve = (s, e) => s - e;   // stand-in: tests check what is passed, not curve maths
+// stand-in for app/src/kangaroo.js resolveCollision: tame distance minus wild distance, nothing for two of a kind
+const resolve = (a, b) => (a.type === b.type ? null : a.type === 'tame' ? a.dist - b.dist : b.dist - a.dist);
 
-test('records round-trip: x, kind and distance (the kind bit does not touch the distance)', () => {
-  for (const [x, t, d] of [[0n, 'tame', 0n], [(1n << 256n) - 1n, 'wild', (1n << 200n) + 5n], [rnd(32), 'tame', rnd(31)], [rnd(32), 'wild', rnd(25)]]) {
+test('records round-trip: x, kind and signed distance (the kind and sign bits do not touch the distance)', () => {
+  for (const [x, t, d] of [[0n, 'tame', 0n], [(1n << 256n) - 1n, 'wild', (1n << 200n) + 5n], [rnd(32), 'tame', rnd(31)], [rnd(32), 'wild', rnd(25)],
+                           [rnd(32), 'wild', -rnd(31)], [rnd(32), 'tame', -1n], [rnd(32), 'wild', -((1n << 254n) - 1n)], [rnd(32), 'tame', (1n << 254n) - 1n]]) {
     const b = DpFileStore.encode(x, t, d);
     assert.equal(b.length, REC);
     assert.deepEqual(DpFileStore.decode(b), { x, type: t, dist: d });
   }
+  assert.throws(() => DpFileStore.encode(1n, 'tame', 1n << 254n), /out of range/);
+  assert.throws(() => DpFileStore.encode(1n, 'wild', -(1n << 254n)), /out of range/);
 });
 
 test('new points, a same-kind merge, a tame/wild meeting; everything survives a reload', () => {

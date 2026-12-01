@@ -44,7 +44,7 @@ struct HitRec { u32 tid; u32 pad; u64 off; };   // off = key offset inside the t
 
 KP_CONST SearchConsts c_consts;
 
-#ifdef __CUDACC__
+#ifdef __CUDA_ARCH__   // (the host pass of a CUDA build counts like the CPU build: kangaroo.h walks on the host too)
 #define kp_atomic_add(p, v) atomicAdd((p), (v))
 #else
 #define kp_atomic_add(p, v) ((*(p))++)

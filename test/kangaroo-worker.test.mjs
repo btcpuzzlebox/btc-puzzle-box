@@ -1,20 +1,21 @@
 // The worker's kangaroo session (native/src/kangaroo.h + worker.cu) against the REAL CPU build, checked by the
-// reference store in app/src/kangaroo.js: the walk the worker reports must find the planted key.
+// reference in app/src/kangaroo.js: the walk the worker reports must find the planted key, and one kangaroo's walk,
+// traced step by step (--ktrace), must be the reference's walkStep exactly (the GPUs are held to the CPU by --kangtest).
 import test from "node:test";
 import assert from "node:assert";
 import fs from "node:fs";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { kangarooParams, DpStore } from "../app/src/kangaroo.js";
+import { kangarooParams, DpStore, walkStep, jumpTable, initialState, packState, K_JUMPS } from "../app/src/kangaroo.js";
 import { scalarMul } from "../app/src/reference/secp.js";
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "native", "build", "puzzlebox-cpu");
 const have = fs.existsSync(BIN);
 const hex = (v) => v.toString(16);
 const line = (Q, start, p, over = {}) => ["kangaroo", over.qx || Q[0].toString(16).padStart(64, "0"), over.qy || Q[1].toString(16).padStart(64, "0"),
-  hex(start), hex(p.w), over.dp ?? p.dpBits, 100, ...(over.jumps || p.jumps).map(hex)].join(" ");
+  hex(start), hex(p.w), over.dp ?? p.dpBits, 100, ...(over.jumps || p.jumps.flat()).map(hex)].join(" ");
 
 const worker = () => {
   const w = spawn(BIN, ["--threads", "64"], { stdio: ["pipe", "pipe", "ignore"] });
@@ -30,7 +31,7 @@ test("the worker's walk finds a random key in a 36-bit range (checked by the ref
   const start = 1n << 35n, end = (1n << 36n) - 1n;
   const k = start + BigInt("0x" + randomBytes(8).toString("hex")) % (end - start + 1n), Q = scalarMul(k);
   const p = kangarooParams({ start, end, kangaroos: 64 * 32 });
-  const store = new DpStore({ Q, paramsId: p.paramsId });
+  const store = new DpStore({ Q, centre: p.centre, paramsId: p.paramsId });
   const found = new Promise((res) => W.on((m) => {
     if (m.ev !== "dp") return;
     assert.match(m.x, /^[0-9a-f]{1,64}$/); assert.ok(m.t === 0 || m.t === 1); assert.equal(m.t, m.i & 1, "odd kangaroos are wild");
@@ -51,8 +52,10 @@ test("bad kangaroo commands are refused; a stop ends the session", { skip: !have
   const bad = [
     line(Q, start, p, { qy: (Q[1] + 1n).toString(16).padStart(64, "0") }),   // not on the curve
     line(Q, start, p, { dp: 41 }),
-    line(Q, start, p, { jumps: p.jumps.slice(1) }),                           // 31 jumps
-    line(Q, start, p, { jumps: [0n, ...p.jumps.slice(1)] }),                  // a zero jump
+    line(Q, start, p, { jumps: p.jumps.flat().slice(1) }),                    // one jump short
+    line(Q, start, p, { jumps: [0n, ...p.jumps.flat().slice(1)] }),           // a zero jump
+    line(Q, start, p, { jumps: [1n << 128n, ...p.jumps.flat().slice(1)] }),   // a jump above 128 bits
+    line(Q, start, p, { qx: hex(p.centre === 0n ? 1n : scalarMul(p.centre)[0]).padStart(64, "0"), qy: scalarMul(p.centre)[1].toString(16).padStart(64, "0") }),   // Q is the centre
     line(Q, start, p) + " extra",
     line(Q, start, p, { qx: "zz".repeat(32) }),
   ];
@@ -64,4 +67,33 @@ test("bad kangaroo commands are refused; a stop ends the session", { skip: !have
   W.send("stop");
   const st = await W.next((m) => m.ev === "stopped");
   assert.equal(st.kind, "kangaroo"); assert.equal(st.reason, "stop");
+});
+
+// One kangaroo, step by step, on the worker and in the reference: the low 64 bits of x, the packed walk state and the loop
+// slot after every step, then the full point and distance. Real tables, and tiny jumps (1..4) that loop all the time so
+// the 2-cycle, loop-escape and stuck rules all run.
+const trace = (params, steps) => {
+  const J = jumpTable(params), d0 = 0x123456789abn, k = { pt: scalarMul(d0), d: d0, st: initialState() };
+  const two = (d) => (d < 0n ? (1n << 256n) + d : d).toString(16).padStart(64, "0");
+  const input = [hex(k.pt[0]), hex(k.pt[1]), two(k.d), packState(k.st), hex(k.st.slot), steps, ...params.jumps.flat().map(hex)].join(" ");
+  const r = spawnSync(BIN, ["--ktrace"], { input: input + "\n", encoding: "utf8", maxBuffer: 1 << 26 });
+  assert.equal(r.status, 0, r.stderr);
+  const out = r.stdout.trim().split("\n"), seen = { stuck: 0, measure: 0, seek: 0, flag2: 0 };
+  for (let s = 0; s < steps; s++) {
+    if (walkStep(k, params, J).stuck) seen.stuck++;
+    if (k.st.mode === 1) seen.measure++; if (k.st.mode === 2) seen.seek++; if (k.st.flag2) seen.flag2++;
+    assert.equal(out[s], `${hex(k.pt[0] & ((1n << 64n) - 1n))} ${packState(k.st)} ${hex(k.st.slot)}`, `step ${s}`);
+  }
+  const [x, y, d] = out[steps].split(" ").map((v) => BigInt("0x" + v));
+  assert.deepEqual([x, y, d], [k.pt[0], k.pt[1], BigInt("0x" + two(k.d))]);
+  return seen;
+};
+test("one kangaroo's walk on the worker is the reference walk, step by step (real and looping tables)", { skip: !have && "build first", timeout: 120000 }, () => {
+  const p = kangarooParams({ start: 1n << 35n, end: (1n << 36n) - 1n, kangaroos: 2048 });
+  const real = trace(p, 1500);
+  assert.ok(real.flag2 > 0, "a 2-cycle was left on real tables");
+  let s = 12345n;
+  const tiny = { ...p, jumps: [0, 1, 2].map(() => Array.from({ length: K_JUMPS }, () => { s = (s * 6364136223846793005n + 1442695040888963407n) & ((1n << 64n) - 1n); return 1n + (s >> 61n) % 4n; })) };
+  const loop = trace(tiny, 4000);
+  assert.ok(loop.stuck > 0 && loop.measure > 0 && loop.seek > 0, `loops measured, sought and escaped: ${JSON.stringify(loop)}`);
 });

@@ -5,9 +5,12 @@
 //     points, so a search can stop and resume across restarts: every stored DP keeps counting, because a later kangaroo
 //     that lands on an old trail meets the old DP. Parameters that do not match the store are never mixed with it.
 //   * Every GPU's DPs go into ONE store (app/src/kangaroo.js DpStore), so kangaroos of different GPUs meet too.
-//   * A tame/wild collision gives the key; it is verified (k*G == Q, and k inside the range) before it is reported as a
-//     'hit', exactly like a puzzle-search hit, so the page verifies it again and runs the claim.
-//   * Same-kind merges re-seed that kangaroo on its GPU. One DP in 256 is re-derived from scratch (scalar
+//   * A collision that gives the key (tame/wild, or two wild kangaroos on mirrored points) is verified (k*G == Q, and k
+//     inside the range) before it is reported as a 'hit', exactly like a puzzle-search hit, so the page verifies it
+//     again and runs the claim.
+//   * Merges that tell nothing re-seed that kangaroo on its GPU.
+//   * Searches saved by the first walk (parameters version 1, the classic tame/wild walk) are set aside, never resumed:
+//     their points cannot meet the new walk's. One DP in 256 is re-derived from scratch (scalar
 //     multiplication in the reference code); a mismatch stops the search: a kernel fault must not waste days.
 // Pure Node except the pool (injected). Stored per puzzle in `dir`: puzzle-<N>.json (parameters, totals) and
 // puzzle-<N>.dpb (64-byte records, electron/dp-store.js: a small index in memory, the points on disk).
@@ -67,31 +70,32 @@ class KangarooRunner extends EventEmitter {
     const f = this.files(puzzle);
     let meta = null;
     try { meta = JSON.parse(fs.readFileSync(f.meta, 'utf8')); } catch { meta = null; }
-    const matches = meta && meta.v === 1 && meta.pubkey === pubkey && meta.start === hex(start) && meta.end === hex(end) && Array.isArray(meta.jumps) && meta.jumps.length === 32;
-    let params;
-    if (matches) {
-      params = { start, end, w: end - start + 1n, sqrtW: lib.bigSqrt(end - start + 1n), dpBits: meta.dpBits, jumps: meta.jumps.map((j) => BigInt('0x' + j)), paramsId: meta.paramsId, kangaroos: meta.kangaroos };
-      params.expectedJumps = 2n * params.sqrtW;
-    } else {
+    // the jump tables come from fixed seeds: the saved herd size and DP bits rebuild them, and the id must come out the same
+    let params = meta && meta.v === lib.VERSION && meta.pubkey === pubkey && meta.start === hex(start) && meta.end === hex(end) &&
+      Number.isInteger(meta.kangaroos) && Number.isInteger(meta.dpBits) ? lib.kangarooParams({ start, end, kangaroos: meta.kangaroos, dpBits: meta.dpBits }) : null;
+    if (!params || params.paramsId !== meta.paramsId) {
       const herd = this.pool.kangaroosPerGpu().reduce((a, g) => a + g.kangaroos, 0) || 1 << 17;
       params = lib.kangarooParams({ start, end, kangaroos: herd });
-      // a store made with other parameters (or none) is set aside, never mixed in
+      // a store made with other parameters, or by the first walk (v1), or none, is set aside, never mixed in
       if (fs.existsSync(f.dps)) fs.renameSync(f.dps, `${f.dps}.old-${this.now()}`);
-      meta = { v: 1, puzzle, pubkey, start: hex(start), end: hex(end), paramsId: params.paramsId, kangaroos: params.kangaroos, dpBits: params.dpBits,
-               jumps: params.jumps.map(hex), jumpsAllSessions: '0', created: new Date(this.now()).toISOString() };
+      if (meta && meta.v !== lib.VERSION) this.log(`kangaroo #${puzzle}: the saved search used the earlier walk (v${meta.v}); it is set aside and the search starts again`);
+      meta = { v: lib.VERSION, puzzle, pubkey, start: hex(start), end: hex(end), paramsId: params.paramsId, kangaroos: params.kangaroos, dpBits: params.dpBits,
+               jumpsAllSessions: '0', created: new Date(this.now()).toISOString() };
       writeMeta(f.meta, meta);
     }
-    const store = new DpFileStore({ file: f.dps, resolve: (sc, e) => lib.resolveCollision(sc, e, Q) });
-    const run = { puzzle, pubkey, Q, params, store, meta, f, dpSeen: 0, jumpsBase: BigInt(meta.jumpsAllSessions || '0'),
+    const Qc = lib.centredPoint(Q, params.centre);
+    const store = new DpFileStore({ file: f.dps, resolve: (a, b) => lib.resolveCollision(a, b, Q, params.centre) });
+    const run = { puzzle, pubkey, Q, Qc, params, store, meta, f, dpSeen: 0, jumpsBase: BigInt(meta.jumpsAllSessions || '0'),
                   sessionJumps: 0n, rate: 0, found: null, startedAt: this.now(), lastFlush: this.now(), lastStats: 0, bad: 0 };
     this.run = run;
     // rebuild the index from the stored points: a collision among them (a key found just before a crash) is reported at once
     run.found = store.load();
     this.log(`kangaroo #${puzzle}: ${store.size} stored DPs loaded, params ${params.paramsId}`);
+    if (!run.found && !Qc) run.found = params.centre;   // the key is the range's centre: nothing to walk
     if (run.found) { this._found(run.found); return this.stats(); }
     this.pool.on('event', this._onEvent);
     this.pool.startKangaroo({ qx: Q[0].toString(16).padStart(64, '0'), qy: Q[1].toString(16).padStart(64, '0'),
-      start: hex(start), width: hex(params.w), dpBits: params.dpBits, jumps: params.jumps.map(hex) });
+      start: hex(start), width: hex(params.w), dpBits: params.dpBits, jumps: params.jumps.flat().map(hex) });
     this._statsTimer = setInterval(() => this._emitStats(), this.statsMs); this._statsTimer.unref?.();
     return this.stats();
   }
@@ -143,16 +147,15 @@ class KangarooRunner extends EventEmitter {
       this.pool.emit('event', { ev: 'fatal', msg: 'A distinguished point reported by the GPU does not match its distance (kernel or hardware error). The kangaroo search was stopped; nothing was stored from this point.' }, 'kangaroo');
       this.stop(); return;
     }
-    const res = r.store.add({ x: m.x, type, dist: m.d });
+    const res = r.store.add({ x: m.x, type, dist: this.lib.parseDistance(m.d) });
     if (res === null) return;
     if (res.same) { this.pool.reseed(m.gpu, [m.i]); return; }
     if (res.key) this._found(res.key);
   }
 
-  // re-derive a DP from its distance with the reference code (slow, so only a sample)
+  // re-derive a DP from its distance with the reference code (slow, so only a sample): tame d*G, wild Q' + d*G
   _check(type, x, d) {
-    const s = this.secp, dist = BigInt('0x' + d);
-    const P = type === 'tame' ? s.scalarMul(dist) : (dist === 0n ? this.run.Q : s.pointAdd(this.run.Q, s.scalarMul(dist)));
+    const P = this.lib.kangarooPoint(type === 'wild', this.lib.parseDistance(d), this.run.Qc);
     return !!P && P[0] === BigInt('0x' + x);
   }
 

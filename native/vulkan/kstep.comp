@@ -1,76 +1,100 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
-// `steps` jumps for each thread's KANG_KPT kangaroos (kangaroo.h kang_thread), one field inversion per step shared by
-// all of them (Montgomery's trick). The jump table is copied into shared memory first, as the CUDA kernel does: every
-// kangaroo reads a different entry each step. Distinguished points go to dps[].
+// `steps` jumps for each thread's KANG_KPT kangaroos (kangaroo.h kang_thread): kangaroo g = tid + j*n, read and written
+// in place; one field inversion per step shared by all of them (Montgomery's trick). The jump tables are read from the
+// storage buffer (40 KB for table 1 does not fit every device's shared memory). Distinguished points, and kangaroos stuck
+// in a loop, go to dps[].
 #include "kangaroo.glsl"
 
-shared FE s_jx[KANG_K];
-shared FE s_jy[KANG_K];
-shared uint64_t s_jd0[KANG_K];
-shared uint64_t s_jd1[KANG_K];
-
-// d += j (128-bit jump into a 256-bit distance)
-void d_add128(inout uint64_t d[4], uint64_t j0, uint64_t j1) {
-  uint64_t t = d[0] + j0; uint64_t c = t < j0 ? 1ul : 0ul; d[0] = t;
-  uint64_t u = d[1] + j1; uint64_t c1 = u < j1 ? 1ul : 0ul;
-  uint64_t v = u + c;     uint64_t c2 = v < c ? 1ul : 0ul; d[1] = v; c = c1 + c2;
-  uint64_t w = d[2] + c;  c = w < c ? 1ul : 0ul; d[2] = w;
-  d[3] += c;
+// d += j or d -= j (128-bit jump, 256-bit two's complement distance)
+void d_addsub128(inout uint64_t d[4], uint64_t j0, uint64_t j1, bool sub) {
+  if (!sub) {
+    uint64_t t = d[0] + j0; uint64_t c = t < j0 ? 1ul : 0ul; d[0] = t;
+    uint64_t u = d[1] + j1; uint64_t c1 = u < j1 ? 1ul : 0ul;
+    uint64_t v = u + c;     uint64_t c2 = v < c ? 1ul : 0ul; d[1] = v; c = c1 + c2;
+    uint64_t w = d[2] + c;  c = w < c ? 1ul : 0ul; d[2] = w;
+    d[3] += c;
+  } else {
+    uint64_t b0 = d[0] < j0 ? 1ul : 0ul; d[0] -= j0;
+    uint64_t x1 = d[1] - j1; uint64_t b1 = (d[1] < j1 ? 1ul : 0ul) + (x1 < b0 ? 1ul : 0ul); d[1] = x1 - b0;
+    uint64_t b2 = d[2] < b1 ? 1ul : 0ul; d[2] -= b1;
+    d[3] -= b2;
+  }
 }
 bool kang_is_dp(FE x) {
   uint64_t w = uint64_t(x.v[1]) | (uint64_t(x.v[2]) << 32);   // bits 32..95 of x
   return (w & K.dp_mask) == 0ul;
 }
+// kangaroo.h kang_state, line for line
+bool kang_state(inout uint st, inout uint64_t slot, uint t, uint64_t lo, uint i, bool neg, uint64_t lo2, uint i2, bool neg2) {
+  uint mode = (st >> 1) & 3u, cnt = (st >> 3) & 127u, mcnt = (st >> 10) & 127u, since = (st >> 17) & 255u;
+  if (t == 2u) { mode = 0u; cnt = 0u; since = 0u; }
+  uint flag2 = (t == 0u && i2 == i && neg2 != neg && lo2 < lo) ? 1u : 0u;
+  if (since < 255u) since++;
+  bool stuck = false;
+  if (mode == 0u) {
+    cnt++;
+    if (lo2 == slot && cnt >= 3u) {
+      if (since <= KANG_WINDOW) { stuck = true; cnt = 0u; slot = lo2; }
+      else { mode = 1u; mcnt = cnt; slot = lo2; }
+    } else if (cnt >= KANG_WINDOW) { slot = lo2; cnt = 0u; }
+  } else if (mode == 1u) {
+    if (lo2 < slot) slot = lo2;
+    mcnt--; if (mcnt == 0u) { mode = 2u; mcnt = cnt; }
+  } else {
+    mcnt--; if (mcnt == 0u) { mode = 0u; cnt = 0u; slot = lo2; }
+  }
+  st = flag2 | (mode << 1) | (cnt << 3) | (mcnt << 10) | (since << 17);
+  return stuck;
+}
 
 void main() {
-  for (uint i = gl_LocalInvocationID.x; i < uint(KANG_K); i += gl_WorkGroupSize.x) {   // before the bounds check:
-    s_jx[i] = K.jx[i]; s_jy[i] = K.jy[i]; s_jd0[i] = K.jd[i][0]; s_jd1[i] = K.jd[i][1];   // every thread reaches the barrier
-  }
-  barrier();
   uint tid = gl_GlobalInvocationID.x;
-  if (tid >= pc.n) return;
-  uint base = tid * uint(KANG_KPT);
-  FE X[KANG_KPT], Y[KANG_KPT], A[KANG_KPT];
-  uint64_t D[KANG_KPT][4];
-  for (int j = 0; j < KANG_KPT; j++) {
-    uint g = base + uint(j);
-    X[j] = kx[g]; Y[j] = ky[g];
-    for (int l = 0; l < 4; l++) D[j][l] = kd[4u * g + uint(l)];
-  }
+  uint nt = pc.n;
+  if (tid >= nt) return;
+  FE A[KANG_KPT];
+  uint TB[KANG_KPT];
   for (uint s = 0u; s < pc.nb; s++) {
-    // forward: running products of dx_j = Jx[i_j] - x_j
+    // forward: running products of dx_j = Jx - x_j, for the table each kangaroo uses this step
     for (int j = 0; j < KANG_KPT; j++) {
-      FE dx = fe_sub(s_jx[X[j].v[0] & uint(KANG_K - 1)], X[j]);
+      uint g = tid + uint(j) * nt;
+      FE x = kx[g];
+      uint st = kst[g];
+      uint t = (((st >> 1) & 3u) == 2u && lo64(x) == kslot[g]) ? 2u : (st & 1u);
+      uint i = x.v[0] & uint(KANG_K - 1);
+      TB[j] = t;
+      FE dx = fe_sub(K.jx[t * uint(KANG_K) + i], x);
       A[j] = j > 0 ? fe_mul(A[j - 1], dx) : dx;
     }
     FE u = fe_inv(A[KANG_KPT - 1]);
     for (int j = KANG_KPT - 1; j >= 0; j--) {
-      uint i = X[j].v[0] & uint(KANG_K - 1);
-      FE jx = s_jx[i], jy = s_jy[i];
-      FE dx = fe_sub(jx, X[j]);
+      uint g = tid + uint(j) * nt;
+      FE x = kx[g], y = ky[g];
+      uint t = TB[j], i = x.v[0] & uint(KANG_K - 1), e = t * uint(KANG_K) + i;
+      bool neg = (y.v[0] & 1u) != 0u;
+      FE jx = K.jx[e], jy = K.jy[e];
+      if (neg) jy = fe_neg(jy);
+      FE dx = fe_sub(jx, x);
       FE inv = j > 0 ? fe_mul(u, A[j - 1]) : u;
       u = fe_mul(u, dx);
-      // affine add: (X, Y) + (jx, jy)
-      FE lam = fe_mul(fe_sub(jy, Y[j]), inv);
-      FE x3 = fe_sub(fe_sub(fe_sqr(lam), X[j]), jx);
-      FE y3 = fe_sub(fe_mul(lam, fe_sub(X[j], x3)), Y[j]);
-      X[j] = x3; Y[j] = y3;
-      uint64_t dj[4] = D[j];
-      d_add128(dj, s_jd0[i], s_jd1[i]);
-      D[j] = dj;
-      if (kang_is_dp(x3)) {
+      // affine add: (x, y) + (jx, jy)
+      FE lam = fe_mul(fe_sub(jy, y), inv);
+      FE x3 = fe_sub(fe_sub(fe_sqr(lam), x), jx);
+      FE y3 = fe_sub(fe_mul(lam, fe_sub(x, x3)), y);
+      kx[g] = x3; ky[g] = y3;
+      uint64_t D[4] = uint64_t[4](kd[4u * g], kd[4u * g + 1u], kd[4u * g + 2u], kd[4u * g + 3u]);
+      d_addsub128(D, K.jd[2u * e], K.jd[2u * e + 1u], neg);
+      for (int l = 0; l < 4; l++) kd[4u * g + uint(l)] = D[l];
+      uint st = kst[g]; uint64_t slot = kslot[g];
+      bool stuck = kang_state(st, slot, t, lo64(x), i, neg, lo64(x3), x3.v[0] & uint(KANG_K - 1), (y3.v[0] & 1u) != 0u);
+      kst[g] = st; kslot[g] = slot;
+      if (stuck || kang_is_dp(x3)) {
         uint k = atomicAdd(dp_count, 1u);
         if (k < uint(KANG_MAX_DP)) {
-          dps[k].x = x3; for (int l = 0; l < 4; l++) dps[k].d[l] = dj[l];
-          dps[k].idx = base + uint(j); dps[k].pad = 0u;
+          dps[k].x = x3; for (int l = 0; l < 4; l++) dps[k].d[l] = D[l];
+          dps[k].idx = g; dps[k].pad = stuck ? 1u : 0u;
         }
       }
     }
-  }
-  for (int j = 0; j < KANG_KPT; j++) {
-    uint g = base + uint(j);
-    kx[g] = X[j]; ky[g] = Y[j];
-    for (int l = 0; l < 4; l++) kd[4u * g + uint(l)] = D[j][l];
   }
 }

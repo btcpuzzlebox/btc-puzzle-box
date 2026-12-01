@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Proof of the kangaroo search, end to end, on a puzzle that is already solved: runs the app's own main-process code
 // (EnginePool + KangarooRunner + the CUDA worker, every GPU) on puzzle #75's public key, then checks the key it finds
-// against the puzzle's address. Expected work ~2^38 jumps: about 20 minutes at 250 M jumps/s on one RTX 4050.
+// against the puzzle's address. Expected work ~1.4*2^37 jumps (~2^37.5): several minutes at ~500 M jumps/s on one RTX 4050.
 //
 //   node scripts/kangaroo-proof.mjs [--puzzle 75] [--bin native/build/puzzlebox-cuda] [--dir <store folder>]
 //

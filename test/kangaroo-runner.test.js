@@ -32,18 +32,20 @@ test('two workers find a planted key; the store is on disk; a stored collision i
   const st0 = await runner.start({ puzzle: 36, pubkey, start, end });
   assert.equal(st0.kangaroos, 1024, 'the walk is sized for both GPUs');
   const lib = await import(pathToFileURL(path.join(__dirname, '..', 'app', 'src', 'kangaroo.js')).href);
-  const st = await stats; assert.ok(st.rate >= 0); assert.equal(st.expected, (2n * lib.bigSqrt(end - start + 1n)).toString());
+  const st = await stats; assert.ok(st.rate >= 0); assert.equal(st.expected, ((14n * lib.bigSqrt(end - start + 1n)) / 10n).toString());
   const h = await hit;
   assert.equal(BigInt('0x' + h.priv), k, 'the planted key');
   const meta = JSON.parse(fs.readFileSync(path.join(dir, 'puzzle-36.json'), 'utf8'));
-  assert.ok(meta.found); assert.equal(meta.kangaroos, 1024); assert.equal(meta.jumps.length, 32);
+  assert.ok(meta.found); assert.equal(meta.kangaroos, 1024); assert.equal(meta.v, 2);
+  assert.equal(meta.paramsId, lib.kangarooParams({ start, end, kangaroos: 1024, dpBits: meta.dpBits }).paramsId, 'the saved id rebuilds the tables');
   const size = fs.statSync(path.join(dir, 'puzzle-36.dpb')).size;
   assert.ok(size % REC === 0 && size / REC > 10, `DPs stored (${size / REC})`);
   assert.equal(fs.statSync(path.join(dir, 'puzzle-36.dpb')).mode & 0o777, 0o600);
 
-  // resume: the store already holds the colliding pair, so the key is found on load, without any GPU work
-  const x = s.scalarMul(k + 7n)[0].toString(16);   // a hand-made tame/wild pair that meets: s = k + 7, e = 7
-  fs.appendFileSync(path.join(dir, 'puzzle-36.dpb'), Buffer.concat([DpFileStore.encode(BigInt('0x' + x), 'tame', k + 7n), DpFileStore.encode(BigInt('0x' + x), 'wild', 7n)]));
+  // resume: the store already holds the colliding pair, so the key is found on load, without any GPU work. A hand-made
+  // tame/wild pair that meets: with k' = k - centre, the tame point (k' + 7)*G is the wild point Q' + 7*G (k' < 0 here)
+  const kc = k - (start + (end - start + 1n) / 2n), x = s.scalarMul(kc + 7n)[0];
+  fs.appendFileSync(path.join(dir, 'puzzle-36.dpb'), Buffer.concat([DpFileStore.encode(x, 'tame', kc + 7n), DpFileStore.encode(x, 'wild', 7n)]));
   const r2 = new KangarooRunner({ pool, dir });
   const hit2 = waitFor(pool, (m) => m.ev === 'hit', 10000);
   await r2.start({ puzzle: 36, pubkey, start, end });
@@ -76,7 +78,7 @@ test('a distinguished point that does not match its distance stops the search (k
   const runner = new KangarooRunner({ pool, dir, checkEvery: 1, flushMs: 0 });
   const start = 1n << 35n, end = (1n << 36n) - 1n;
   await runner.start({ puzzle: 36, pubkey: compressed(s, s.scalarMul(start + 3n)), start, end });
-  assert.equal(calls[0][0], 'start'); assert.equal(calls[0][1].jumps.length, 32);
+  assert.equal(calls[0][0], 'start'); assert.equal(calls[0][1].jumps.length, 3 * 512);
   const d = 12345n, good = s.scalarMul(d)[0].toString(16);
   pool.emit('event', { ev: 'dp', x: good, d: d.toString(16), t: 0, i: 2, gpu: 0 });   // correct tame DP
   assert.equal(events.filter((m) => m.ev === 'fatal').length, 0);
@@ -133,4 +135,37 @@ test('two overlapping starts: the second is refused at once (no doubled handlers
   assert.equal(a.status, 'fulfilled'); assert.equal(b.status, 'rejected'); assert.match(b.reason.message, /already running/);
   assert.equal(starts, 1); assert.equal(pool.listenerCount('event'), 1, 'one handler');
   runner.stop();
+});
+
+test('a search saved by the earlier classic walk (v1) is set aside and starts again, even for the same key and range', async () => {
+  const s = await secp();
+  const { EventEmitter } = require('node:events');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kp-kang-'));
+  const start = 1n << 35n, end = (1n << 36n) - 1n, pubkey = compressed(s, s.scalarMul(start + 99n));
+  fs.writeFileSync(path.join(dir, 'puzzle-36.json'), JSON.stringify({ v: 1, puzzle: 36, pubkey, start: start.toString(16), end: end.toString(16),
+    jumps: Array(32).fill('1'), dpBits: 9, kangaroos: 1024, paramsId: 'k32-m1-dp9-n1024', jumpsAllSessions: '123456' }));
+  fs.writeFileSync(path.join(dir, 'puzzle-36.dpb'), DpFileStore.encode(0xabcn, 'tame', 1n));
+  const pool = new EventEmitter(); const sent = []; const logs = [];
+  Object.assign(pool, { kind: null, kangaroosPerGpu: () => [{ index: 0, kangaroos: 1024 }], startKangaroo: (k) => { sent.push(k); pool.kind = 'kangaroo'; }, stopSearch: () => { pool.kind = null; }, reseed: () => {} });
+  const runner = new KangarooRunner({ pool, dir, flushMs: 0, log: (m) => logs.push(m) });
+  const st = await runner.start({ puzzle: 36, pubkey, start, end });
+  assert.equal(st.dps, 0, 'the v1 points were not loaded'); assert.equal(st.jumpsAll, '0', 'its work does not count for the new walk');
+  assert.ok(fs.readdirSync(dir).some((f) => f.startsWith('puzzle-36.dpb.old-')), 'they were kept aside');
+  assert.ok(logs.some((m) => /earlier walk \(v1\)/.test(m)), 'and the log says why');
+  const meta = JSON.parse(fs.readFileSync(path.join(dir, 'puzzle-36.json'), 'utf8'));
+  assert.equal(meta.v, 2); assert.equal(meta.jumps, undefined); assert.equal(sent[0].jumps.length, 3 * 512);
+  runner.stop();
+});
+
+test('a key at the very centre of the range is found without walking', async () => {
+  const s = await secp();
+  const { EventEmitter } = require('node:events');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kp-kang-'));
+  const start = 1n << 35n, end = (1n << 36n) - 1n, centre = start + (end - start + 1n) / 2n;
+  const pool = new EventEmitter(); let started = 0; const events = [];
+  Object.assign(pool, { kind: null, kangaroosPerGpu: () => [{ index: 0, kangaroos: 1024 }], startKangaroo: () => { started++; }, stopSearch: () => {}, reseed: () => {} });
+  pool.on('event', (m) => events.push(m));
+  await new KangarooRunner({ pool, dir, flushMs: 0 }).start({ puzzle: 36, pubkey: compressed(s, s.scalarMul(centre)), start, end });
+  assert.equal(started, 0);
+  assert.equal(BigInt('0x' + events.find((m) => m.ev === 'hit').priv), centre);
 });

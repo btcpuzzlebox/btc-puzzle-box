@@ -2,8 +2,9 @@
 import test from "node:test";
 import assert from "node:assert";
 import { randomBytes } from "node:crypto";
-import { decompressPubkey, kangarooParams, jumpIndex, isDistinguished, resolveCollision, DpStore, solveReference, bigSqrt, K_JUMPS } from "../app/src/kangaroo.js";
-import { scalarMul, compressPubkey, N, P } from "../app/src/reference/secp.js";
+import { decompressPubkey, kangarooParams, jumpIndex, isDistinguished, resolveCollision, DpStore, solveReference, bigSqrt, K_JUMPS, VERSION,
+         centredPoint, kangarooPoint, startDistance, walkStep, jumpTable, initialState, parseDistance, packState, unpackState } from "../app/src/kangaroo.js";
+import { scalarMul, compressPubkey, N, P, mod } from "../app/src/reference/secp.js";
 
 const rng = (lo, hi) => { const span = hi - lo; if (span <= 0n) return lo; const b = BigInt("0x" + randomBytes(32).toString("hex")); return lo + (b % span); };
 const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
@@ -18,42 +19,82 @@ test("decompressing a public key gives back the exact point (both parities); jun
   }
 });
 
-test("parameters: mean jump, jump table, DP bits and an id that pins them", () => {
+test("parameters: three jump tables, DP bits, the centre and an id that pins them", () => {
   const p = kangarooParams({ start: 1n << 74n, end: (1n << 75n) - 1n, kangaroos: 1 << 17 });
-  assert.equal(p.sqrtW, 1n << 37n); assert.equal(p.mean, (BigInt(1 << 17) * (1n << 37n)) / 4n);
-  assert.equal(p.jumps.length, K_JUMPS);
-  assert.ok(p.jumps.every((j) => j >= 1n && j <= 2n * p.mean), "inside [1, 2*mean]");
-  const avg = p.jumps.reduce((a, j) => a + j, 0n) / BigInt(K_JUMPS);
-  assert.ok(avg > (p.mean * 7n) / 10n && avg < (p.mean * 13n) / 10n, "mean jump close to the target");
-  assert.deepEqual(kangarooParams({ start: 1n << 74n, end: (1n << 75n) - 1n, kangaroos: 1 << 17 }).jumps, p.jumps, "the same table every time");
-  assert.equal(p.dpBits, 37 - 17 - 3, "a kangaroo walks ~2^dp jumps per DP: the herd's overhead stays far below sqrt(w)");
-  assert.match(p.paramsId, /^k32-m[0-9a-f]+-dp17-n131072$/);
+  assert.equal(VERSION, 2); assert.equal(p.version, 2);
+  assert.equal(p.sqrtW, 1n << 37n); assert.equal(p.mean, 4n * (1n << 37n)); assert.equal(p.centre, (1n << 74n) + (1n << 73n));
+  assert.equal(p.jumps.length, 3);
+  p.jumps.forEach((t, i) => {
+    const top = 2n * p.mean * (1n << BigInt(i));   // tables 2 and 3: means 2x and 4x
+    assert.equal(t.length, K_JUMPS); assert.ok(t.every((j) => j >= 1n && j <= top && j < 1n << 128n), `table ${i + 1} inside [1, ${top}]`);
+    const avg = t.reduce((a, j) => a + j, 0n) / BigInt(K_JUMPS);
+    assert.ok(avg > (top * 4n) / 10n && avg < (top * 6n) / 10n, `table ${i + 1}: mean close to the target`);
+  });
+  assert.notDeepEqual(p.jumps[0], p.jumps[1]);
+  assert.deepEqual(kangarooParams({ start: 1n << 74n, end: (1n << 75n) - 1n, kangaroos: 1 << 17 }).jumps, p.jumps, "the same tables every time");
+  assert.equal(p.dpBits, 37 - 17 - 3);
+  assert.equal(p.expectedJumps, (14n * p.sqrtW) / 10n);
+  assert.match(p.paramsId, /^v2-k512-m[0-9a-f]+-dp17-n131072$/);
+  const big = kangarooParams({ start: 1n << 159n, end: (1n << 160n) - 1n, kangaroos: 1 << 20 });
+  assert.ok(big.jumps.flat().every((j) => j < 1n << 128n), "#160: every jump still fits the workers' 128 bits");
   assert.equal(bigSqrt(1n << 138n), 1n << 69n);
   const s = bigSqrt((1n << 139n)); assert.ok(s * s <= 1n << 139n && (s + 1n) * (s + 1n) > 1n << 139n);
   assert.throws(() => kangarooParams({ start: 10n, end: 12n }), /too small/);
 });
 
-test("jump choice and the distinguished-point test read the agreed bits of x", () => {
-  assert.equal(jumpIndex(0x1234567f5n), 0x15);
+test("jump choice and the distinguished-point test read the agreed bits of x; distances are signed", () => {
+  assert.equal(jumpIndex(0x1234567f5n), 0x1f5);
   assert.equal(isDistinguished(0xabc_00000000_12345678n, 12), true);
   assert.equal(isDistinguished(0xabc_00000100_12345678n, 12), false);   // bit 40 set: inside the 12 tested bits
   assert.equal(isDistinguished(0x1n, 0), true);
+  assert.equal(parseDistance("ff".repeat(32)), -1n); assert.equal(parseDistance("7b"), 123n);
+  assert.equal(parseDistance("8" + "0".repeat(63)), -(1n << 255n));
+  const st = { flag2: true, mode: 2, cnt: 64, mcnt: 17, since: 255, slot: 5n };
+  assert.deepEqual(unpackState(packState(st), 5n), st);
 });
 
-test("a collision resolves to the key whether the kangaroos met on the same point or its mirror", () => {
-  const k = 0x1a2b3c4d5e6fn, Q = scalarMul(k);
-  const e = 777n;
-  assert.equal(resolveCollision(k + e, e, Q), k, "T = W: s = k + e");
-  assert.equal(resolveCollision(N - k - e, e, Q), k, "T = -W: s = -(k + e)");
-  assert.equal(resolveCollision(123n, 5n, Q), null);
-  const st = new DpStore({ Q, paramsId: "x" });
-  assert.equal(st.add({ x: "abcd", type: "tame", dist: (k + e).toString(16) }), null);
-  assert.deepEqual(st.add({ x: "0xABCD", type: "tame", dist: 1n }), { same: true }, "same-type merge");
-  assert.deepEqual(st.add({ x: 0xabcdn, type: "wild", dist: e }), { key: k });
+test("start points: tames in [0, w/8), wilds spread around the centred key", () => {
+  const w = 1000n; let lo = 0n, hi = 0n;
+  const rng = (a, b) => (lo = a, hi = b, a);
+  startDistance(0, w, rng); assert.deepEqual([lo, hi], [0n, 125n]);
+  startDistance(1, w, rng); assert.deepEqual([lo, hi], [-500n, 500n]);
+  startDistance(1, 1001n, rng); assert.deepEqual([lo, hi], [-500n, 501n]);
+  const k = 0x1a2b3c4dn, Q = scalarMul(k), Qc = centredPoint(Q, 0x1a000000n);
+  assert.deepEqual(Qc, scalarMul(k - 0x1a000000n));
+  assert.deepEqual(kangarooPoint(true, -5n, Qc), scalarMul(k - 0x1a000000n - 5n));
+  assert.deepEqual(kangarooPoint(false, -5n, Qc), scalarMul(N - 5n));
+  assert.equal(kangarooPoint(false, 0n, Qc), null);
+  assert.equal(centredPoint(Q, k), null, "the key is the centre");
+});
+
+test("a collision resolves to the key: tame/wild either way round, mirrored or not, and two wild kangaroos on mirrored points", () => {
+  const centre = 1n << 40n, k = centre - 0x1a2b3c4dn, Q = scalarMul(k), kc = k - centre;
+  const tame = (d) => ({ type: "tame", dist: d }), wild = (d) => ({ type: "wild", dist: d });
+  assert.equal(resolveCollision(tame(kc + 7n), wild(7n), Q, centre), k, "T = W");
+  assert.equal(resolveCollision(wild(7n), tame(kc + 7n), Q, centre), k, "either order");
+  assert.equal(resolveCollision(tame(-(kc + 7n)), wild(7n), Q, centre), k, "T = -W");
+  assert.equal(resolveCollision(wild(-5n), wild(-2n * kc + 5n), Q, centre), k, "W1 = -W2: 2k' = -(d1 + d2)");
+  assert.equal(resolveCollision(tame(5n), tame(-5n), Q, centre), null, "two tames tell nothing");
+  assert.equal(resolveCollision(wild(5n), wild(5n), Q, centre), null, "the same wild point twice tells nothing");
+  assert.equal(resolveCollision(tame(123n), wild(5n), Q, centre), null);
+  const st = new DpStore({ Q, centre, paramsId: "x" });
+  const x = scalarMul(kc + 7n)[0];
+  assert.equal(st.add({ x: x.toString(16), type: "tame", dist: kc + 7n }), null);
+  assert.deepEqual(st.add({ x: "0x" + x.toString(16).toUpperCase(), type: "tame", dist: 1n }), { same: true }, "a merge that tells nothing");
+  assert.deepEqual(st.add({ x, type: "wild", dist: (7n).toString(16) }), { key: k });
+});
+
+test("the walk is a function of the pair {P, -P}: a point's mirror walks the mirrored path, with the same state", () => {
+  const p = kangarooParams({ start: 1n << 35n, end: (1n << 36n) - 1n, kangaroos: 64 }), J = jumpTable(p);
+  const d = 0x123456789n, a = { pt: scalarMul(d), d, st: initialState() }, b = { pt: scalarMul(-d), d: -d, st: initialState() };
+  for (let i = 0; i < 300; i++) {
+    walkStep(a, p, J); walkStep(b, p, J);
+    assert.equal(a.pt[0], b.pt[0]); assert.equal(a.pt[1], mod(-b.pt[1])); assert.equal(a.d, -b.d); assert.deepEqual(a.st, b.st);
+  }
 });
 
 test("the reference solver finds random keys in small ranges", () => {
-  for (const bits of [20, 24, 28]) {
+  for (const bits of [16, 20, 24]) {
     const start = 1n << BigInt(bits - 1), end = (1n << BigInt(bits)) - 1n;
     const k = rng(start, end + 1n), Q = scalarMul(k);
     const r = solveReference({ Q, start, end, herd: 8, rng });
@@ -85,17 +126,19 @@ test("regression: jump sizes are not (near) multiples of a common step", () => {
   // their own residue classes and almost never met (puzzle #75: 13.5 million DPs, not one collision). Random sizes do not
   // do that. For every candidate step around the typical spacing, the jumps' residues must be spread, not crowded near 0.
   const p = kangarooParams({ start: 1n << 74n, end: (1n << 75n) - 1n, kangaroos: 327680 });
-  const spacing = (2n * p.mean) / BigInt(K_JUMPS - 1);
-  for (const c of [spacing - 1n, spacing, spacing + 1n, spacing * 2n, spacing / 2n]) {
-    const small = p.jumps.filter((j) => { const r = j % c; return r < c / 1000n || c - r < c / 1000n; }).length;
-    assert.ok(small <= 2, `step ${c}: ${small} jumps within 0.1% of a multiple`);
-  }
+  p.jumps.forEach((t, i) => {
+    const spacing = (2n * p.mean * (1n << BigInt(i))) / BigInt(K_JUMPS - 1);
+    for (const c of [spacing - 1n, spacing, spacing + 1n, spacing * 2n, spacing / 2n]) {
+      const small = t.filter((j) => { const r = j % c; return r < c / 1000n || c - r < c / 1000n; }).length;
+      assert.ok(small <= 4, `table ${i + 1}, step ${c}: ${small} jumps within 0.1% of a multiple`);
+    }
+  });
 });
 
-test("kangaroo chance: birthday-style, average 1.2 x 2*sqrt(w), additive over time, tiny chances stay non-zero", async () => {
+test("kangaroo chance: birthday-style, average 1.4 x sqrt(w), additive over time, tiny chances stay non-zero", async () => {
   const { kangarooChance, KANGAROO_MEAN } = await import("../app/src/kangaroo-panel.js");
-  const w = 2 ** 40, exp = 2 * Math.sqrt(w);
-  assert.equal(KANGAROO_MEAN, 1.2);
+  const w = 2 ** 40, exp = Math.sqrt(w);
+  assert.equal(KANGAROO_MEAN, 1.4);
   // the average of the modelled work is M * 2*sqrt(w): integrate the survival function numerically
   let mean = 0; const step = exp / 2000;
   for (let W = 0; W < 6 * exp; W += step) mean += (1 - kangarooChance(0, W + step / 2, w)) * step;
@@ -115,7 +158,7 @@ test("the kangaroo panel shows the chance so far, per day and per year, marked a
   const p = initKangarooPanel({ puzzle: 140, rangeStart: 1n << 139n, rangeEnd: (1n << 140n) - 1n, root: { hidden: true } });
   p.update({ jumpsAll: (10n ** 15n).toString(), jumpsSession: "0", rate: 4e8, dps: 1, dpBits: 30 });
   for (const id of ["kg-chance", "kg-day", "kg-year"]) assert.match(els[id].textContent, /^≈ 1 in [\d.]+ \w+$/, id);
-  assert.match(els["kg-note"].textContent, /1\.2× the expected work/);
+  assert.match(els["kg-note"].textContent, /1\.4× the expected work/);
   const html = (await import("node:fs")).readFileSync(new URL("../app/index.html", import.meta.url), "utf8");
   for (const id of ["kg-chance", "kg-day", "kg-year"]) assert.ok(html.includes(`id="${id}"`), id);
   delete globalThis.document;

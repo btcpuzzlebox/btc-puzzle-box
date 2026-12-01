@@ -1,19 +1,21 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
-// Starting point of every kangaroo from its distance (kangaroo.h kang_init_one / kang_point): tame d*G, wild Q + d*G.
+// Starting point of every kangaroo from its signed distance (kangaroo.h kang_point): tame d*G, wild Q' + d*G.
 // A point at infinity is stored as x = 0, and the host seeds that kangaroo again.
 #include "kangaroo.glsl"
 
 void main() {
   uint g = gl_GlobalInvocationID.x;
   if (g >= pc.n) return;
-  uint64_t d0 = kd[4u * g], d1 = kd[4u * g + 1u], d2 = kd[4u * g + 2u], d3 = kd[4u * g + 3u];
-  bool wild = (g & 1u) != 0u;
+  uint64_t m[4] = uint64_t[4](kd[4u * g], kd[4u * g + 1u], kd[4u * g + 2u], kd[4u * g + 3u]);
+  bool neg = (m[3] >> 63) != 0ul, wild = (g & 1u) != 0u;
+  if (neg) { uint64_t c = 1ul; for (int l = 0; l < 4; l++) { m[l] = ~m[l] + c; c = (c != 0ul && m[l] == 0ul) ? 1ul : 0ul; } }   // |d|
   Aff a; bool ok;
-  if ((d0 | d1 | d2 | d3) == 0ul) {
+  if ((m[0] | m[1] | m[2] | m[3]) == 0ul) {
     ok = wild; a.x = K.qx; a.y = K.qy;
   } else {
-    ok = scalar_mul_g(fe_from_d(d0, d1, d2, d3), a);
+    ok = scalar_mul_g(fe_from_d(m[0], m[1], m[2], m[3]), a);
+    if (ok && neg) a.y = fe_neg(a.y);
     if (ok && wild) ok = jac_to_aff(jac_add_aff(jac_from_aff(a.x, a.y), K.qx, K.qy), a);
   }
   if (!ok) { a.x = fe_zero(); a.y = fe_zero(); }
