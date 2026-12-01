@@ -4,7 +4,7 @@ import assert from "node:assert";
 import { createHash } from "node:crypto";
 import { PUZZLE_ADDRESSES, PUZZLE_TXID, DEFAULT_PUZZLE, puzzleRange } from "../app/src/puzzles.js";
 import { selectedPuzzle, SELECTED_PUZZLE_KEY, TARGET_ADDRESS, RANGE_START, RANGE_END } from "../app/src/config.js";
-import { fetchBalance, loadBalances, cachedUtxos, captureUtxos, choosePuzzle } from "../app/src/puzzle-select.js";
+import { fetchBalance, loadBalances, cachedUtxos, captureUtxos, choosePuzzle, explorerOrder, markExplorer, resetExplorerHealth, EXPLORERS, EXPLORER_PENALTY_MS } from "../app/src/puzzle-select.js";
 import { PUZZLES } from "../app/src/puzzle-table.js";
 import { verifyFundingTx, render } from "../scripts/capture-puzzles.mjs";
 import { decodeP2PKH } from "../app/src/reference/base58.js";
@@ -47,7 +47,8 @@ test("selection: a stored valid number is used; anything else means #71; Node de
   assert.equal(selectedPuzzle(null), 71);
 });
 
-test("balances: confirmed funded minus spent, first explorer that answers, cached for 10 minutes", async () => {
+test("balances: confirmed funded minus spent, first explorer that answers, cached for an hour", async () => {
+  resetExplorerHealth();
   let calls = 0;
   const fetchFn = async (url) => {
     calls++;
@@ -59,10 +60,10 @@ test("balances: confirmed funded minus spent, first explorer that answers, cache
   const st = mem(); let t = 0; const seen = [];
   const b = await loadBalances({ storage: st, fetchFn, now: () => t, onEach: (n, s) => seen.push([n, s]) });
   assert.equal(b.size, PUZZLES.size); assert.equal(b.get(75), 0n); assert.equal(seen.length, PUZZLES.size);
-  calls = 0; await loadBalances({ storage: st, fetchFn, now: () => t + 60000 });
-  assert.equal(calls, 0, "served from the cache");
-  await loadBalances({ storage: st, fetchFn, now: () => t + 11 * 60000 });
-  assert.ok(calls >= PUZZLES.size, "refreshed after 10 minutes");
+  calls = 0; await loadBalances({ storage: st, fetchFn, now: () => t + 59 * 60000 });
+  assert.equal(calls, 0, "served from the cache for an hour");
+  await loadBalances({ storage: st, fetchFn, now: () => t + 61 * 60000 });
+  assert.ok(calls >= PUZZLES.size, "refreshed after an hour");
   const failing = await loadBalances({ storage: mem(), fetchFn: async () => { throw new Error("offline"); }, onEach: (n, s) => assert.equal(s, null) });
   assert.equal(failing.size, 0);
 });
@@ -85,6 +86,7 @@ const explorerFor = async (address, value) => {
 };
 
 test("choosing a puzzle fetches and verifies its prize outputs and keeps them; failure changes nothing", async () => {
+  resetExplorerHealth();
   const a72 = PUZZLE_ADDRESSES.get(72), st = mem();
   const fetchFn = await explorerFor(a72, 720000000);
   const r = await choosePuzzle(72, { storage: st, fetchFn });
@@ -105,6 +107,55 @@ test("choosing a puzzle fetches and verifies its prize outputs and keeps them; f
   assert.equal((await choosePuzzle(70, { storage: mem() })).ok, false, "not in the list");
   const bundled = await choosePuzzle(71, { storage: mem(), bundled: () => [{ txid: "x" }], fetchFn: async () => { throw new Error("no network needed"); } });
   assert.equal(bundled.ok, true, "#71 ships its outputs: no fetch needed");
+});
+
+test("an explorer that fails or times out is asked last for 5 minutes, then first again; an answer clears it", () => {
+  resetExplorerHealth();
+  const [mempool, blockstream] = EXPLORERS;
+  assert.deepEqual(explorerOrder(0, 0), [mempool, blockstream]);
+  assert.deepEqual(explorerOrder(1, 0), [blockstream, mempool], "balances alternate their first explorer");
+  markExplorer(mempool, false, 1000);
+  assert.deepEqual(explorerOrder(0, 2000), [blockstream, mempool], "just failed: asked last");
+  assert.deepEqual(explorerOrder(1, 2000), [blockstream, mempool]);
+  assert.deepEqual(explorerOrder(0, 1000 + EXPLORER_PENALTY_MS + 1), [mempool, blockstream], "5 minutes later: back in turn");
+  markExplorer(mempool, false, 0); markExplorer(mempool, true);
+  assert.deepEqual(explorerOrder(0, 1), [mempool, blockstream], "an answer clears it at once");
+  resetExplorerHealth();
+});
+
+test("a stalled explorer: the switch moves on within seconds, says which explorer it asks, and the next switch skips it", async () => {
+  resetExplorerHealth();
+  const a72 = PUZZLE_ADDRESSES.get(72);
+  const good = await explorerFor(a72, 720000000);
+  const tried = []; let stalled = 0;
+  const fetchFn = (url, o = {}) => {
+    if (url.startsWith("https://mempool.space")) {   // the stuck connection: never answers, only the timeout ends it
+      stalled++;
+      return new Promise((_, rej) => o.signal && o.signal.addEventListener("abort", () => rej(o.signal.reason || new Error("aborted"))));
+    }
+    return good(url);
+  };
+  const t0 = Date.now();
+  const r = await choosePuzzle(72, { storage: mem(), fetchFn, onTry: (h) => tried.push(h), ...{} });
+  assert.equal(r.ok, true, r.why);
+  assert.deepEqual(tried, ["mempool.space", "blockstream.info"]);
+  assert.ok(Date.now() - t0 < 10000, `moved on in ${Date.now() - t0} ms, not a minute`);
+  tried.length = 0; const before = stalled;
+  assert.equal((await choosePuzzle(72, { storage: mem(), fetchFn, onTry: (h) => tried.push(h) })).ok, true);
+  assert.deepEqual(tried, ["blockstream.info"], "the stalled explorer is not asked first again");
+  assert.equal(stalled, before);
+  resetExplorerHealth();
+});
+
+test("balances are saved as each arrives, so a reload in the middle keeps what was already fetched", async () => {
+  resetExplorerHealth();
+  const order = [];
+  const st = mem(); const set = st.setItem; st.setItem = (k, v) => { if (k === "puzzlebox.balances") order.push("save"); return set(k, v); };
+  const fetchFn = async (url) => { order.push("fetch"); return url.startsWith("https://mempool.space") ? { ok: false, status: 503 } : json({ chain_stats: { funded_txo_sum: 5, spent_txo_sum: 0 } }); };
+  await loadBalances({ storage: st, fetchFn });
+  assert.ok(order.indexOf("save") < order.lastIndexOf("fetch"), "saved before the last lookup, not only at the end");
+  assert.ok(order.filter((x) => x === "save").length >= PUZZLES.size);
+  resetExplorerHealth();
 });
 
 test("captureUtxos never throws and reports why", async () => {

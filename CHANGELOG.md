@@ -14,6 +14,9 @@ the version number.
   that gets that hot until it is 10 °C cooler. The search itself goes on, so nothing is lost. The GPU list and the
   tray say "Paused: on battery" or "Cooling down".
 - Stop answers at once when every GPU is paused.
+- Switching to another puzzle no longer hangs for 20-40 seconds when a block explorer stops answering: an explorer that
+  failed is asked last for 5 minutes, a switch waits at most a few seconds before asking the other one, and the
+  picker says which one it is waiting for. Balances are kept for an hour and saved as they arrive.
 
 ## 4.30.0
 

@@ -98,7 +98,7 @@ export const initPuzzlePicker = ({ storage = window.localStorage, isSearching = 
     if (n === PUZZLE_NUMBER) return;
     if (isSearching()) { sel.value = String(PUZZLE_NUMBER); say("Stop the search first, then pick another puzzle.", true); return; }
     sel.disabled = true; say(`Preparing puzzle #${n}: fetching and verifying its prize outputs…`);
-    const r = await choosePuzzle(n, { storage, bundled });
+    const r = await choosePuzzle(n, { storage, bundled, onTry: (host) => say(`Preparing puzzle #${n}: fetching and verifying its prize outputs from ${host}…`) });
     sel.disabled = false;
     if (!r.ok) { sel.value = String(PUZZLE_NUMBER); say(r.why, true); return; }
     say(`Switching to puzzle #${n}…`);
