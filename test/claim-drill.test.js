@@ -13,13 +13,18 @@ const ROOT = path.join(__dirname, '..');
 const vendored = fs.existsSync(path.join(ROOT, 'app', 'vendor', 'MANIFEST.json'));
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'kp-drill-'));
 
+const TEST_NPUB = 'npub1crymvx2l03c8a3992n6z6waelafc2huww0z0wrwuqdpspswdgscqlrnrj6';
+
 test('the real drill passes on this machine and writes a private report', { skip: !vendored && 'run npm run vendor:claim first', timeout: 200000 }, async () => {
   const dir = tmp();
-  const r = await runClaimDrill({ root: ROOT, dest: 'not an address', reportDir: dir });
+  // a fixed throwaway claim key (public half only), so the relay copy is rehearsed on every machine, not only on one that
+  // happens to have its own claim key file
+  const r = await runClaimDrill({ root: ROOT, dest: 'not an address', npub: TEST_NPUB, reportDir: dir });
   assert.equal(r.ok, true, `${r.summary} ${r.error || ''} ${(r.failed || []).join(' ')}`);
   assert.equal(r.dest, null, 'an invalid payout address is not used');
   assert.match(r.summary, /^(\d+)\/\1 checks passed$/);
-  assert.ok(r.results.length >= 50);
+  assert.ok(r.results.length >= 50, `${r.results.length} checks`);
+  assert.ok(r.results.some((c) => /claim key is a valid npub/.test(c.name)), 'the relay copy to the claim key is rehearsed');
   assert.equal(fs.statSync(r.reportFile).mode & 0o777, 0o600);
   assert.match(fs.readFileSync(r.reportFile, 'utf8'), /Result: PASSED[\s\S]*could not reach the network/);
 });
