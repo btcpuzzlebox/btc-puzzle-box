@@ -40,12 +40,12 @@
     {
       "@type": "Question",
       "name": "How does this compare to real solving tools?",
-      "acceptedAnswer": { "@type": "Answer", "text": "Command-line solvers can be tuned further and spread over many machines. BTC Puzzle Box puts a native CUDA engine, and Pollard's kangaroo for the puzzles with a known public key, behind one Start button, and handles the claim for you if a key turns up. None of them beats the math." }
+      "acceptedAnswer": { "@type": "Answer", "text": "Command-line solvers can be tuned further and spread over many machines. BTC Puzzle Box puts native GPU engines (CUDA for NVIDIA, Vulkan for AMD and Intel on Ubuntu), and Pollard's kangaroo for the puzzles with a known public key, behind one Start button, and handles the claim for you if a key turns up. None of them beats the math." }
     },
     {
       "@type": "Question",
       "name": "How does it actually work?",
-      "acceptedAnswer": { "@type": "Answer", "text": "Every key is turned into a Bitcoin address entirely on your GPU: secp256k1, SHA-256, and RIPEMD-160 all run on the GPU (CUDA in the desktop app, WebGPU in a browser), with nothing sent to a server." }
+      "acceptedAnswer": { "@type": "Answer", "text": "Every key is turned into a Bitcoin address entirely on your GPU: secp256k1, SHA-256, and RIPEMD-160 all run on the GPU (CUDA or Vulkan in the desktop app, WebGPU in a browser), with nothing sent to a server." }
     }
   ]
 }
@@ -114,7 +114,7 @@
 
     <div class="steps">
       <div class="step"><span class="step-n">1</span><span><strong>Paste your address.</strong> It receives the whole prize if you win.</span></div>
-      <div class="step"><span class="step-n">2</span><span><strong>Press Start search.</strong> <span data-desktop="Your NVIDIA graphics card does the work.">Runs in your browser through WebGPU.</span></span></div>
+      <div class="step"><span class="step-n">2</span><span><strong>Press Start search.</strong> <span data-desktop="Your graphics card does the work.">Runs in your browser through WebGPU.</span></span></div>
       <div class="step"><span class="step-n">3</span><span><strong>If it finds the key,</strong> the claim is built here and sent privately to your address.</span></div>
     </div>
 
@@ -370,11 +370,11 @@
       </details>
       <details class="faq-item">
         <summary><h3>How does this compare to real solving tools?</h3></summary>
-        <p>Command-line solvers can be tuned further and spread over many machines. BTC Puzzle Box puts a native CUDA engine, and Pollard's kangaroo for the puzzles with a known public key, behind one Start button, and handles the claim for you if a key turns up. None of them beats the math.</p>
+        <p>Command-line solvers can be tuned further and spread over many machines. BTC Puzzle Box puts native GPU engines (CUDA for NVIDIA, Vulkan for AMD and Intel on Ubuntu), and Pollard's kangaroo for the puzzles with a known public key, behind one Start button, and handles the claim for you if a key turns up. None of them beats the math.</p>
       </details>
       <details class="faq-item">
         <summary><h3>How does it actually work?</h3></summary>
-        <p>Every key is turned into a Bitcoin address entirely on your GPU: secp256k1, SHA-256, and RIPEMD-160 all run on the GPU (CUDA in the desktop app, WebGPU in a browser), with nothing sent to a server.</p>
+        <p>Every key is turned into a Bitcoin address entirely on your GPU: secp256k1, SHA-256, and RIPEMD-160 all run on the GPU (CUDA or Vulkan in the desktop app, WebGPU in a browser), with nothing sent to a server.</p>
       </details>
     </div>
   </div>

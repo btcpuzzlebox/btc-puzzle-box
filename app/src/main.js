@@ -98,19 +98,19 @@ const setGpuStatus = ({ title, lede, help }) => {
   set("gpu-status-help", help);
 };
 
-// Desktop app only: its own GPU engine (native CUDA) did not start. Not a browser problem, so no browser advice.
+// Desktop app only: its own GPU engines (native CUDA or Vulkan) did not start. Not a browser problem, so no browser advice.
 const GPU_STATUS_NATIVE_FAILED = {
   title: "The GPU engine didn't start",
-  lede: "BTC Puzzle Box searches on an NVIDIA graphics card, and its engine could not start on this computer. " +
+  lede: "BTC Puzzle Box searches on your graphics card, and its engine could not start on this computer. " +
         "Nothing can be searched until it does.",
-  help: "If this computer has an NVIDIA card, install or update its driver (on Ubuntu: sudo ubuntu-drivers install), " +
-        "restart the computer, then press the button below. Without an NVIDIA card this app cannot search.",
+  help: "Install or update the graphics driver (on Ubuntu: sudo ubuntu-drivers install for an NVIDIA card; AMD and Intel " +
+        "drivers come with Ubuntu), restart the computer, then press the button below.",
 };
-// Desktop app, running its fallback engine (WebGPU) because the NVIDIA engine failed at start, and that failed too.
+// Desktop app, running its fallback engine (WebGPU) because the native engine failed at start, and that failed too.
 const GPU_STATUS_DESKTOP_NO_GPU = {
   title: "No usable graphics card was found",
-  lede: "The NVIDIA engine did not start on this computer, and the fallback engine could not use the graphics card either.",
-  help: "BTC Puzzle Box needs an NVIDIA graphics card with its driver installed (on Ubuntu: sudo ubuntu-drivers install). " +
+  lede: "The native GPU engine did not start on this computer, and the fallback engine could not use the graphics card either.",
+  help: "BTC Puzzle Box needs a graphics card with its driver installed (on Ubuntu: sudo ubuntu-drivers install for an NVIDIA card). " +
         "After installing it, restart the computer and press the button below.",
 };
 

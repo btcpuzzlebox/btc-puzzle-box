@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#2a1b2e">
 <title>BTC Puzzle Box: search the Bitcoin puzzles on your GPU</title>
-<meta name="description" content="A free, open-source desktop app for Ubuntu and Windows that searches the 2015 Bitcoin puzzles on your NVIDIA graphics card and, if it finds a key, claims the prize privately to your own address.">
+<meta name="description" content="A free, open-source desktop app for Ubuntu and Windows that searches the 2015 Bitcoin puzzles on your graphics card (NVIDIA, or AMD and Intel on Ubuntu) and, if it finds a key, claims the prize privately to your own address.">
 <link rel="canonical" href="https://btcpuzzlebox.github.io/btc-puzzle-box/">
 <!-- link previews (bitcointalk, Reddit, X, Telegram, Discord): absolute URLs, the image is 1200x630 -->
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="BTC Puzzle Box">
 <meta property="og:title" content="BTC Puzzle Box: search the Bitcoin puzzles on your GPU">
-<meta property="og:description" content="Free, open-source desktop app for Ubuntu and Windows. Searches the 2015 Bitcoin puzzles on your NVIDIA GPU and claims the prize privately to your own address.">
+<meta property="og:description" content="Free, open-source desktop app for Ubuntu and Windows. Searches the 2015 Bitcoin puzzles on your NVIDIA, AMD or Intel GPU and claims the prize privately to your own address.">
 <meta property="og:url" content="https://btcpuzzlebox.github.io/btc-puzzle-box/">
 <meta property="og:image" content="https://btcpuzzlebox.github.io/btc-puzzle-box/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -44,7 +44,7 @@
 
 <section id="overview" class="sec hero" aria-labelledby="hero-title">
   <h1 id="hero-title">Point your graphics card at a Bitcoin puzzle.</h1>
-  <p class="hero-sub">BTC Puzzle Box is a free desktop app for Ubuntu and Windows that searches the 2015 Bitcoin puzzles on your NVIDIA GPU.
+  <p class="hero-sub">BTC Puzzle Box is a free desktop app for Ubuntu and Windows that searches the 2015 Bitcoin puzzles on your graphics card: NVIDIA, or AMD and Intel on Ubuntu.
     If it ever finds a key, it builds the claim on your computer and sends the whole prize to your own address, privately.</p>
   <div class="hero-actions">
     <a class="btn btn-primary" href="https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest">Download</a>
@@ -77,7 +77,8 @@
   <h2 id="features-title">What the app does</h2>
   <dl class="rows">
     <div><dt>Native CUDA engine</dt><dd>Searches on NVIDIA cards, RTX 20 series or newer, with every GPU in the computer. Each GPU can have its own load.</dd></div>
-    <div><dt>WebGPU engine</dt><dd>For computers without an NVIDIA card. It works on more graphics cards, much more slowly.</dd></div>
+    <div><dt>Native Vulkan engine</dt><dd>On Ubuntu, AMD and Intel GPUs search natively too, the puzzles and kangaroo mode alike. The vanity search still needs an NVIDIA card.</dd></div>
+    <div><dt>WebGPU engine</dt><dd>For any other graphics card. It works almost everywhere, much more slowly.</dd></div>
     <div><dt>Puzzles #71 to #120</dt><dd>Pick any puzzle that still holds a prize. Its address comes from the 2015 transaction that created the puzzles, checked against the chain.</dd></div>
     <div><dt>Kangaroo mode</dt><dd>Puzzles #135 to #160 revealed their public keys, so Pollard's kangaroo needs far fewer steps. The work adds up across sessions and restarts.</dd></div>
     <div><dt>Vanity addresses</dt><dd>Finds a Bitcoin address (<code>1…</code> or <code>bc1q…</code>) with the start or end you choose, and saves each key to its own file.</dd></div>
@@ -122,7 +123,7 @@
       <h3>What you need</h3>
       <ul class="plain">
         <li>Ubuntu 24.04 or newer, 64-bit.</li>
-        <li>An NVIDIA graphics card, RTX 20 series or newer, with its driver installed (<code>nvidia-smi</code> lists it). Without one the app still searches through WebGPU, much more slowly.</li>
+        <li>A graphics card with its driver installed: NVIDIA RTX 20 series or newer (<code>nvidia-smi</code> lists it) for the CUDA engine, or an AMD or Intel GPU for the Vulkan engine. Without either the app still searches through WebGPU, much more slowly.</li>
         <li>A Bitcoin address of your own for the payout (<code>1…</code>, <code>3…</code>, <code>bc1q…</code> or <code>bc1p…</code>).</li>
       </ul>
     </div>
