@@ -40,7 +40,12 @@
   },
   "devDependencies": {
     "electron": "^44.8.0",
-    "electron-builder": "^26.0.12"
+    "electron-builder": "^26.18.0"
+  },
+  "overrides": {
+    "tar": "^8.0.2",
+    "minimatch@9": "^11.0.8",
+    "minimatch@10": "^11.0.8"
   },
   "build": {
     "appId": "io.btcpuzzlebox.desktop",
