@@ -51,6 +51,23 @@ test('a collision already in the file is found on load; a torn last record is ig
   st.close();
 });
 
+test('points added after a torn last record line up with the index, and still do after a reload', () => {
+  const file = tmp(), x = rnd(32);
+  fs.writeFileSync(file, Buffer.concat([DpFileStore.encode(rnd(32), 'wild', 3n), DpFileStore.encode(x, 'tame', 100n), Buffer.alloc(17)]));
+  const st = new DpFileStore({ file, resolve });
+  assert.equal(st.load(), null);
+  const y = rnd(32);
+  assert.equal(st.add({ x: y, type: 'tame', dist: 50n }), null);
+  assert.deepEqual(st.add({ x: y, type: 'wild', dist: 8n }), { key: 42n }, 'found against the point written after the torn tail');
+  assert.deepEqual(st.add({ x, type: 'wild', dist: 40n }), { key: 60n });
+  st.close();
+  assert.equal(fs.statSync(file).size, 3 * REC, 'the torn bytes are gone');
+  const again = new DpFileStore({ file, resolve });
+  assert.equal(again.load(), null);
+  assert.deepEqual(again.add({ x: y, type: 'wild', dist: 8n }), { key: 42n });
+  again.close();
+});
+
 test('32-bit key clashes are told apart by the full x read from disk', () => {
   const file = tmp();
   const st = new DpFileStore({ file, resolve, keyBits: 4 });   // only 16 different keys: almost every point clashes

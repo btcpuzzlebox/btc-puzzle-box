@@ -21,8 +21,10 @@ class DpFileStore {
     this.cap = 1; while (this.cap < initialCapacity) this.cap *= 2;
     this.keys = new Uint32Array(this.cap); this.refs = new Uint32Array(this.cap);
     this.size = 0; this.tame = 0; this.wild = 0;
-    this.fd = fs.openSync(file, 'a+', 0o600);
-    this.count = Math.floor(fs.fstatSync(this.fd).size / REC);   // a torn last record (crash mid-write) is ignored
+    // read-write, created if missing; not append mode, where writes ignore their position and land at the end of the file
+    this.fd = fs.openSync(file, fs.constants.O_RDWR | fs.constants.O_CREAT, 0o600);
+    this.count = Math.floor(fs.fstatSync(this.fd).size / REC);
+    fs.ftruncateSync(this.fd, this.count * REC);   // drop a torn last record (crash mid-write), so record n stays at n * REC
     this.rbuf = Buffer.alloc(REC);
   }
 
