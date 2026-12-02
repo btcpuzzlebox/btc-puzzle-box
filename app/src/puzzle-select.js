@@ -16,6 +16,7 @@ export const BALANCE_TTL_MS = 60 * 60 * 1000;   // balances change only when a p
 // Explorer health. A connection to an explorer can stall for minutes (seen with mempool.space after the burst of balance
 // lookups at start: every request then hung until its timeout), so one that just failed or timed out is asked last for
 // EXPLORER_PENALTY_MS, by balances and by a puzzle switch alike, instead of first again every time.
+// In the desktop app the stalled connection itself is dropped too (explorer-fetch.js), so the explorer recovers.
 export const EXPLORER_PENALTY_MS = 5 * 60 * 1000;
 const badUntil = new Map();   // explorer base URL -> time until which it is asked last
 export const explorerOrder = (first = 0, now = Date.now()) => {

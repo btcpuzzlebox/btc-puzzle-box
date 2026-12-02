@@ -20,6 +20,13 @@ contextBridge.exposeInMainWorld('puzzleboxApp', {
   restart: () => ipcRenderer.invoke('app:restart'),
 });
 
+// Block explorer GETs (app/src/explorer-fetch.js), in every engine mode: made by the main process, which drops a stalled
+// connection to an explorer instead of letting every later lookup hang. The main process checks every URL.
+contextBridge.exposeInMainWorld('puzzleboxNet', {
+  explorerGet: (id, url) => ipcRenderer.invoke('net:explorer-get', String(id), String(url)),
+  explorerAbort: (id) => ipcRenderer.send('net:explorer-abort', String(id)),
+});
+
 // The Options tab (app/src/options.js), in every engine mode: read the settings, change one, open chrome://gpu.
 // The main process checks every key and value.
 contextBridge.exposeInMainWorld('puzzleboxSettings', {

@@ -16,6 +16,7 @@ const { KangarooRunner } = require('./kangaroo-runner');
 const { runClaimDrill } = require('./claim-drill');
 const { createClaimStore } = require('./claim-store');
 const { createClaimSupervisor } = require('./claim-supervisor');
+const { createExplorerNet, EXPLORER_HOSTS } = require('./explorer-net');
 const { saveKeyCopy, backupState, restoreKey } = require('./claim-key-backup');
 const { pathToFileURL } = require('node:url');
 const { setupNative } = require('./native-glue');
@@ -592,6 +593,23 @@ function startClaims() {
   handle('claim:dismiss', (id, reason) => claims.dismiss(String(id), reason));
 }
 
+// Block explorer GETs for the page, one network session per explorer (electron/explorer-net.js): a stalled connection
+// to an explorer is dropped instead of hanging every later lookup until a restart. In every engine mode.
+function startExplorerNet() {
+  const sessions = new Map();   // host -> its session, made on first use, in memory only
+  const sessionFor = (h) => {
+    if (!EXPLORER_HOSTS.includes(h)) throw new Error('not an explorer');
+    if (!sessions.has(h)) sessions.set(h, session.fromPartition(`explorer-${h}`));
+    return sessions.get(h);
+  };
+  const explorers = createExplorerNet({ sessionFor, log: (l) => console.log(`[PuzzleBox] ${l}`) });
+  const trusted = (e) => !!(e && e.senderFrame && String(e.senderFrame.url || '').startsWith(`${web.origin}/`));
+  const key = (e, id) => { if (!/^\d{1,12}$/.test(String(id))) throw new Error('bad request id'); return `${e.sender.id}:${id}`; };
+  // a failed request is an answer ({ error }), not a thrown error: a stalled explorer is expected, not worth a stack trace
+  ipcMain.handle('net:explorer-get', (e, id, url) => { if (!trusted(e)) throw new Error('untrusted sender'); return explorers.get(key(e, id), String(url)).catch((err) => ({ error: err.message })); });
+  ipcMain.on('net:explorer-abort', (e, id) => { if (trusted(e)) try { explorers.abort(key(e, id)); } catch { /* bad id: nothing to end */ } });
+}
+
 // ---------------------------------------------------------------- power guard (battery and heat)
 // Which GPUs hold off searching right now: all of them on battery, a hot one until it is 10 °C cooler. The engine pool
 // stops a held GPU's work and starts it again when the hold lifts; the search goes on. Native engine only (CUDA and Vulkan GPUs).
@@ -834,6 +852,7 @@ app.whenReady().then(async () => {
     return shell.openPath(file);
   });
   startSettings(); // the Options tab, in every engine mode
+  startExplorerNet();   // in every engine mode, before the page asks an explorer
   startClaims();   // in every engine mode, before the engine: a key found must have somewhere to go
   if (useNative) await startNativeEngine();   // before the window: the page asks the engine for its info at once
   if (engineCfg === 'native' && !nativeBin) notify('BTC Puzzle Box', 'Native engine binary not found (build it with: make -C native). Using WebGPU.');

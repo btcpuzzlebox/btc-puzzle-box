@@ -32,6 +32,11 @@ import { createCoverage, describeChance, chanceWithin, DAY_S, YEAR_S } from "./c
 import { renderLadder } from "./zoom-ladder.js";
 import { PUZZLE_NUMBER, SEARCH_METHOD } from "./config.js";
 import { initKangarooPanel } from "./kangaroo-panel.js";
+import { installExplorerFetch } from "./explorer-fetch.js";
+
+// Desktop app: explorer lookups go through the main process, which drops a stalled connection (explorer-fetch.js).
+// Before anything asks an explorer: the balances, the puzzle switch, the claim and the solved watch all use fetch.
+installExplorerFetch();
 
 const PREFLIGHT_KEY = "puzzlecrack.preflight";
 const PAYOUT_KEY = "puzzlecrack.payout";

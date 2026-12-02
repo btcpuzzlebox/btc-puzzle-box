@@ -4,6 +4,13 @@ What changed in each release, for people who use the app. The release script (`n
 section for the version it releases as the GitHub release notes, so write it before releasing: rename *Unreleased* to
 the version number.
 
+## Unreleased
+
+- A block explorer that stops answering no longer stays stuck until the app is restarted. A connection to
+  mempool.space could stall, and every later lookup on it (balances, a puzzle switch, the solved watch, a claim's
+  live outputs and fee) then hung until it timed out. Now the app drops a stalled connection to that explorer and the
+  next lookup opens a fresh one, without cutting off the other explorer or a claim on its way to a pool.
+
 ## 4.33.0
 
 - **AMD and Intel GPUs on Windows.** The Windows build now ships the Vulkan engine too, so AMD and Intel GPUs show up
