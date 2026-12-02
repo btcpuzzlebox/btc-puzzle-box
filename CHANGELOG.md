@@ -4,21 +4,29 @@ What changed in each release, for people who use the app. The release script (`n
 section for the version it releases as the GitHub release notes, so write it before releasing: rename *Unreleased* to
 the version number.
 
-## Unreleased
+## 4.32.0
 
 - **AMD and Intel GPUs** (Linux): a new native engine built on Vulkan runs the puzzle search and the kangaroo search
   on GPUs that CUDA can't use. It sits beside the CUDA engine: NVIDIA cards stay on CUDA, and other GPUs show up in
   the GPU list marked "Vulkan". An integrated GPU starts switched off when the computer also has a discrete one,
   because it shares the CPU's power and drives the screen. Switch it on in the GPU list if you want it. A Radeon 780M
-  (in a Ryzen 9 7940HS) walks about 28 million kangaroo jumps a second on #140. Vanity search still needs an NVIDIA
-  card: during one, a Vulkan GPU waits ("Idle: vanity is CUDA only").
-- AMD GPUs show their temperature, load and power in the GPU list (on Linux, from the amdgpu driver), and the
-  **Temperature limit** now pauses them too. An integrated GPU shows no power, because the driver only reports the
-  whole processor's. Intel GPUs have no temperature reading yet.
+  (in a Ryzen 9 7940HS) walks about 175 million kangaroo jumps a second on #140. Vanity search still needs an NVIDIA
+  card: during one, a Vulkan GPU waits ("Idle: vanity is CUDA only"). There is no Vulkan engine on Windows yet.
+- **Kangaroo needs about 1.7x fewer jumps.** The walk now counts a point and its mirror as one, so the range is
+  searched folded in half: about 1.4 x sqrt(range) jumps on average instead of 2.4. On an RTX 4050 that makes a
+  kangaroo search about 1.5x faster to solve; the #75 test found its key in 6.5 minutes instead of about 20.
+  **A kangaroo search saved by an earlier version starts again from the beginning**, because its distinguished
+  points can't meet the new walk's. The old files are set aside, not deleted.
+- Faster maths on the GPU: a much cheaper field inversion and a dedicated squaring. On an RTX 4050 the kangaroo walk
+  went from 485 to about 620 million jumps a second and the puzzle search about 9% faster.
 - The heat and battery guard no longer throws away a kangaroo search's progress. Pausing used to stop the GPU's
   kangaroos and start new ones on resume, which loses every walk since its last distinguished point: on a big
   puzzle, nearly all of the work. A paused GPU now keeps its kangaroos in memory and carries on where it stopped.
-  This matters most on GPUs that heat up fast: a Radeon 780M reaches 85 °C within seconds and is paused often.
+  This matters most on GPUs that heat up fast: a Radeon 780M reaches 85 °C within seconds and is paused often, so
+  the speed shown is now its real average, pauses included.
+- AMD GPUs show their temperature, load and power in the GPU list (on Linux, from the amdgpu driver), and the
+  **Temperature limit** now pauses them too. An integrated GPU shows no power, because the driver only reports the
+  whole processor's. Intel GPUs have no temperature reading yet.
 - Kangaroo searches start in a fraction of a second. On some processors (a Ryzen 9 7940HS here), setting up a
   large herd used to take about 5 minutes, because every random start point asked the processor's hardware random
   source again.
