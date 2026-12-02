@@ -944,7 +944,7 @@ static bool run_kangaroo(Engine& en, const Cmd& cmd) {
         stuck++; if (r.idx < n && !kang_reseed(en, cmd, r.idx)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
         continue;
       }
-      dps++;
+      dps += 1;   // u128 is a struct on MSVC: += only
       emit("{\"ev\":\"dp\",\"x\":\"%s\",\"d\":\"%s\",\"t\":%d,\"i\":%u}", hex256s(r.x.v).c_str(), hex256s(r.d).c_str(), (int)(r.idx & 1u), r.idx);
     }
     const double t = now_s();
