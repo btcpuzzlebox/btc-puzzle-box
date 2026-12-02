@@ -59,7 +59,7 @@ build/vk_spv.h: $(VKSHADERS)
 	cd build && xxd -i vk_init.spv > vk_spv.h && xxd -i vk_search.spv >> vk_spv.h && xxd -i vk_difftest.spv >> vk_spv.h && \
 	  xxd -i vk_kinit.spv >> vk_spv.h && xxd -i vk_kstep.spv >> vk_spv.h
 build/puzzlebox-vulkan: $(SRC) src/vk_backend.h Makefile build/flags.vulkan build/vk_spv.h
-	g++ $(VKFLAGS) -o $@ src/worker.cu -lvulkan
+	g++ $(VKFLAGS) -o $@ src/worker.cu -ldl
 vktest: vulkan
 	tests/vktest.sh build/puzzlebox-vulkan
 test: cpu

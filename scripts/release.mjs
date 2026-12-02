@@ -56,7 +56,8 @@ export function preflight({ version, current, sh, exists = (f) => fs.existsSync(
     no.push("the Vulkan worker needs its build tools: sudo apt install glslang-tools spirv-tools libvulkan-dev");
   // without it the Windows packages would quietly be WebGPU only (no CUDA engine, no vanity search)
   if (!releaseNotes(changelog(), version)) no.push(`CHANGELOG.md has no "## ${version}" section: write the release notes first (rename "Unreleased" to ${version} and commit)`);
-  if (!exists("native/build/puzzlebox-cuda.exe")) no.push("native/build/puzzlebox-cuda.exe is missing: download it from the latest Windows CUDA worker run (GitHub Actions) first");
+  for (const w of ["puzzlebox-cuda.exe", "puzzlebox-vulkan.exe"])
+    if (!exists(`native/build/${w}`)) no.push(`native/build/${w} is missing: download it from the latest Windows CUDA worker run (GitHub Actions) first`);
   return no;
 }
 

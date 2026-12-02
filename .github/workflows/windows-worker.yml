@@ -1,7 +1,12 @@
-# Builds the native CUDA worker for Windows (native/build/puzzlebox-cuda.exe) with MSVC, and runs the field-math and
-# protocol tests on an MSVC CPU build (it uses the Windows 128-bit type, native/src/u128.h). GitHub's runners have no GPU, so the worker's GPU self-test runs on a real Windows PC.
-# The .exe is kept as an artifact: put it in native/build/ before `npm run dist:win:installer` to ship the CUDA
-# engine in the Windows build. No third-party actions: NVIDIA's own installer and the runner's Visual Studio.
+# Builds the native workers for Windows with MSVC: CUDA (native/build/puzzlebox-cuda.exe, NVIDIA GPUs) and Vulkan
+# (native/build/puzzlebox-vulkan.exe, AMD and Intel GPUs), and runs the field-math and protocol tests on an MSVC CPU
+# build (it uses the Windows 128-bit type, native/src/u128.h). GitHub's runners have no GPU, so the workers' GPU
+# self-tests run on a real Windows PC.
+# The Vulkan shaders are compiled to SPIR-V on Ubuntu (glslang-tools, spirv-tools) and handed to the Windows job as
+# build/vk_spv.h; the Windows build needs only the Khronos Vulkan headers, since the worker loads vulkan-1.dll itself.
+# The .exe files are kept as artifacts: put both in native/build/ before `npm run dist:win:installer` to ship the
+# native engines in the Windows build. No third-party actions: NVIDIA's own installer, Khronos's headers and the
+# runner's Visual Studio.
 name: Windows CUDA worker
 on:
   push:
@@ -10,7 +15,19 @@ on:
 permissions:
   contents: read
 jobs:
+  shaders:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update && sudo apt-get install -y glslang-tools spirv-tools xxd
+      - run: make -C native build/vk_spv.h
+      - uses: actions/upload-artifact@v5
+        with:
+          name: vk-spv
+          path: native/build/vk_spv.h
+          if-no-files-found: error
   build:
+    needs: shaders
     runs-on: windows-2022
     env:
       CUDA_VERSION: "12.4.1"
@@ -35,6 +52,21 @@ jobs:
           nvcc -O3 -std=c++17 -DBATCH_HALF=256 -gencode arch=compute_75,code=sm_75 -gencode arch=compute_86,code=sm_86 -gencode arch=compute_89,code=sm_89 -gencode arch=compute_75,code=compute_75 -Xcompiler "/O2 /EHsc" -o build\puzzlebox-cuda.exe src\worker.cu || exit /b 1
           cl /nologo /O2 /std:c++17 /EHsc /DPUZZLEBOX_CPU /DBATCH_HALF=256 /TP src\worker.cu /Fe:build\puzzlebox-cpu.exe || exit /b 1
           build\puzzlebox-cuda.exe --help
+      - uses: actions/download-artifact@v5
+        with:
+          name: vk-spv
+          path: native/build
+      - name: Vulkan headers (Khronos)
+        shell: cmd
+        run: git clone --depth 1 --branch v1.3.299 https://github.com/KhronosGroup/Vulkan-Headers.git vulkan-headers
+      - name: Build the Vulkan worker
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VS=%%i
+          call "%VS%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          cd native
+          cl /nologo /O2 /std:c++17 /EHsc /DPUZZLEBOX_VULKAN /DBATCH_HALF=128 /TP /I build /I ..\vulkan-headers\include src\worker.cu /Fe:build\puzzlebox-vulkan.exe || exit /b 1
+          build\puzzlebox-vulkan.exe --list-devices
       - name: Field math and protocol tests on the MSVC build (CPU worker, Windows 128-bit type)
         shell: cmd
         run: |
@@ -49,4 +81,9 @@ jobs:
         with:
           name: puzzlebox-cuda-windows
           path: native/build/puzzlebox-cuda.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v5
+        with:
+          name: puzzlebox-vulkan-windows
+          path: native/build/puzzlebox-vulkan.exe
           if-no-files-found: error

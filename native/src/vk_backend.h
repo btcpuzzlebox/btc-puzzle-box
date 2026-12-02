@@ -7,11 +7,68 @@
 // (device-local and host-visible when the GPU offers it, as integrated GPUs and resizable-BAR cards do). Every dispatch
 // is one submission with a fence, so the host never reads a buffer the GPU is still writing.
 #pragma once
+// The Vulkan library is loaded when the worker starts (vulkan-1.dll on Windows, libvulkan.so.1 on Linux), not linked:
+// the build needs only the Khronos headers (no Vulkan SDK, no import library), and a computer without a Vulkan driver
+// gets "no Vulkan driver" in the device list instead of a worker that cannot start.
+#define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
 #include <cstring>
 #include <string>
 #include <vector>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
 #include "vk_spv.h"
+
+// Every Vulkan function the engine calls. The global ones come from vkGetInstanceProcAddr(NULL), the rest from it with
+// the instance; the loader's trampolines dispatch device functions, so one table serves every instance and device.
+#define VK_GLOBAL_FNS(X) X(vkCreateInstance)
+#define VK_INSTANCE_FNS(X) \
+  X(vkDestroyInstance) X(vkEnumeratePhysicalDevices) X(vkGetPhysicalDeviceProperties) X(vkGetPhysicalDeviceProperties2) \
+  X(vkGetPhysicalDeviceFeatures) X(vkGetPhysicalDeviceMemoryProperties) X(vkGetPhysicalDeviceQueueFamilyProperties) \
+  X(vkEnumerateDeviceExtensionProperties) X(vkCreateDevice) X(vkGetDeviceQueue) X(vkDeviceWaitIdle) \
+  X(vkCreateCommandPool) X(vkAllocateCommandBuffers) X(vkBeginCommandBuffer) X(vkEndCommandBuffer) X(vkResetCommandBuffer) \
+  X(vkCreateFence) X(vkResetFences) X(vkWaitForFences) X(vkQueueSubmit) \
+  X(vkCreateDescriptorSetLayout) X(vkCreatePipelineLayout) X(vkCreateDescriptorPool) X(vkAllocateDescriptorSets) \
+  X(vkUpdateDescriptorSets) X(vkCreateShaderModule) X(vkDestroyShaderModule) X(vkCreateComputePipelines) \
+  X(vkCreateBuffer) X(vkDestroyBuffer) X(vkGetBufferMemoryRequirements) X(vkAllocateMemory) X(vkFreeMemory) \
+  X(vkBindBufferMemory) X(vkMapMemory) X(vkUnmapMemory) \
+  X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets) X(vkCmdPushConstants) X(vkCmdDispatch) X(vkCmdCopyBuffer) X(vkCmdPipelineBarrier)
+#define VK_DECLARE_FN(f) static PFN_##f f = nullptr;
+VK_GLOBAL_FNS(VK_DECLARE_FN)
+VK_INSTANCE_FNS(VK_DECLARE_FN)
+static PFN_vkGetInstanceProcAddr vk_gipa = nullptr;
+
+// Opens the Vulkan loader once; false when the computer has none.
+static bool vk_load_library() {
+  static bool tried = false;
+  if (tried) return vk_gipa != nullptr;
+  tried = true;
+#ifdef _WIN32
+  HMODULE lib = LoadLibraryA("vulkan-1.dll");
+  if (lib) vk_gipa = (PFN_vkGetInstanceProcAddr)(void*)GetProcAddress(lib, "vkGetInstanceProcAddr");
+#else
+  void* lib = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
+  if (!lib) lib = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
+  if (lib) vk_gipa = (PFN_vkGetInstanceProcAddr)dlsym(lib, "vkGetInstanceProcAddr");
+#endif
+  if (!vk_gipa) return false;
+#define VK_LOAD_GLOBAL(f) f = (PFN_##f)vk_gipa(VK_NULL_HANDLE, #f);
+  VK_GLOBAL_FNS(VK_LOAD_GLOBAL)
+  return vkCreateInstance != nullptr;
+}
+// The instance functions, from the first instance; false if the driver lacks one (a Vulkan 1.0 loader has no
+// vkGetPhysicalDeviceProperties2, for one).
+static bool vk_load_instance(VkInstance i) {
+  bool ok = true;
+#define VK_LOAD_INSTANCE(f) if (!f) f = (PFN_##f)vk_gipa(i, #f); if (!f) ok = false;
+  VK_INSTANCE_FNS(VK_LOAD_INSTANCE)
+  return ok;
+}
 
 // Push constants: the layout of `pc` in native/vulkan/common.glsl (std430).
 struct VkPush { u32 n, tid_base; u64 batch0; u32 nb, mode, pad0, pad1; fe bx, by; };
@@ -47,7 +104,13 @@ struct VkEngine {
     ai.pApplicationName = "puzzlebox-vulkan"; ai.apiVersion = VK_API_VERSION_1_1;
     VkInstanceCreateInfo ci{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO}; ci.pApplicationInfo = &ai;
     VkInstance i = VK_NULL_HANDLE;
-    return vkCreateInstance(&ci, nullptr, &i) == VK_SUCCESS ? i : VK_NULL_HANDLE;
+    if (!vk_load_library() || vkCreateInstance(&ci, nullptr, &i) != VK_SUCCESS) return VK_NULL_HANDLE;
+    if (!vk_load_instance(i)) {
+      auto destroy = (PFN_vkDestroyInstance)vk_gipa(i, "vkDestroyInstance");
+      if (destroy) destroy(i, nullptr);
+      return VK_NULL_HANDLE;
+    }
+    return i;
   }
   // The devices this engine offers, in the driver's order: GPUs with 64-bit shader integers and a compute queue.
   // CPU devices (llvmpipe) only with PUZZLEBOX_VK_ALLOW_CPU=1, so the tests can run on a machine without a GPU.

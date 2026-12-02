@@ -4,6 +4,13 @@ What changed in each release, for people who use the app. The release script (`n
 section for the version it releases as the GitHub release notes, so write it before releasing: rename *Unreleased* to
 the version number.
 
+## Unreleased
+
+- **AMD and Intel GPUs on Windows.** The Windows build now ships the Vulkan engine too, so AMD and Intel GPUs show up
+  in the GPU list as they do on Linux. Before, the Windows build had only the CUDA engine and an AMD GPU was missing.
+  GPU temperature, load and power for AMD GPUs are still Linux only, so the heat guard can't pause an AMD GPU on
+  Windows yet.
+
 ## 4.32.0
 
 - **AMD and Intel GPUs** (Linux): a new native engine built on Vulkan runs the puzzle search and the kangaroo search

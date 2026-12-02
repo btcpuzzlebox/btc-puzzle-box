@@ -38,7 +38,7 @@ const { cfg, save } = loadConfig(app.getPath('userData'));
 // auto = native when the worker binary exists, and WebGPU for one launch after a native failure.
 // Two workers: puzzlebox-cuda (NVIDIA) and puzzlebox-vulkan (AMD and Intel GPUs; puzzle searches, no vanity yet). Each is
 // looked for in the packaged resources, then in native/build. PUZZLEBOX_NATIVE_BIN names one worker to use alone.
-// Windows: the CUDA worker is built by CI (.github/workflows); there is no Windows Vulkan worker yet.
+// Windows: both workers are built by CI (.github/workflows/windows-worker.yml).
 const exe = (n) => (process.platform === 'win32' ? `${n}.exe` : n);
 const findWorker = (name) => [path.join(process.resourcesPath || '', 'native', exe(name)), path.join(ROOT, 'native', 'build', exe(name))]
   .find((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } });

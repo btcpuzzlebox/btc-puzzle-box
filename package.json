@@ -128,7 +128,8 @@
           "from": "native/build",
           "to": "native",
           "filter": [
-            "puzzlebox-cuda.exe"
+            "puzzlebox-cuda.exe",
+            "puzzlebox-vulkan.exe"
           ]
         }
       ]

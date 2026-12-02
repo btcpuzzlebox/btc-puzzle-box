@@ -97,7 +97,7 @@ device lists (`discoverDevices` in `electron/engine-pool.js`): CUDA's GPUs first
 are unchanged, then the Vulkan GPUs CUDA does not have (NVIDIA ones only when CUDA lists none). Saved settings of a
 Vulkan GPU live under `vulkan-<n>`. An integrated GPU starts switched off when there is a discrete one. A vanity search
 runs on the CUDA GPUs only; with no CUDA GPU it says it needs an NVIDIA GPU. `PUZZLEBOX_NATIVE_BIN` names one worker
-to use alone (a file name containing "vulkan" is taken as the Vulkan worker). No Windows Vulkan worker yet.
+to use alone (a file name containing "vulkan" is taken as the Vulkan worker). On Windows both workers are built by CI (`.github/workflows/windows-worker.yml`).
 
 ## Several GPUs
 
