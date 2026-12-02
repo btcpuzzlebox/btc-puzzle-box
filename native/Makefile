@@ -7,6 +7,9 @@
 #   make test       unit tests + protocol tests against the CPU worker (no GPU needed)
 #   make gputest    GPU field arithmetic (multiply, square, safegcd inverse, ...) against the CPU code (needs nvcc and a GPU)
 #   make info       compile the GPU worker with register/spill statistics
+#   make sanitize   the CUDA kernels under NVIDIA Compute Sanitizer (memcheck, racecheck, synccheck, initcheck; tests/sanitize.sh):
+#                   fails on any error or leak. Built with -lineinfo for this machine's GPU only (or ARCH=NN); SANBENCH=20 seconds
+#                   of the #71 scan under memcheck (0 skips it); COMPUTE_SANITIZER=path picks another sanitizer version
 # Variables:  HALF=256 (batch half-size: 256 measured ~3.5% faster than 128 on an RTX 4050, alternating runs; try 128 or 512)
 #             ARCHS="75 86 89" (GPU generations built in: RTX 20, RTX 30, RTX 40; newer cards run the compute_75 PTX through
 #             the driver's compiler, slower to start the first time)   ARCH=89 (one generation only: a faster local build)
@@ -27,6 +30,10 @@ NVFLAGS = -O3 -std=c++17 -DBATCH_HALF=$(HALF) $(GENCODE) \
 U128DEF = $(if $(filter struct,$(U128)),-DPUZZLEBOX_U128_STRUCT)
 CPUFLAGS = -O2 -std=c++17 -DPUZZLEBOX_CPU -DBATCH_HALF=$(HALF) -pthread -w -x c++ $(U128DEF)
 SRC = src/worker.cu src/kernels.h src/kangaroo.h src/fe.h src/kat.h src/vkat.h src/lowkat.h src/bkat.h
+# sanitize: this machine's GPU generation (nvidia-smi), unless ARCH is given; -lineinfo puts file:line in the reports
+SANARCH = $(or $(ARCH),$(shell nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -1 | tr -d '. '))
+SANFLAGS = -O3 -std=c++17 -lineinfo -DBATCH_HALF=$(HALF) -gencode arch=compute_$(SANARCH),code=sm_$(SANARCH) \
+           $(if $(CCBIN),-ccbin $(CCBIN)) $(if $(REGS),-maxrregcount=$(REGS)) -Xcompiler -pthread
 # Vulkan: its own batch half-size (128 measured fastest on a Radeon 780M and an RTX 4050 through Vulkan, against 64 and 256)
 VKHALF ?= 128
 VKFLAGS = -O2 -std=c++17 -DPUZZLEBOX_VULKAN -DBATCH_HALF=$(VKHALF) -pthread -w -x c++ -Ibuild $(U128DEF)
@@ -38,6 +45,9 @@ all: build/puzzlebox-cuda
 build/flags.cuda: FORCE
 	@mkdir -p build
 	@echo '$(NVCC) $(NVFLAGS)' | cmp -s - $@ || echo '$(NVCC) $(NVFLAGS)' > $@
+build/flags.sanitize: FORCE
+	@mkdir -p build
+	@echo '$(NVCC) $(SANFLAGS)' | cmp -s - $@ || echo '$(NVCC) $(SANFLAGS)' > $@
 build/flags.vulkan: FORCE
 	@mkdir -p build
 	@echo 'g++ $(VKFLAGS) glslang $(GLSLFLAGS)' | cmp -s - $@ || echo 'g++ $(VKFLAGS) glslang $(GLSLFLAGS)' > $@
@@ -68,7 +78,16 @@ test: cpu
 	cd tests && python3 protocol_test.py ../build/puzzlebox-cpu
 gputest: tests/gpu_fe_test.cu src/fe.h src/u128.h Makefile build/flags.cuda
 	$(NVCC) $(NVFLAGS) -o build/gpu_fe_test tests/gpu_fe_test.cu && build/gpu_fe_test
+sanitize: build/sanitize/puzzlebox-cuda build/sanitize/gpu_fe_test
+	tests/sanitize.sh build/sanitize
+build/sanitize/puzzlebox-cuda: $(SRC) Makefile build/flags.sanitize
+	@test -n "$(SANARCH)" || { echo "make sanitize: no NVIDIA GPU found (nvidia-smi); give ARCH=NN"; exit 1; }
+	@mkdir -p build/sanitize
+	$(NVCC) $(SANFLAGS) -o $@ src/worker.cu
+build/sanitize/gpu_fe_test: tests/gpu_fe_test.cu src/fe.h src/u128.h Makefile build/flags.sanitize
+	@mkdir -p build/sanitize
+	$(NVCC) $(SANFLAGS) -o $@ tests/gpu_fe_test.cu
 clean:
 	rm -rf build tests/unit_test tests/u128_test tests/vectors.txt tests/worker_cpu
-.PHONY: all info cpu vulkan vktest test gputest clean FORCE
+.PHONY: all info cpu vulkan vktest test gputest sanitize clean FORCE
 FORCE:

@@ -52,6 +52,7 @@ int main(int argc, char** argv) {
   k_ops<<<(n + 127) / 128, 128>>>(n, da, db, dout);
   std::vector<fe> out(6ull * n);
   const cudaError_t e = cudaMemcpy(out.data(), dout, 6ull * n * sizeof(fe), cudaMemcpyDeviceToHost);
+  cudaFree(da); cudaFree(db); cudaFree(dout);   // freed before any exit: make sanitize runs this under --leak-check full
   if (e != cudaSuccess) { printf("CUDA error: %s\n", cudaGetErrorString(e)); return 2; }
 
   long bad = 0; const char* names[6] = {"mul", "sqr", "add", "sub", "neg", "inv"};

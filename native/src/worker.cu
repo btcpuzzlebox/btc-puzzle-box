@@ -123,6 +123,18 @@ struct Backend {
   fe *dx = nullptr, *dy = nullptr;
   HitRec* dhits = nullptr; u32* dcnt = nullptr;
   cudaEvent_t e0{}, e1{};
+  // Engine lives in main(), so this runs before the CUDA runtime shuts down: every buffer is freed and
+  // compute-sanitizer --leak-check full stays at zero (make sanitize relies on that). Not copyable: one owner per buffer.
+  Backend() = default;
+  Backend(const Backend&) = delete; Backend& operator=(const Backend&) = delete;
+  ~Backend() {
+    free_search(); free_kang(); cudaFree(ktab); ktab = nullptr;
+    if (e0) cudaEventDestroy(e0);
+    if (e1) cudaEventDestroy(e1);
+  }
+  // Release a buffer set and forget it (null pointers, zero capacity), so a later grow that fails partway leaves
+  // nothing dangling: the next alloc() starts from scratch instead of reusing or double-freeing freed memory.
+  void free_search() { cudaFree(dx); cudaFree(dy); cudaFree(dhits); cudaFree(dcnt); dx = dy = nullptr; dhits = nullptr; dcnt = nullptr; cap = 0; }
   bool fail(const char* what, cudaError_t e) { err = std::string(what) + ": " + cudaGetErrorString(e); return false; }
   bool init(int device, int bps_override) {
     dev = device;
@@ -141,7 +153,7 @@ struct Backend {
   }
   bool alloc(u32 n) {
     if (n <= cap) return true;
-    cudaFree(dx); cudaFree(dy); cudaFree(dhits); cudaFree(dcnt);
+    free_search();
     cudaError_t e;
     if ((e = cudaMalloc(&dx, (size_t)n * sizeof(fe))) != cudaSuccess) return fail("cudaMalloc state", e);
     if ((e = cudaMalloc(&dy, (size_t)n * sizeof(fe))) != cudaSuccess) return fail("cudaMalloc state", e);
@@ -185,9 +197,13 @@ struct Backend {
   // ---- kangaroo
   fe *kx = nullptr, *ky = nullptr; u64* kd = nullptr; u32* kst = nullptr; u64* kslot = nullptr; DpRec* kdps = nullptr; u32* kcnt = nullptr;
   KangTab* ktab = nullptr; u32 kcap = 0;
+  void free_kang() {   // the per-kangaroo buffers (the jump table ktab is allocated once and kept)
+    cudaFree(kx); cudaFree(ky); cudaFree(kd); cudaFree(kst); cudaFree(kslot); cudaFree(kdps); cudaFree(kcnt);
+    kx = ky = nullptr; kd = nullptr; kst = nullptr; kslot = nullptr; kdps = nullptr; kcnt = nullptr; kcap = 0;
+  }
   bool kalloc(u32 n) {
     if (n <= kcap) return true;
-    cudaFree(kx); cudaFree(ky); cudaFree(kd); cudaFree(kst); cudaFree(kslot); cudaFree(kdps); cudaFree(kcnt);
+    free_kang();
     cudaError_t e;
     if (!ktab && (e = cudaMalloc(&ktab, sizeof(KangTab))) != cudaSuccess) return fail("cudaMalloc jump tables", e);
     if ((e = cudaMalloc(&kst, (size_t)n * sizeof(u32))) != cudaSuccess) return fail("cudaMalloc kangaroo state", e);
