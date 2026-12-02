@@ -4,12 +4,21 @@ What changed in each release, for people who use the app. The release script (`n
 section for the version it releases as the GitHub release notes, so write it before releasing: rename *Unreleased* to
 the version number.
 
-## Unreleased
+## 4.33.0
 
 - **AMD and Intel GPUs on Windows.** The Windows build now ships the Vulkan engine too, so AMD and Intel GPUs show up
   in the GPU list as they do on Linux. Before, the Windows build had only the CUDA engine and an AMD GPU was missing.
   GPU temperature, load and power for AMD GPUs are still Linux only, so the heat guard can't pause an AMD GPU on
   Windows yet.
+- A kangaroo search now finds a match it used to miss after a crash. If the app stopped in the middle of saving a
+  distinguished point, every point saved after that was stored a few bytes off, so a collision with one of them
+  was never noticed. The broken last record is now cut off when the search starts again.
+- A kangaroo search that couldn't start (a vanity search running, or no GPU) no longer blocks every later start
+  until the app is restarted.
+- In the browser version, a key claimed while offline with the backup copy switched off is now kept and sent to the
+  pools once you are back online. Before, nothing sent it.
+- The claim copies report shows the real date each copy was sent, not a date in 1970.
+- The CUDA engine frees all its GPU memory when it exits.
 
 ## 4.32.0
 
