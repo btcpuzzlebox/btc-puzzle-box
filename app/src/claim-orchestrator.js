@@ -161,6 +161,7 @@ export const orchestrateClaim = async (input, deps = {}) => {
   let queued = false;
   if (!backup) {
     relay = { attempted: false, off: true };
+    queued = !online;   // no backup copy to relay, but the signed tx still goes to the pools once back online
   } else if (wrapError) {
     relay = { attempted: false, error: `gift-wrap failed: ${wrapError}` };
     queued = !online;

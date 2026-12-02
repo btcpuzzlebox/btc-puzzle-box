@@ -7,7 +7,7 @@
 //   1. submits the queued standard-variant hex to Rebar Shield's private RPC,
 //   2. publishes the pre-built, encrypted Nostr gift-wrap to the relays (Tier 2).
 // Neither is a public-mempool broadcast. Entries stay queued until a relay
-// accepts, and retry on the next online transition. See docs/claim-privacy.md.
+// accepts (an entry without a backup copy: until a pool accepts), and retry on the next online transition. See docs/claim-privacy.md.
 //
 // A queue entry carries the signed standard-variant hex and the gift-wrap event
 // (built at hit time; wrapping needs no private key and no network), so the
@@ -103,9 +103,10 @@ export const drainOnce = async ({
   submitSlipstream = submitToSlipstream,
 } = {}) => {
   const queue = load();
-  if (queue.length === 0) return { relayed: [], failed: [], pending: 0 };
+  if (queue.length === 0) return { relayed: [], submitted: [], failed: [], pending: 0 };
 
   const relayed = [];
+  const submitted = [];   // entries without a backup copy that a pool accepted
   const failed = [];
   const shieldAccepted = new Set();
   for (const entry of queue) {
@@ -114,7 +115,9 @@ export const drainOnce = async ({
     if (submit.ok && !submit.alreadySubmitted) shieldAccepted.add(entry.txid);
 
     if (!entry.wrap) {
-      failed.push({ ...entry, submit, error: "queue entry has no gift-wrap event" });
+      // no backup copy (switched off when the key was found): done once a pool has the tx
+      if (submit.ok) submitted.push({ ...entry, submit });
+      else failed.push({ ...entry, submit, error: "no private pool accepted it" });
       continue;
     }
     try {
@@ -125,13 +128,14 @@ export const drainOnce = async ({
       failed.push({ ...entry, submit, error: e.message || String(e) });
     }
   }
-  // Remove only the successfully-relayed entries so failures retry next time,
-  // carrying forward that Shield already has the tx.
+  // Remove only the successfully-relayed entries (and, without a backup copy, the submitted ones) so failures retry
+  // next time, carrying forward that Shield already has the tx.
+  const done = new Set([...relayed, ...submitted].map((b) => b.txid));
   const stillPending = load()
-    .filter((e) => !relayed.find((b) => b.txid === e.txid))
+    .filter((e) => !done.has(e.txid))
     .map((e) => (shieldAccepted.has(e.txid) ? { ...e, shieldSubmitted: true } : e));
   save(stillPending);
-  return { relayed, failed, pending: stillPending.length };
+  return { relayed, submitted, failed, pending: stillPending.length };
 };
 
 // Wire `online` and startup auto-drain. Pass an `onResult` callback that

@@ -33,6 +33,26 @@ test("backup copy off: nothing is wrapped or published, the claim still goes to 
   assert.equal(on.relay.anyAccepted, true); assert.deepEqual([calls.wrap, calls.publish], [1, 1]);
 });
 
+test("backup copy off and offline: the signed tx is still queued, and a drain submits it to the pools and then drops it", async () => {
+  const std = { hex: "aa", txid: "a".repeat(64), userAmount: 7, fee: 1 };
+  const deps = { buildStandard: () => std, buildShield: () => null, getShieldInfo: async () => ({}), chooseTier: () => ({ address: "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", feerateSatPerVb: 2 }),
+    wrap: async () => assert.fail("no wrap"), publish: async () => assert.fail("no publish") };
+  const r = await orchestrateClaim({ priv: 1n, privHex: "1", addr: "1x", destination: "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", utxos: [{ value: 710000000 }], online: false, puzzle: 71, backup: false }, deps);
+  assert.equal(r.queued, true); assert.equal(r.queueEntry.wrap, null); assert.equal(r.queueEntry.standardHex, "aa");
+  const prev = globalThis.localStorage; globalThis.localStorage = mem();
+  try {
+    const { enqueue, drainOnce, getPending } = await import("../app/src/claim-queue.js");
+    enqueue(r.queueEntry);
+    const publish = async () => assert.fail("nothing to relay");
+    const down = async () => { throw new Error("offline"); };
+    const d1 = await drainOnce({ publish, submitShield: down, submitSlipstream: down });
+    assert.equal(d1.failed.length, 1); assert.equal(d1.submitted.length, 0); assert.equal(getPending().length, 1, "kept for the next try");
+    let sent = 0;
+    const d2 = await drainOnce({ publish, submitShield: down, submitSlipstream: async (hex) => { sent++; assert.equal(hex, "aa"); return { txid: std.txid }; } });
+    assert.equal(d2.submitted.length, 1); assert.equal(d2.failed.length, 0); assert.equal(sent, 1); assert.equal(getPending().length, 0, "done once a pool has it");
+  } finally { globalThis.localStorage = prev; }
+});
+
 // a minimal DOM for the setup note
 const fakeDom = () => {
   const els = {}; const el = (id) => (els[id] ??= { id, hidden: true, textContent: "", handlers: {}, addEventListener(t, f) { this.handlers[t] = f; } });

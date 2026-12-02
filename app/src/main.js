@@ -1002,10 +1002,15 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) =
 
   // Offline: persist the queue entry; the auto-drain relays it on reconnect.
   if (queued && queueEntry) {
-    enqueueClaim(report ? { ...queueEntry, shieldSubmitted: true } : queueEntry);   // with a record, the pools are retried by the main process
+    // with a record, the pools are retried by the main process: queued then only for a backup copy to relay
+    if (!report) enqueueClaim(queueEntry);
+    else if (queueEntry.wrap) enqueueClaim({ ...queueEntry, shieldSubmitted: true });
+    const queuedWhat = queueEntry.wrap
+      ? "the backup copy is queued for your claim key and goes out when connectivity returns"
+      : report ? "it is submitted to the private pools when connectivity returns"
+        : "it is queued and submitted to the private pools when connectivity returns";
     setBanner(
-      `KEY FOUND: priv=0x${hex}. TX built and signed but you're OFFLINE — the backup copy is queued for ` +
-      `your claim key and goes out when connectivity returns. Once you are back online you can also submit it ` +
+      `KEY FOUND: priv=0x${hex}. TX built and signed but you're OFFLINE — ${queuedWhat}. Once you are back online you can also submit it ` +
       `yourself PRIVATELY via slipstream.mara.com. Do NOT paste this into a public explorer ` +
       `or node. ${keyNote}\n\nStandard tx hex (also saved in this browser):\n\n${variants.standard.hex}`, true);
     return;
@@ -1774,7 +1779,11 @@ const main = async () => {
       const accepted = b.relayResult.perRelay.filter((r) => r.ok).length;
       setBanner(`Backup copy of queued claim ${b.txid} sent to your claim key (${accepted} relay${accepted === 1 ? "" : "s"} accepted); ${b.userAmount.toLocaleString()} sats → ${b.userAddress}.${submitNote(b.submit)}`);
     }
+    for (const s of result.submitted ?? []) {
+      setBanner(`Queued claim ${s.txid}: ${s.userAmount.toLocaleString()} sats → ${s.userAddress}.${submitNote(s.submit)}`);
+    }
     for (const f of result.failed) {
+      if (!f.wrap) { setBanner(`Queued claim ${f.txid} not submitted yet. Will retry on next online transition.${submitNote(f.submit)}`, true); continue; }
       setBanner(`Queued claim ${f.txid} still not relayed: ${f.error}. Will retry on next online transition.${submitNote(f.submit)}`, true);
     }
   });
