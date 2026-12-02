@@ -3,14 +3,14 @@
 //
 //   0. the release notes: CHANGELOG.md must have a "## x.y.z" section; it becomes dist/RELEASE-NOTES.md
 //   1. checks it is safe to start: the project identity (git author BTC Puzzle Box, the btcpuzzlebox remote, never a
-//      personal account), branch master, no uncommitted changes, master equal to origin/main, a new version number,
+//      personal account), branch main, no uncommitted changes, main equal to origin/main, a new version number,
 //      Wine present (for the Windows installer), the Windows CUDA worker in native/build/ (from the CI job)
 //   2. sets the version in package.json and package-lock.json
 //   3. npm test
 //   4. builds Linux (.deb, AppImage) and Windows (installer, zip)
 //   5. checks the four files are there and the .deb carries the new version
 //   6. writes SHA256SUMS and signs it (gpg asks for the passphrase itself), then verifies both
-//   7. commits "x.y.z", tags vx.y.z, pushes master:main and the tag through the btcpuzzlebox remote
+//   7. commits "x.y.z", tags vx.y.z, pushes main and the tag through the btcpuzzlebox remote
 //
 // It never publishes the GitHub release and never runs gh: the gh CLI on this computer may be logged in as another
 // account. It prints the files and the command instead, to run once gh is logged in as btcpuzzlebox.
@@ -45,11 +45,11 @@ export function preflight({ version, current, sh, exists = (f) => fs.existsSync(
   if (sh("git", ["config", "user.name"]) !== IDENTITY.name || sh("git", ["config", "user.email"]) !== IDENTITY.email)
     no.push(`git must commit as "${IDENTITY.name} <${IDENTITY.email}>" (git config user.name / user.email), never a personal account`);
   if (!IDENTITY.remote.test(sh("git", ["remote", "get-url", "origin"]) || "")) no.push("origin must be git@github-btcpuzzlebox:btcpuzzlebox/btc-puzzle-box.git (the btcpuzzlebox SSH key)");
-  if (sh("git", ["rev-parse", "--abbrev-ref", "HEAD"]) !== "master") no.push("switch to master first");
+  if (sh("git", ["rev-parse", "--abbrev-ref", "HEAD"]) !== "main") no.push("switch to main first");
   if (sh("git", ["status", "--porcelain", "--untracked-files=no"])) no.push("commit or stash your changes first");
   if (sh("git", ["tag", "--list", `v${version}`])) no.push(`tag v${version} already exists`);
-  const local = sh("git", ["rev-parse", "master"]), remote = sh("git", ["rev-parse", "origin/main"]);
-  if (!local || local !== remote) no.push("master must equal origin/main (push or pull first)");
+  const local = sh("git", ["rev-parse", "main"]), remote = sh("git", ["rev-parse", "origin/main"]);
+  if (!local || local !== remote) no.push("main must equal origin/main (push or pull first)");
   if (sh("which", ["wine"]) === null) no.push("Wine is needed for the Windows installer: sudo apt install wine64");
   // the Linux packages carry the Vulkan worker (AMD and Intel GPUs) too: its shaders are compiled at build time
   if (sh("which", ["glslangValidator"]) === null || sh("which", ["spirv-val"]) === null)
@@ -98,7 +98,7 @@ async function main() {
     run("git", ["commit", "-m", version]);
     committed = true;
     run("git", ["tag", "-a", `v${version}`, "-m", `BTC Puzzle Box ${version}`]);
-    run("git", ["push", "origin", "master:main", `v${version}`]);
+    run("git", ["push", "origin", "main", `v${version}`]);
     console.log(`\nReleased ${version}: committed, tagged v${version} and pushed as BTC Puzzle Box.\n` +
       `Not published on GitHub (this script never uses gh). Upload these from dist/:\n  ${[...files, "SHA256SUMS", "SHA256SUMS.asc"].join("\n  ")}\n` +
       `With gh logged in as btcpuzzlebox (check: gh auth status), from dist/:\n` +
