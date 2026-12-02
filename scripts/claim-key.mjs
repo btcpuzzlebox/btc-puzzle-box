@@ -157,7 +157,7 @@ export const copiesReport = (copies, { npub = "", relays = [] } = {}) => {
   for (const c of copies) {
     if (!c.readable) { L.push(`== ${c.id.slice(0, 12)}... from ${c.relay}: not readable with this key`, ""); continue; }
     L.push(`== copy ${c.id.slice(0, 12)}... from ${c.relay}${c.rehearsal ? "  (REHEARSAL, not a prize claim)" : ""}`);
-    L.push(`   puzzle ${c.puzzle}, target ${c.target}, pays ${c.userAddress}, sent ${c.ts ? new Date(c.ts).toISOString() : "?"}`);
+    L.push(`   puzzle ${c.puzzle}, target ${c.target}, pays ${c.userAddress}, sent ${c.ts ? new Date(c.ts * 1000).toISOString() : "?"}`);
     if (c.note) L.push(`   ${c.note}`);
     for (const [name, v] of Object.entries(c.variants)) L.push(`   ${name}: txid ${v.txid}`, `     ${v.hex}`);
     L.push("");

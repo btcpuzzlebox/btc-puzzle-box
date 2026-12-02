@@ -77,9 +77,9 @@ test("read copies: opened with the key, rehearsals marked, foreign wraps unreada
   const d = tmp();
   const me = await ensureKey(path.join(d, "me")), other = await ensureKey(path.join(d, "other"));
   const hexOf = async (npub) => (await loadNostrTools()).nip19.decode(npub).data;
-  const claim = await giftWrapClaim(buildClaimPayload({ context: { puzzle: 71, target: "1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU", userAddress: "bc1qexample", ts: 1764500000000 },
+  const claim = await giftWrapClaim(buildClaimPayload({ context: { puzzle: 71, target: "1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU", userAddress: "bc1qexample", ts: 1764500000 },
     standard: { txid: "ab".repeat(32), hex: "0200aa", fee: 500 }, tier1: { attempted: true, ok: false, error: "timeout" } }), { recipientHex: await hexOf(me.npub) });
-  const drill = await giftWrapClaim({ ...buildClaimPayload({ context: { puzzle: 71, ts: 1764400000000 } }), rehearsal: true }, { recipientHex: await hexOf(me.npub) });
+  const drill = await giftWrapClaim({ ...buildClaimPayload({ context: { puzzle: 71, ts: 1764400000 } }), rehearsal: true }, { recipientHex: await hexOf(me.npub) });
   const foreign = await giftWrapClaim(buildClaimPayload({ context: { puzzle: 72 } }), { recipientHex: await hexOf(other.npub) });
   const asked = [], status = {};
   const relays = ["wss://r1.example", "wss://r2.example", "wss://down.example", "wss://refuse.example"];
@@ -94,7 +94,7 @@ test("read copies: opened with the key, rehearsals marked, foreign wraps unreada
   assert.equal(c1.rehearsal, true, "newest first: the claim, then the drill");
   assert.equal(c2.readable, false);
   const rep = copiesReport(copies, { npub: me.npub, relays });
-  assert.match(rep, /puzzle 71, target 1PWo3J.*pays bc1qexample/); assert.match(rep, /standard: txid abab/); assert.match(rep, /REHEARSAL/);
+  assert.match(rep, /puzzle 71, target 1PWo3J.*pays bc1qexample, sent 2025-11-30T10:53:20\.000Z/); assert.match(rep, /standard: txid abab/); assert.match(rep, /REHEARSAL/);
   assert.match(rep, /not readable with this key/); assert.match(rep, /only PRIVATELY/);
   assert.ok(!rep.includes("nsec"), "the report never holds the private key");
   assert.match(copiesReport([], { npub: me.npub, relays }), /No copies found/);
