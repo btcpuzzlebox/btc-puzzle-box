@@ -2,8 +2,8 @@
 
 [![Tests](https://github.com/btcpuzzlebox/btc-puzzle-box/actions/workflows/test.yml/badge.svg)](https://github.com/btcpuzzlebox/btc-puzzle-box/actions/workflows/test.yml)
 
-A free desktop app for Windows and Ubuntu that searches the 2015 Bitcoin puzzles on your NVIDIA graphics card. If it
-ever finds a key, it builds the claim on your computer and sends the whole prize, privately, to your own address.
+A free desktop app for Windows and Ubuntu that searches the 2015 Bitcoin puzzles on your graphics card (NVIDIA, AMD or
+Intel). If it ever finds a key, it builds the claim on your computer and sends the whole prize, privately, to your own address.
 
 - **Web page:** <https://btcpuzzlebox.github.io/btc-puzzle-box/>
 - **Download:** the [latest release](https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest) (Windows installer and zip,
@@ -21,7 +21,7 @@ after a short search.
 
 ## For users
 
-BTC Puzzle Box lets your NVIDIA graphics card search for the private key of one of the
+BTC Puzzle Box lets your graphics card search for the private key of one of the
 [Bitcoin puzzles](https://privatekeys.pw/puzzles/bitcoin-puzzle-tx): addresses funded in 2015 whose keys lie in
 known, ever larger ranges. If it ever finds a key, it builds the claim on your computer and submits it privately,
 paying the whole prize, minus the network fee, to **your own** address. Read *License and disclaimer* below first:
@@ -29,8 +29,9 @@ the odds are tiny.
 
 **What you need**
 - Windows 10 or 11, or Ubuntu 24.04 or newer (64-bit).
-- An NVIDIA graphics card, RTX 20 series or newer, with the NVIDIA driver installed. Without one the app can still
-  search through WebGPU, much more slowly.
+- A graphics card with its driver installed: NVIDIA RTX 20 series or newer for the CUDA engine, or an AMD or Intel
+  GPU for the Vulkan engine (vanity search needs NVIDIA). Without either the app can still search through WebGPU,
+  much more slowly.
 - A Bitcoin address of your own for the payout (`1…`, `3…`, `bc1q…` or `bc1p…`).
 
 ## Install on Windows
@@ -57,7 +58,7 @@ use **Save a copy…**, which writes a copy you can restore on any computer.
 
 ## Install on Ubuntu
 
-1. Check that `nvidia-smi` lists your graphics card.
+1. On an NVIDIA card, check that `nvidia-smi` lists it; on AMD or Intel, that `vulkaninfo --summary` does.
 2. Download `btc-puzzle-box_<version>_amd64.deb`, `SHA256SUMS` and `SHA256SUMS.asc` from the
    [latest release](https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest).
 3. Check the download is intact (and, if `SHA256SUMS.asc` is there, that it was signed by the project key):
