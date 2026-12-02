@@ -94,8 +94,16 @@ class KangarooRunner extends EventEmitter {
     if (!run.found && !Qc) run.found = params.centre;   // the key is the range's centre: nothing to walk
     if (run.found) { this._found(run.found); return this.stats(); }
     this.pool.on('event', this._onEvent);
-    this.pool.startKangaroo({ qx: Q[0].toString(16).padStart(64, '0'), qy: Q[1].toString(16).padStart(64, '0'),
-      start: hex(start), width: hex(params.w), dpBits: params.dpBits, jumps: params.jumps.flat().map(hex) });
+    try {
+      this.pool.startKangaroo({ qx: Q[0].toString(16).padStart(64, '0'), qy: Q[1].toString(16).padStart(64, '0'),
+        start: hex(start), width: hex(params.w), dpBits: params.dpBits, jumps: params.jumps.flat().map(hex) });
+    } catch (e) {
+      // refused (a vanity search is running, no GPU): nothing is running, so the next start must not be refused too
+      this.pool.off('event', this._onEvent);
+      store.close();
+      this.run = null;
+      throw e;
+    }
     this._statsTimer = setInterval(() => this._emitStats(), this.statsMs); this._statsTimer.unref?.();
     return this.stats();
   }

@@ -137,6 +137,23 @@ test('two overlapping starts: the second is refused at once (no doubled handlers
   runner.stop();
 });
 
+test('a start the pool refuses (a vanity search is running) leaves nothing running: the next start goes ahead', async () => {
+  const s = await secp();
+  const { EventEmitter } = require('node:events');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kp-kang-'));
+  const pool = new EventEmitter(); let busy = true, starts = 0;
+  Object.assign(pool, { kind: null, kangaroosPerGpu: () => [{ index: 0, kangaroos: 1024 }], stopSearch: () => { pool.kind = null; }, reseed: () => {},
+    startKangaroo: () => { if (busy) throw new Error('A vanity address search is running.'); starts++; pool.kind = 'kangaroo'; } });
+  const runner = new KangarooRunner({ pool, dir, flushMs: 0 });
+  const t = { puzzle: 36, pubkey: compressed(s, s.scalarMul((1n << 35n) + 3n)), start: 1n << 35n, end: (1n << 36n) - 1n };
+  await assert.rejects(runner.start(t), /vanity/);
+  assert.equal(runner.run, null); assert.equal(runner.stats(), null); assert.equal(pool.listenerCount('event'), 0);
+  busy = false;
+  await runner.start(t);
+  assert.equal(starts, 1); assert.equal(pool.listenerCount('event'), 1);
+  runner.stop();
+});
+
 test('a search saved by the earlier classic walk (v1) is set aside and starts again, even for the same key and range', async () => {
   const s = await secp();
   const { EventEmitter } = require('node:events');
