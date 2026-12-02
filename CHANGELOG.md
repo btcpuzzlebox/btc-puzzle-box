@@ -19,6 +19,8 @@ the version number.
   pools once you are back online. Before, nothing sent it.
 - The claim copies report shows the real date each copy was sent, not a date in 1970.
 - The CUDA engine frees all its GPU memory when it exits.
+- The app's help text and error messages no longer say an NVIDIA card is required: AMD and Intel GPUs search too,
+  through the Vulkan engine.
 
 ## 4.32.0
 
