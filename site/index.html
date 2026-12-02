@@ -113,31 +113,8 @@
   <h2 id="install-title">Install</h2>
   <!-- One panel per system. site.js turns the two into a switch, set to the visitor's system; without it both show. -->
   <div class="os-switch seg" role="tablist" aria-label="Your system" hidden>
-    <button type="button" role="tab" id="os-tab-linux" aria-controls="os-linux" aria-selected="true">Ubuntu</button>
-    <button type="button" role="tab" id="os-tab-windows" aria-controls="os-windows" aria-selected="false" tabindex="-1">Windows</button>
-  </div>
-
-  <div class="os-panel install" id="os-linux" role="tabpanel" aria-labelledby="os-tab-linux">
-    <div>
-      <h3 class="os-title">Ubuntu</h3>
-      <h3>What you need</h3>
-      <ul class="plain">
-        <li>Ubuntu 24.04 or newer, 64-bit.</li>
-        <li>A graphics card with its driver installed: NVIDIA RTX 20 series or newer (<code>nvidia-smi</code> lists it) for the CUDA engine, or an AMD or Intel GPU for the Vulkan engine. Without either the app still searches through WebGPU, much more slowly.</li>
-        <li>A Bitcoin address of your own for the payout (<code>1…</code>, <code>3…</code>, <code>bc1q…</code> or <code>bc1p…</code>).</li>
-      </ul>
-    </div>
-    <ol class="steps steps-compact">
-      <li><h3>Download</h3><p>Get <code>btc-puzzle-box_&lt;version&gt;_amd64.deb</code>, <code>SHA256SUMS</code> and <code>SHA256SUMS.asc</code> from the
-        <a href="https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest">latest release</a>.</p></li>
-      <li><h3>Check it</h3><p>Make sure the download is intact and signed by the project key:</p>
-        <pre><code>sha256sum --check --ignore-missing SHA256SUMS
-gpg --verify SHA256SUMS.asc SHA256SUMS</code></pre>
-        <p class="fp">The project key is <a href="https://github.com/btcpuzzlebox/btc-puzzle-box/blob/main/docs/release-key.asc">docs/release-key.asc</a> (import it once with <code>gpg --import</code>). Its fingerprint must read <code translate="no">A41F A166 837E EEA6 4231 A703 5722 E444 1966 C7D5</code>.</p></li>
-      <li><h3>Install and start</h3>
-        <pre><code>sudo apt install ./btc-puzzle-box_&lt;version&gt;_amd64.deb</code></pre>
-        <p>Then start BTC Puzzle Box from the app menu, enter your payout address, and save a copy of your claim key to a USB stick or a password manager.</p></li>
-    </ol>
+    <button type="button" role="tab" id="os-tab-windows" aria-controls="os-windows" aria-selected="true">Windows</button>
+    <button type="button" role="tab" id="os-tab-linux" aria-controls="os-linux" aria-selected="false" tabindex="-1">Ubuntu</button>
   </div>
 
   <div class="os-panel install" id="os-windows" role="tabpanel" aria-labelledby="os-tab-windows">
@@ -161,6 +138,29 @@ Select-String setup.exe .\SHA256SUMS</code></pre>
         <p class="fp">The project key is <a href="https://github.com/btcpuzzlebox/btc-puzzle-box/blob/main/docs/release-key.asc">docs/release-key.asc</a> (import it once with <code>gpg --import</code>). Its fingerprint must read <code translate="no">A41F A166 837E EEA6 4231 A703 5722 E444 1966 C7D5</code>.</p></li>
       <li><h3>Install and start</h3><p>Run the installer; you can choose where it goes. The app is not code-signed yet, so Windows SmartScreen warns about an unknown publisher: choose <strong>More info</strong>, then <strong>Run anyway</strong>. With the zip, unzip it anywhere and run <code>btc-puzzle-box.exe</code>.</p></li>
       <li><h3>Back up your claim key</h3><p>On Windows the claim key is locked to your Windows account on that computer, so copying its file is no backup. Use <strong>Save a copy…</strong> in the app, which writes a copy you can restore anywhere.</p></li>
+    </ol>
+  </div>
+
+  <div class="os-panel install" id="os-linux" role="tabpanel" aria-labelledby="os-tab-linux">
+    <div>
+      <h3 class="os-title">Ubuntu</h3>
+      <h3>What you need</h3>
+      <ul class="plain">
+        <li>Ubuntu 24.04 or newer, 64-bit.</li>
+        <li>A graphics card with its driver installed: NVIDIA RTX 20 series or newer (<code>nvidia-smi</code> lists it) for the CUDA engine, or an AMD or Intel GPU for the Vulkan engine. Without either the app still searches through WebGPU, much more slowly.</li>
+        <li>A Bitcoin address of your own for the payout (<code>1…</code>, <code>3…</code>, <code>bc1q…</code> or <code>bc1p…</code>).</li>
+      </ul>
+    </div>
+    <ol class="steps steps-compact">
+      <li><h3>Download</h3><p>Get <code>btc-puzzle-box_&lt;version&gt;_amd64.deb</code>, <code>SHA256SUMS</code> and <code>SHA256SUMS.asc</code> from the
+        <a href="https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest">latest release</a>.</p></li>
+      <li><h3>Check it</h3><p>Make sure the download is intact and signed by the project key:</p>
+        <pre><code>sha256sum --check --ignore-missing SHA256SUMS
+gpg --verify SHA256SUMS.asc SHA256SUMS</code></pre>
+        <p class="fp">The project key is <a href="https://github.com/btcpuzzlebox/btc-puzzle-box/blob/main/docs/release-key.asc">docs/release-key.asc</a> (import it once with <code>gpg --import</code>). Its fingerprint must read <code translate="no">A41F A166 837E EEA6 4231 A703 5722 E444 1966 C7D5</code>.</p></li>
+      <li><h3>Install and start</h3>
+        <pre><code>sudo apt install ./btc-puzzle-box_&lt;version&gt;_amd64.deb</code></pre>
+        <p>Then start BTC Puzzle Box from the app menu, enter your payout address, and save a copy of your claim key to a USB stick or a password manager.</p></li>
     </ol>
   </div>
 </section>

@@ -1,4 +1,4 @@
-// BTC Puzzle Box site: underline the tab of the section being read, the Ubuntu | Windows switch, and the tip address in groups of four with a Copy
+// BTC Puzzle Box site: underline the tab of the section being read, the Windows | Ubuntu switch, and the tip address in groups of four with a Copy
 // button (the same as the app's About tab, app/src/about.js).
 
 // ---- the tab of the section in view
@@ -17,7 +17,7 @@ addEventListener("scroll", pick, { passive: true });
 addEventListener("resize", pick);
 pick();
 
-// ---- Install: a switch between the Ubuntu and Windows panels, set to the visitor's system (arrows move, as in the app)
+// ---- Install: a switch between the Windows and Ubuntu panels: Windows unless the visitor is on Linux (arrows move, as in the app)
 const sw = document.querySelector(".os-switch");
 if (sw) {
   const osTabs = [...sw.querySelectorAll('[role="tab"]')];
@@ -30,7 +30,7 @@ if (sw) {
     if (focus) tab.focus();
   };
   const ua = `${navigator.userAgentData?.platform || ""} ${navigator.userAgent}`;
-  show(/Windows/i.test(ua) ? osTabs[1] : osTabs[0]);
+  show(osTabs.find((t) => t.id === (/Linux|X11/i.test(ua) && !/Android/i.test(ua) ? "os-tab-linux" : "os-tab-windows")));
   for (const t of osTabs) t.addEventListener("click", () => show(t));
   sw.addEventListener("keydown", (e) => {
     const i = osTabs.indexOf(document.activeElement);
