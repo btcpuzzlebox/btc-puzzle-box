@@ -85,7 +85,11 @@ test('the GPU worker is built for RTX 20, 30 and 40 (+ PTX for newer cards) and 
   const mk = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'native', 'Makefile'), 'utf8');
   assert.match(mk, /^ARCHS \?= 75 86 89$/m); assert.match(mk, /^PTX\s+\?= 75$/m);
   assert.match(mk, /\$\(foreach a,\$\(ARCHS\),-gencode arch=compute_\$\(a\),code=sm_\$\(a\)\) -gencode arch=compute_\$\(PTX\),code=compute_\$\(PTX\)/);
-  assert.ok(!/nvidia-smi/.test(mk.split('\n').filter((l) => !l.startsWith('#')).join('\n')), 'no longer built for the build machine\'s GPU only');
+  // nvidia-smi only picks the GPU for `make sanitize` (SANARCH, a lazy = variable): the shipped build never asks the machine
+  const code = mk.split('\n').filter((l) => !l.startsWith('#'));
+  assert.deepEqual(code.filter((l) => /nvidia-smi/.test(l) && !/^SANARCH = /.test(l) && !/make sanitize:/.test(l)), [], 'no longer built for the build machine\'s GPU only');
+  assert.match(mk, /^SANARCH = /m, 'SANARCH is expanded only where used, so `make` alone never runs nvidia-smi');
+  assert.ok(!/SANARCH|SANFLAGS/.test(code.filter((l) => /^NVFLAGS|^GENCODE|^\s+-gencode|^\s+\$\(if/.test(l)).join('\n')), 'the shipped flags do not use it');
   assert.match(mk, /^build\/puzzlebox-cuda: \$\(SRC\) Makefile build\/flags\.cuda$/m);
   assert.match(mk, /^build\/puzzlebox-cpu: \$\(SRC\) Makefile build\/flags\.cpu$/m);
 });
