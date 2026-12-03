@@ -33,6 +33,10 @@ import { renderLadder } from "./zoom-ladder.js";
 import { PUZZLE_NUMBER, SEARCH_METHOD } from "./config.js";
 import { initKangarooPanel } from "./kangaroo-panel.js";
 import { installExplorerFetch } from "./explorer-fetch.js";
+import { setGpuStatus, GPU_STATUS_NATIVE_FAILED, GPU_STATUS_DESKTOP_NO_GPU, GPU_STATUS_NO_WEBGPU, GPU_STATUS_DEVICE_REFUSED, GPU_STATUS_DEVICE_LOST, GPU_STATUS_COMPILE_FAILED, GPU_STATUS_TIMED_OUT, GPU_STATUS_DIAGNOSTIC, GPU_STATUS_ADRENO, GPU_STATUS_CHECK_FAILED } from "./gpu-status.js";
+import { liveRung } from "./odds-race.js";
+import { wireInstallPrompt, noteSearchStarted } from "./install-prompt.js";
+import { noteDispatch, wireTabVisibilityNotice } from "./tab-pause.js";
 
 // Desktop app: explorer lookups go through the main process, which drops a stalled connection (explorer-fetch.js).
 // Before anything asks an explorer: the balances, the puzzle switch, the claim and the solved watch all use fetch.
@@ -40,14 +44,6 @@ installExplorerFetch();
 
 const PREFLIGHT_KEY = "puzzlecrack.preflight";
 const PAYOUT_KEY = "puzzlecrack.payout";
-const INSTALL_DISMISSED_KEY = "puzzlecrack.installDismissed";
-const TAB_NOTICE_DISMISSED_KEY = "puzzlecrack.tabNoticeDismissed";
-
-// Background gaps shorter than this are ordinary tab switching and not worth a
-// word. See docs/tab-visibility-notice.md for the measurement behind all of it:
-// a five-minute hidden tab produced zero dispatches, so "paused" is literal.
-const TAB_PAUSE_MIN_MS = 30_000;
-const PAUSED_TITLE = "Paused - BTC Puzzle Box";
 
 const $ = (id) => document.getElementById(id);
 const setGpuInfo = (text) => { $("gpu-info").textContent = text; };
@@ -80,185 +76,6 @@ const terminalLog = (line) => {
   } catch {}
 };
 
-// The #gpu-status panel is shown for TWO different failures and its copy is hardcoded for only
-// one of them. Reusing it for a capability failure told @Lokuyow "Your browser can't reach
-// WebGPU" while the adapter line directly beneath said nvidia / lovelace / chrome, and then
-// advised him to use Chrome on a desktop, which is what he was already on. Wrong panel, wrong
-// advice, and it made a real bug report harder to act on rather than easier.
-//
-// So the story is set explicitly on both paths. Never rely on the markup default: a session can
-// hit one failure and then the other, and stale copy is how this happened in the first place.
-// Null-safe on purpose. These three ids are NEW, so a cached index.html lacking them paired with
-// a fresh main.js would throw a TypeError inside the very failure path that exists to explain the
-// failure, turning a diagnosable refusal into a blank panel. Degrading to the markup's built-in
-// copy is worse than the right copy and far better than that. Fourth time this session that
-// reading tolerantly across a cache boundary has been the difference.
-const setGpuStatus = ({ title, lede, help }) => {
-  const set = (id, text) => {
-    const el = $(id);
-    if (el && text !== undefined) el.textContent = text;
-  };
-  set("gpu-status-title", title);
-  set("gpu-status-lede", lede);
-  set("gpu-status-help", help);
-};
-
-// Desktop app only: its own GPU engines (native CUDA or Vulkan) did not start. Not a browser problem, so no browser advice.
-const GPU_STATUS_NATIVE_FAILED = {
-  title: "The GPU engine didn't start",
-  lede: "BTC Puzzle Box searches on your graphics card, and its engine could not start on this computer. " +
-        "Nothing can be searched until it does.",
-  help: "Install or update the graphics driver (on Ubuntu: sudo ubuntu-drivers install for an NVIDIA card; AMD and Intel " +
-        "drivers come with Ubuntu), restart the computer, then press the button below.",
-};
-// Desktop app, running its fallback engine (WebGPU) because the native engine failed at start, and that failed too.
-const GPU_STATUS_DESKTOP_NO_GPU = {
-  title: "No usable graphics card was found",
-  lede: "The native GPU engine did not start on this computer, and the fallback engine could not use the graphics card either.",
-  help: "BTC Puzzle Box needs a graphics card with its driver installed (on Ubuntu: sudo ubuntu-drivers install for an NVIDIA card). " +
-        "After installing it, restart the computer and press the button below.",
-};
-
-const GPU_STATUS_NO_WEBGPU = {
-  title: "Your browser can't reach WebGPU",
-  lede: "The search runs on your GPU through WebGPU, and this browser or device can't get to it " +
-        "right now. It's not you, and there's often a quick fix.",
-  help: "Chrome or Edge on a desktop give the smoothest run. Either way, you can still read how " +
-        "BTC Puzzle Box works below.",
-};
-
-// An adapter that WAS returned and then refused requestDevice is not "can't reach WebGPU": the
-// browser reached it and found the card. An Intel Xe-LP ran the search for 38 minutes, lost its
-// D3D12 device, and after a reload was told its browser could not reach WebGPU, with the footer
-// about Chrome 113+ and https. Fourth time a distinct failure has worn copy written for a
-// different one. Selected by PHASE (isDeviceRefusal reads the tag initWebGPU puts on the error),
-// never by matching the driver's text.
-//
-// The copy is cause-neutral and platform-neutral ON PURPOSE. With no requiredLimits and no
-// requiredFeatures the request cannot fail validation, but it can still be refused for a reset
-// driver, a crashed browser GPU process, a stale adapter (Safari reclaims idle devices readily),
-// out-of-memory or too many live devices. All share one property, found the card and could not
-// open it, and one piece of advice, restart the browser. Naming Windows or a driver reset as THE
-// cause would be wrong on macOS and Linux and wrong for half that list. "Quit" rather than "close
-// every window", because on macOS closing windows does not quit.
-const GPU_STATUS_DEVICE_REFUSED = {
-  title: "Your GPU was found, but the browser couldn't open it",
-  lede:
-    "WebGPU is working and your graphics card was detected. When the browser asked for a device " +
-    "on it, the request was refused. That happens after the graphics driver has been reset or the " +
-    "browser's own GPU process has crashed, and the browser can keep hold of the dead device " +
-    "until it is restarted.",
-  help:
-    "Quit the browser completely and open it again. A reload is often not enough. If it still " +
-    "fails after that, check for system and graphics driver updates. Please press Copy full " +
-    "report and send me what it copies.",
-};
-
-// A driver crash is not a maths failure, and the panel used to claim it was. The banner below
-// already says "GPU DRIVER CRASHED", so a title reading "your GPU works, but it failed the maths
-// check" directly contradicted it. Different cause, different action, so different copy.
-const GPU_STATUS_DEVICE_LOST = {
-  title: "Your GPU driver crashed during the check",
-  lede:
-    "WebGPU started and your card was detected, then the driver stopped responding and the " +
-    "device was lost. That points at a driver or system fault rather than anything wrong with " +
-    "your hardware.",
-  help:
-    "Reloading often works. So can updating the graphics driver, or closing other GPU-heavy " +
-    "apps and trying again.",
-};
-
-// A driver that could not BUILD the shader is not a GPU that computed the wrong answer, and the
-// maths copy told the first person it happened to exactly that. The Adreno 740 in the first
-// production diagnostics report failed test 1 with `CreateComputePipelines failed with
-// VK_ERROR_UNKNOWN`: the pipeline never existed, so nothing ran and nothing was computed. Third
-// time a distinct failure has worn copy written for a different one, after the no-WebGPU panel
-// being reused for a capability failure and the device-lost case claiming broken maths.
-//
-// The action differs too, which is the real argument for splitting it. A driver update fixes this
-// class and cannot fix wrong arithmetic.
-const GPU_STATUS_COMPILE_FAILED = {
-  title: "Your GPU driver could not build the search code",
-  lede:
-    "WebGPU started and your card was detected. Your graphics driver then failed to compile one " +
-    "of the programs the check needs, so that program never ran and never produced a wrong " +
-    "answer. This is a driver problem rather than a sign that your hardware is broken or too slow.",
-  help:
-    "This happens on some Android and some Windows graphics drivers. Updating the driver is the " +
-    "fix that works most often. If it says a test timed out rather than failed, reload and try " +
-    "again a couple of times, because some drivers are slow to compile this the first time and " +
-    "then keep the result. Please press Copy full report and send me what it copies.",
-};
-
-// A GPU that never answered did not answer wrongly, and the catch-all copy told an RTX 4060 owner
-// it had failed a maths check when the truth was that a trivial 256-bit add was sent to the card
-// and never came back. Reported by @Lokuyow 2026-08-29, with the diagnostics naming the phase as
-// mapAsync, which is what made the distinction visible at all.
-//
-// The browser suggestion is evidence-backed rather than a shrug: on the RX 7800 XT, Brave passed
-// after two reloads while Chrome stayed stuck and Firefox got further before stopping. The engines
-// use different graphics backends, so the same card genuinely gets different distances.
-const GPU_STATUS_TIMED_OUT = {
-  title: "Your GPU stopped responding during the check",
-  lede:
-    "WebGPU started and your card was detected, then one of the checks was sent to your GPU and " +
-    "never came back, so the check gave up waiting. Nothing here gave a wrong answer. The answer " +
-    "never arrived at all. The search stays locked because a card that stalls on a check this " +
-    "small would stall on the real search too.",
-  help:
-    "Reload and run it again first, because this does not always happen twice. If it keeps " +
-    "happening, try a different browser: Chrome, Firefox, Brave and Edge each talk to your " +
-    "graphics card differently, and the same card often gets further on one than on another. " +
-    "Your card can also stay busy until the browser is closed completely, so close it fully " +
-    "before the next try. If none of that helps, please press Copy full report and send me what " +
-    "it copies.",
-};
-
-// ?diag=1 renders the report on a device that is working perfectly.
-//
-// WHY IT EXISTS. The collector only ever ran from a failure path, so it had never executed on
-// WebKit or Gecko at all: every real report so far has been Chromium, on Windows or Android.
-// Safari has no userAgentData, no getHighEntropyValues and no deviceMemory, and its Cache API
-// throws in Private Browsing. Those are exactly the branches written defensively and never met by
-// a real browser. The structural problem is that a report only exists when a device FAILS, while
-// the devices worth verifying on are the ones that pass.
-const GPU_STATUS_DIAGNOSTIC = {
-  title: "Diagnostics",
-  lede:
-    "Nothing is wrong. You asked for this report, so it describes your browser, your machine and " +
-    "your graphics card. None of it is sent anywhere. Copy full report puts it on your clipboard " +
-    "and nowhere else.",
-  help: "Remove ?diag=1 from the address to go back to the search.",
-};
-
-// Adreno gets its own copy, because the generic compile story above gives it three pieces of
-// advice that are all now known to be false for it. "Updating the driver is the fix that works
-// most often" is wrong across three devices on two driver lines; "reload and try again" is wrong
-// because the failure is deterministic across four reports and three of our builds; and the
-// neighbouring timeout copy's "try a different browser" is wrong because Android is Chromium-only
-// in practice. Every flag combination has been tried too (#enable-unsafe-webgpu widened the
-// feature set, #enable-vulkan flipped Chrome's Vulkan line) and neither changed a thing.
-//
-// So the honest thing is to stop these users spending time on fixes that cannot work. It says
-// "how the browser builds GPU code" rather than "browser bug" ON PURPOSE: three drivers and two
-// GPU generations point at Dawn, but a Qualcomm driver bug that Dawn trips over fits the evidence
-// equally well, and we do not know which. Naming where it fails is checkable from the error;
-// naming whose fault it is would not be.
-const GPU_STATUS_ADRENO = {
-  title: "Android phones can't run this yet",
-  lede:
-    "WebGPU started and your GPU was detected, then the browser could not build the search code " +
-    "for it. Nothing was computed, so nothing gave a wrong answer. Every Qualcomm Adreno phone " +
-    "reported so far fails at exactly this point, which makes it a known problem rather than " +
-    "something particular to your phone.",
-  help:
-    "It's a known problem in how the browser builds GPU code, and nothing you change on your " +
-    "phone will fix it. Driver updates, reloading and browser flags have all been tried on the " +
-    "affected phones and none of them helped, so please don't spend time on those. A desktop or " +
-    "laptop will work. If you'd like to help me chase it, press Copy full report and send me " +
-    "what it copies.",
-};
-
 // Both places initWebGPU can fail in front of the user (page init, and re-acquiring on Start)
 // render the same way, so the choice of story lives in one function. The Linux/Vulkan hint from
 // describeWebGPUFailure is for a MISSING adapter; telling someone whose adapter was found to go
@@ -289,23 +106,6 @@ const showInitFailure = (e) => {
   setGpuInfo(refused ? `FAILED: ${e.message}` : describeWebGPUFailure(e.message));
 };
 
-const GPU_STATUS_CHECK_FAILED = {
-  title: "Your GPU works, but it failed the maths check",
-  lede:
-    "WebGPU started fine and your card was detected, so this is not a browser or hardware " +
-    "support problem. One of the correctness checks did not give the answer it should, and the " +
-    "search stays locked because a GPU that computes the wrong answer would burn electricity " +
-    "forever without ever finding anything.",
-  // Reloading is real advice here, not a shrug. Some drivers need longer than our budget to
-  // compile this shader the first time, and because a WebGPU compile cannot be cancelled the
-  // driver finishes and caches it anyway, so the next attempt gets further. One reporter's card
-  // passed on the third try for exactly this reason.
-  help:
-    "If this says a test timed out, try reloading and running it again, up to a couple of times. " +
-    "Some graphics drivers are slow to compile this shader the first time and then keep the " +
-    "result, so a second or third attempt often gets through. This is more likely my bug than " +
-    "yours, so if it keeps failing, please press Copy full report and send me what it copies.",
-};
 // Fill in the machine half of the refusal panel, and arm the copy button.
 //
 // WHY IT IS SEPARATE FROM THE PANEL RENDER. The panel must appear immediately: the user is
@@ -523,146 +323,6 @@ const showBuildVersion = async () => {
   } catch { /* Cache API unavailable — leave blank */ }
 };
 
-// Median time to find the key at the current rate, for the odds race ("~360K yrs", "~4 months", "~3 days").
-// (The Live panel used to show it too, with "random sampling with replacement" spelled out; the odds section says it once.)
-//
-// ln(2), NOT one half. Half a full sweep is the median for a search that never revisits a key: a
-// shuffle of all N keys scanned once, or a cyclic sweep from a random start. This search is
-// neither. Every dispatch picks a fresh CSPRNG start and nothing is remembered between them, so it
-// samples WITH REPLACEMENT forever, hits are geometric rather than uniform, and the median is
-// N*ln(2). That is 1.386x longer than what this used to display, which made every ETA on the site
-// optimistic in the one direction a project selling odds-honesty cannot afford.
-//
-// The label matters as much as the number. "random search" reads as a shuffle to anyone who knows
-// the distinction, and a shuffle is exactly the search for which N/2 would have been right.
-// Derivation, Monte Carlo and the objections that were checked: docs/eta-median-correction.md.
-const formatEtaLadder = (rangeBig, rate) => {
-  if (!rate || rate <= 0) return "—";
-  const medianSec = (Number(rangeBig) / rate) * Math.LN2;
-  if (!isFinite(medianSec) || medianSec <= 0) return "—";
-  const days = medianSec / 86400;
-  if (days < 1)   return `~${Math.max(1, Math.round(medianSec / 3600))} h`;
-  if (days < 60)  return `~${Math.round(days)} days`;
-  const months = days / 30.44;
-  if (months < 22) return `~${Math.round(months)} months`;
-  const years = days / 365.25;
-  if (years < 1000) return `~${Math.round(years)} yrs`;
-  for (const [v, u] of [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]]) {
-    if (years >= v) { const q = years / v; return `~${q < 10 ? q.toFixed(1) : Math.round(q)}${u} yrs`; }
-  }
-  return `~${Math.round(years)} yrs`;
-};
-
-// The live "This device" rung in the odds ladder (design handoff
-// design_handoff_odds_ladder_live_rung). Created on the first search start,
-// updated each dispatch, frozen grey on stop, re-keyed and re-sorted among the
-// static rungs by ETA. It is display only; nothing here touches the search.
-const liveRung = (() => {
-  const raceEl = () => document.querySelector("#odds .race");
-  // The static widths are ~log scale: about 10.2% of track per tenfold in years.
-  const widthPct = (years) => 22 + (Math.log10(years) + 2.086) * 10.2;
-  const compact = (r) =>
-    r >= 1e9 ? (r / 1e9).toFixed(1) + "B" :
-    r >= 1e6 ? (r / 1e6).toFixed(1) + "M" :
-    r >= 1e3 ? (r / 1e3).toFixed(1) + "K" : String(Math.round(r));
-
-  const ensure = () => {
-    let row = $("race-live");
-    if (!row) {
-      const race = raceEl();
-      if (!race) return null;
-      row = document.createElement("div");
-      row.className = "race-row race-live";
-      row.id = "race-live";
-      row.innerHTML =
-        '<span class="race-label"><span class="race-live-name">This device</span>' +
-        '<span class="race-live-sub" id="race-live-sub">—</span></span>' +
-        '<div class="race-track"><div class="race-fill race-fill-live" id="race-live-fill"></div></div>' +
-        '<span class="race-val" id="race-live-val">—</span>';
-      race.appendChild(row);
-      // One-shot: let race-in play once, then drop the class so a later re-sort
-      // (which moves the node) cannot restart the entrance animation.
-      row.classList.add("race-live-enter");
-      setTimeout(() => row.classList.remove("race-live-enter"), 450);
-    }
-    return row;
-  };
-
-  // Recompute every rung's width from its data-years, normalised so the longest
-  // of {live, 3070} is 100%, then place the live row by ETA (longest at the top).
-  const rescale = (liveYears) => {
-    const race = raceEl();
-    if (!race) return;
-    const fills = [...race.querySelectorAll(".race-fill")];
-    const ws = fills.map((f) => {
-      const y = parseFloat(f.dataset.years);
-      return isFinite(y) && y > 0 ? widthPct(y) : 0;
-    });
-    const maxW = Math.max(0, ...ws);
-    fills.forEach((f, i) => { f.style.width = (maxW > 0 ? ws[i] / maxW * 100 : 100).toFixed(1) + "%"; });
-    const live = $("race-live");
-    // Target slot, with a 3% deadband: a device whose ETA is within 3% of a rung
-    // (notably a ~3070 sitting on the reference row's own boundary) counts as tied
-    // and keeps its current side, so 5-second rate wobble can't flip the order 4x/s.
-    let before = null;
-    for (const r of race.querySelectorAll(".race-row")) {
-      if (r === live) continue;
-      const y = parseFloat(r.querySelector(".race-fill")?.dataset.years);
-      if (!isFinite(y)) continue;
-      if (liveYears > y * 1.03) { before = r; break; }        // clearly slower → above r
-      if (liveYears >= y * 0.97) {                             // tie → hold current side
-        const liveAbove = (live.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-        if (liveAbove) { before = r; break; }
-      }                                                        // clearly faster → below r
-    }
-    // Move only when the slot truly changes: rescale() runs ~4x/s, and an
-    // unconditional insert re-adds the node every frame.
-    if (live.nextElementSibling !== before) {
-      if (before) race.insertBefore(live, before); else race.appendChild(live);
-    }
-  };
-
-  const update = ({ rate, rangeBig }) => {
-    // Wait for a real rate before the row exists: creating it on the first (rate
-    // null) dispatch would show a full-width unsorted bar for one frame.
-    if (rate == null) return;
-    const row = ensure();
-    if (!row) return;
-    row.classList.remove("is-paused");
-    row.querySelector(".race-live-name").textContent = "This device";
-    const gpuBrowser = $("m-gpu")?.textContent || "unknown";
-    $("race-live-sub").textContent = `${gpuBrowser} · ${compact(rate)} keys/s`;
-    $("race-live-val").textContent = formatEtaLadder(rangeBig, rate);
-    const years = (Number(rangeBig) / rate * Math.LN2) / (86400 * 365.25);
-    $("race-live-fill").dataset.years = String(years);
-    rescale(years);
-  };
-
-  const resume = () => {
-    const row = $("race-live");
-    if (!row) return;
-    row.classList.remove("is-paused");
-    row.querySelector(".race-live-name").textContent = "This device";
-    // Clear the paused sub/val so the dark animated bar isn't contradicted by
-    // "… checked" text until the first dispatch of the resumed run lands.
-    const gpuBrowser = $("m-gpu")?.textContent || "unknown";
-    $("race-live-sub").textContent = `${gpuBrowser} · resuming…`;
-    $("race-live-val").textContent = "—";
-  };
-
-  const pause = () => {
-    const row = $("race-live");
-    if (!row) return;
-    row.classList.add("is-paused");
-    row.querySelector(".race-live-name").textContent = "This device · paused";
-    // Identity only: the running keys/s would read as still-live, and the checked
-    // total is a long comma number that overflows the label column.
-    $("race-live-sub").textContent = $("m-gpu")?.textContent || "unknown";
-  };
-
-  return { update, resume, pause };
-})();
-
 // Hash (adapter identity, shader sources) into a stable fingerprint. A match
 // against the stored value means the math hasn't changed and previously-passed
 // tests are still valid — safe to skip the preflight.
@@ -744,72 +404,6 @@ if (NATIVE_ENGINE && typeof window.puzzleboxNative.claimDrill === "function") {
   rep?.addEventListener("click", () => { if (report) window.puzzleboxNative.openDrillReport(report).catch(() => {}); });
 }
 let coordinator = null;
-
-// Install-to-home-screen: we suppress the browser's own (aggressive) default
-// prompt and stash the event, then surface our own in-app CTA only after the
-// user has actually used the app (valid payout + search started). `null` until
-// the browser fires beforeinstallprompt; nulled again once used or installed.
-let deferredInstallPrompt = null;
-
-// The install CTA is deliberately delayed past the FIRST search start — showing
-// it the instant cracking begins is too abrupt. The first successful start
-// (valid payout) only "arms" it; it then surfaces on the next natural beat:
-// either when the user navigates back to the tab, or on a second successful
-// start. `true` once armed.
-let installCtaArmed = false;
-
-// Reveal the in-app install CTA — but only if the browser has offered a prompt,
-// the user hasn't already dismissed it, and the app isn't already installed
-// (running standalone). Called after a real search start, never on page load.
-const maybeShowInstallCTA = () => {
-  const cta = $("install-cta");
-  if (!cta || !deferredInstallPrompt) return;
-  const standalone = window.matchMedia?.("(display-mode: standalone)").matches ||
-    window.navigator.standalone === true;
-  if (standalone) return;
-  try { if (localStorage.getItem(INSTALL_DISMISSED_KEY)) return; } catch { /* storage off — show it */ }
-  cta.hidden = false;
-};
-
-// Once the CTA is armed on the first start, reveal it the next time the user
-// returns to the tab. Self-removing: it only needs to fire once.
-const onVisibleShowInstallCTA = () => {
-  if (document.visibilityState !== "visible") return;
-  document.removeEventListener("visibilitychange", onVisibleShowInstallCTA);
-  maybeShowInstallCTA();
-};
-
-// Wire the beforeinstallprompt capture + the CTA's own buttons. Registered once
-// at startup; the CTA itself stays hidden until maybeShowInstallCTA() reveals it.
-const wireInstallPrompt = () => {
-  window.addEventListener("beforeinstallprompt", (e) => {
-    e.preventDefault();            // suppress the browser's default install banner
-    deferredInstallPrompt = e;     // stash it for our own CTA button
-  });
-  window.addEventListener("appinstalled", () => {
-    deferredInstallPrompt = null;
-    const cta = $("install-cta");
-    if (cta) cta.hidden = true;
-  });
-
-  const cta = $("install-cta");
-  const installBtn = $("install-app");
-  const dismissBtn = $("install-dismiss");
-  if (!cta || !installBtn || !dismissBtn) return;
-
-  installBtn.addEventListener("click", async () => {
-    if (!deferredInstallPrompt) { cta.hidden = true; return; }
-    const prompt = deferredInstallPrompt;
-    deferredInstallPrompt = null;  // a prompt event can only be used once
-    cta.hidden = true;
-    try { await prompt.prompt(); } catch { /* user dismissed the native prompt */ }
-  });
-
-  dismissBtn.addEventListener("click", () => {
-    cta.hidden = true;
-    try { localStorage.setItem(INSTALL_DISMISSED_KEY, "1"); } catch { /* storage off — dismissal just isn't remembered */ }
-  });
-};
 
 // On a verified hit: build the tx variants and submit PRIVATELY (three tiers),
 // never to the public mempool (that exposes the pubkey and gets it front-run).
@@ -1430,14 +1024,7 @@ const wireSearch = () => {
     // address. Don't surface the install CTA the instant cracking starts — it
     // reads as too sudden. The first such start arms it (revealed when the user
     // next returns to the tab); a second start reveals it right away.
-    if (isLikelyBitcoinAddress($("user-payout-address").value.trim())) {
-      if (installCtaArmed) {
-        maybeShowInstallCTA();
-      } else {
-        installCtaArmed = true;
-        document.addEventListener("visibilitychange", onVisibleShowInstallCTA);
-      }
-    }
+    if (isLikelyBitcoinAddress($("user-payout-address").value.trim())) noteSearchStarted();
 
     coordinator.throttlePct = THROTTLE_PCT;
     if (THROTTLE_PCT < 100) terminalLog(`Throttle: GPU duty cycle ${THROTTLE_PCT}%`);
@@ -1580,135 +1167,6 @@ const wireSearch = () => {
   });
   // Returns the start handler so the autostart path can fire it.
   return start;
-};
-
-// ---------------------------------------------------------------------------
-// Tab-visibility notice
-//
-// Two signals with different jobs, per docs/tab-visibility-notice.md:
-//   visibility  triggers the tab-strip change (title + favicon), immediately.
-//   dispatch gap measures what the pause actually cost, on return.
-//
-// The gap is the gate for the in-page line rather than visibilitychange alone,
-// because a screen lock or an occluded window may never report as hidden but
-// still stalls dispatches. Requiring BOTH a hidden period and a long gap keeps
-// a device-loss recovery pause (also a long gap) from triggering it.
-// ---------------------------------------------------------------------------
-
-// The live icon at reduced opacity. Geometry and colours are byte-identical to
-// the <link rel="icon"> in index.html: in a crowded tab strip the favicon is
-// how someone finds this tab again, and they scan for the saffron before the shape,
-// so fading it reads as inactive without removing the thing being scanned for.
-const PAUSED_ICON = "data:image/svg+xml," + encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><g opacity="0.45"><defs><radialGradient id="glow1" cx="0.2" cy="0" r="0.9"><stop offset="0" stop-color="#4a2c52"/><stop offset="1" stop-color="#4a2c52" stop-opacity="0"/></radialGradient><radialGradient id="glow2" cx="1" cy="0.85" r="0.8"><stop offset="0" stop-color="#5a2a46"/><stop offset="1" stop-color="#5a2a46" stop-opacity="0"/></radialGradient><radialGradient id="core" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#f0b43c" stop-opacity="0.55"/><stop offset="1" stop-color="#f0b43c" stop-opacity="0"/></radialGradient><linearGradient id="hero" gradientUnits="userSpaceOnUse" x1="200" y1="190" x2="312" y2="372"><stop offset="0" stop-color="#fbe3a6"/><stop offset="0.55" stop-color="#f7cf74"/><stop offset="1" stop-color="#f0b43c"/></linearGradient></defs><rect width="512" height="512" rx="112" fill="#2a1b2e"/><rect width="512" height="512" rx="112" fill="url(#glow1)"/><rect width="512" height="512" rx="112" fill="url(#glow2)"/><rect x="1.5" y="1.5" width="509" height="509" rx="110.5" fill="none" stroke="#fff" stroke-opacity="0.08" stroke-width="3"/><g transform="translate(256 262) scale(1.25) translate(-256 -262)"><ellipse cx="256" cy="428" rx="128" ry="12" fill="#000" opacity="0.4"/><g fill="none" stroke="#e2c8dc" stroke-opacity="0.3" stroke-width="4"><polyline points="126,345 256,270 386,345"/><line x1="256" y1="120" x2="256" y2="270"/></g><circle cx="256" cy="282" r="112" fill="url(#core)"/><g fill="url(#hero)" transform="translate(256 282) scale(0.7) translate(-266 -276)"><path fill-rule="evenodd" d="M196 196H284A37 37 0 0 1 284 270H196ZM236 220H280A16 16 0 0 1 280 252H236Z M196 270H292A43 43 0 0 1 292 356H196ZM236 290H292A21 21 0 0 1 292 332H236Z"/><rect x="212" y="170" width="16" height="30"/><rect x="250" y="170" width="16" height="30"/><rect x="212" y="352" width="16" height="30"/><rect x="250" y="352" width="16" height="30"/></g><polygon points="126,195 256,270 256,420 126,345" fill="#b98ab3" fill-opacity="0.16"/><polygon points="256,270 386,195 386,345 256,420" fill="#8a5f86" fill-opacity="0.12"/><polygon points="256,120 386,195 256,270 126,195" fill="#f3e9f0" fill-opacity="0.22"/><g fill="none" stroke="#f3e9f0" stroke-width="7" stroke-linejoin="round"><polygon points="256,120 386,195 386,345 256,420 126,345 126,195"/><polyline points="126,195 256,270 386,195"/><line x1="256" y1="270" x2="256" y2="420"/></g></g></g></svg>'
-);
-
-let tabNoticeShown = false;   // once per session
-let sawHidden = false;        // tab went hidden since the last dispatch
-let lastDispatchAt = 0;       // performance.now() of the last progress report
-let stashedTitle = "";
-let stashedIcons = [];
-let pausedIconLink = null;
-
-// A search is running exactly when Stop is available. Read from the DOM rather
-// than tracked separately so this cannot drift out of sync with the real state.
-const isSearching = () => {
-  const btn = $("stop-search");
-  return !!btn && !btn.disabled;
-};
-
-// Swap every icon link, not just one: index.html ships an SVG, an .ico and a
-// PNG, and the browser picks. Detaching them all and appending a single paused
-// link is the only way to be sure the tab strip shows the paused mark.
-const setPausedIcon = (on) => {
-  if (on) {
-    if (pausedIconLink) return;
-    stashedIcons = Array.from(document.head.querySelectorAll('link[rel~="icon"]'));
-    stashedIcons.forEach((link) => link.remove());
-    pausedIconLink = document.createElement("link");
-    pausedIconLink.rel = "icon";
-    pausedIconLink.type = "image/svg+xml";
-    pausedIconLink.href = PAUSED_ICON;
-    document.head.appendChild(pausedIconLink);
-  } else {
-    if (pausedIconLink) { pausedIconLink.remove(); pausedIconLink = null; }
-    stashedIcons.forEach((link) => document.head.appendChild(link));
-    stashedIcons = [];
-  }
-};
-
-// Rounded on purpose. The user wants to know why their total did not move, not
-// the pause to the second, and precision here reads as surveillance.
-const formatPause = (ms) => {
-  const mins = Math.round(ms / 60_000);
-  if (mins >= 120) return `about ${Math.round(mins / 60)} hours`;
-  if (mins >= 60) return "about an hour";
-  if (mins >= 2) return `about ${mins} minutes`;
-  return "about a minute";
-};
-
-const showTabPauseNotice = (ms) => {
-  if (tabNoticeShown) return;
-  const el = $("tab-pause-notice");
-  if (!el) return;
-  try { if (localStorage.getItem(TAB_NOTICE_DISMISSED_KEY)) return; }
-  catch { /* storage off — show it */ }
-
-  const text = $("tab-pause-text");
-  if (text) {
-    text.textContent = Number.isFinite(ms)
-      ? `Running again. The search paused for ${formatPause(ms)} while this tab ` +
-        `was in the background. Nothing was lost.`
-      : `Running again. The search paused while this tab was in the background. ` +
-        `Nothing was lost.`;
-  }
-  el.hidden = false;
-  tabNoticeShown = true;
-};
-
-// Called from onProgress. Every completed dispatch reports the wall-clock gap
-// since the previous one; a long gap that coincides with a hidden period is a
-// background pause.
-const noteDispatch = () => {
-  // Guarded because this runs inside onProgress, which the dispatch loop calls
-  // on every progress report. An exception here would propagate into that loop
-  // and could stop a running search. The search is the one thing on this page
-  // that must not break, and nothing in a cosmetic notice is worth that risk.
-  try {
-    const now = performance.now();
-    const gap = lastDispatchAt ? now - lastDispatchAt : 0;
-    lastDispatchAt = now;
-    if (sawHidden && gap >= TAB_PAUSE_MIN_MS) showTabPauseNotice(gap);
-    if (document.visibilityState === "visible") sawHidden = false;
-  } catch (e) {
-    console.warn("tab-pause notice failed, search unaffected:", e);
-  }
-};
-
-const wireTabVisibilityNotice = () => {
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") {
-      // Only claim "Paused" when something was actually running.
-      if (!isSearching()) return;
-      sawHidden = true;
-      if (!stashedTitle) stashedTitle = document.title;
-      document.title = PAUSED_TITLE;
-      setPausedIcon(true);
-    } else {
-      if (stashedTitle) { document.title = stashedTitle; stashedTitle = ""; }
-      setPausedIcon(false);
-    }
-  });
-
-  const dismiss = $("tab-pause-dismiss");
-  if (dismiss) {
-    dismiss.addEventListener("click", () => {
-      const el = $("tab-pause-notice");
-      if (el) el.hidden = true;
-      try { localStorage.setItem(TAB_NOTICE_DISMISSED_KEY, "1"); }
-      catch { /* storage off — dismissal just isn't remembered */ }
-    });
-  }
 };
 
 // The desktop app says what it really does (no "your browser", no WebGPU): an element's data-desktop text replaces its

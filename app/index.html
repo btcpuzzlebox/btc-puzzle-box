@@ -529,6 +529,24 @@
           <div class="seg" id="opt-tempLimit"></div>
           <p class="opt-help" id="opt-tempLimit-help">A GPU that gets this hot pauses until it is 10 °C cooler, then carries on. Off leaves it to the GPU's own protection.</p>
         </fieldset>
+        <fieldset class="opt-choice" id="opt-guard-when" aria-describedby="opt-searchWhen-help" hidden>
+          <legend>When to search</legend>
+          <div class="seg" id="opt-searchWhen">
+            <input type="radio" name="searchWhen" id="opt-searchWhen-always" value="always"><label for="opt-searchWhen-always">Always</label>
+            <input type="radio" name="searchWhen" id="opt-searchWhen-away" value="away"><label for="opt-searchWhen-away">When I'm away</label>
+            <input type="radio" name="searchWhen" id="opt-searchWhen-hours" value="hours"><label for="opt-searchWhen-hours">Set hours</label>
+          </div>
+          <div class="opt-sub" id="opt-away" hidden>
+            <span class="opt-sub-label" id="opt-awayMinutes-label">After no keyboard or mouse use for</span>
+            <div class="seg" id="opt-awayMinutes" role="radiogroup" aria-labelledby="opt-awayMinutes-label"></div>
+          </div>
+          <div class="opt-sub" id="opt-hours" hidden>
+            <label class="opt-sub-label" for="opt-hoursFrom">From</label> <input type="time" id="opt-hoursFrom" required>
+            <label class="opt-sub-label" for="opt-hoursTo">to</label> <input type="time" id="opt-hoursTo" required>
+          </div>
+          <p class="opt-help" id="opt-searchWhen-help">At other times the search pauses, and it carries on where it was. Nothing is lost.
+            <span id="opt-hours-help" hidden>The hours can run past midnight, like 23:00 to 07:00.</span></p>
+        </fieldset>
         <p class="opt-now" id="opt-guard-now" hidden></p>
         <fieldset class="opt-choice" aria-describedby="opt-gpuLoad-help">
           <legend>Default GPU load</legend>

@@ -21,6 +21,8 @@ const { NativeEngine } = require('./native');
 const canVanity = (g) => (g.backend || 'cuda') === 'cuda';
 const VANITY_NEEDS_CUDA = 'The vanity address search needs an NVIDIA GPU (CUDA). This computer\'s GPUs run the puzzle search through Vulkan, which has no vanity search yet.';
 const clampDuty = (n) => (Number.isInteger(n) && n >= 1 && n <= 100 ? n : 100);
+// the reasons a GPU can be held off (electron/power-guard.js): on battery, outside search hours, someone using the computer, too hot
+const HOLDS = ['battery', 'hours', 'active', 'heat'];
 
 // Asks the worker which devices it can use. Never throws: on any failure it reports device 0 only, or, with
 // strict, no device at all (discoverDevices: a worker that finds no GPU must not invent one).
@@ -170,7 +172,7 @@ class EnginePool extends EventEmitter {
       const s = settings[key] || {};
       return { ...d, key, enabled: typeof s.enabled === 'boolean' ? s.enabled : d.defaultEnabled !== false, duty: Number.isInteger(s.duty) ? clampDuty(s.duty) : null,
                engine: null, state: 'off', error: null, rate: 0, total: 0n, last: 0n, running: false, sensors: null,
-               hold: null, paused: false };   // hold: 'battery' | 'heat' | null, held off by the power guard (setHolds); paused: a kangaroo held in place
+               hold: null, paused: false };   // hold: 'battery' | 'hours' | 'active' | 'heat' | null, held off by the power guard (setHolds); paused: a kangaroo held in place
     });
     this.kind = null;          // 'puzzle' | 'vanity' | null, like NativeEngine
     this.session = null;       // { kind, params } of the running search
@@ -268,15 +270,15 @@ class EnginePool extends EventEmitter {
     this._emitStats(true);
   }
 
-  // A hold (electron/power-guard.js: on battery, or too hot) stops a GPU's work for now and starts it again when the hold
+  // A hold (electron/power-guard.js: on battery, outside search hours, someone using the computer, or too hot) stops a GPU's work for now and starts it again when the hold
   // lifts. A kangaroo search is paused in place instead (NativeEngine.pause): its herd stays in GPU memory, because a
   // fresh herd would lose every walk since its last distinguished point, which on a big puzzle is nearly all of them. Unlike switching a GPU off, nothing is saved and the search goes on: with the other GPUs, or, if every GPU is
-  // held, it waits. holds = { [gpu index]: 'battery' | 'heat' | null }; a GPU not named keeps its hold.
+  // held, it waits. holds = { [gpu index]: one of HOLDS | null }; a GPU not named keeps its hold.
   setHolds(holds = {}) {
     let changed = false;
     for (const g of this.gpus) {
       if (!(g.index in holds)) continue;
-      const r = holds[g.index] === 'battery' || holds[g.index] === 'heat' ? holds[g.index] : null;
+      const r = HOLDS.includes(holds[g.index]) ? holds[g.index] : null;
       if (r === g.hold) continue;
       g.hold = r; changed = true;
       if (r && g.engine && g.running && !g.paused) {

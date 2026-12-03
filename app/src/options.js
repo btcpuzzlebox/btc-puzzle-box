@@ -52,6 +52,18 @@ function buildTempLimits(s) {
   }
 }
 
+function buildAwayMinutes(s) {
+  const box = $("opt-awayMinutes");
+  if (box.childElementCount || !Array.isArray(s.awayChoices)) return;
+  for (const n of s.awayChoices) {
+    const id = `opt-awayMinutes-${n}`;
+    const input = Object.assign(document.createElement("input"), { type: "radio", name: "awayMinutes", id, value: String(n) });
+    const label = Object.assign(document.createElement("label"), { htmlFor: id, textContent: `${n} min` });
+    input.addEventListener("change", () => { if (input.checked) change("awayMinutes", n); });
+    box.append(input, label);
+  }
+}
+
 function buildGpuModes(s) {
   const sel = $("opt-gpuMode");
   if (sel.options.length || !s.gpuModes.length) return;
@@ -64,12 +76,18 @@ async function render(s) {
   buildGpuLoad(s);
   buildGpuModes(s);
   buildTempLimits(s);
+  buildAwayMinutes(s);
   for (const k of CHECKS) $(`opt-${k}`).checked = !!s[k];
 
   // the power guard: native engine only; what it is holding back right now, in one line
-  $("opt-guard-battery").hidden = $("opt-guard-heat").hidden = !s.guardAvailable;
+  $("opt-guard-battery").hidden = $("opt-guard-heat").hidden = $("opt-guard-when").hidden = !s.guardAvailable;
   $("opt-pauseOnBattery").disabled = busy;
   for (const r of document.querySelectorAll('input[name="tempLimit"]')) { r.checked = Number(r.value) === s.tempLimit; r.disabled = busy; }
+  for (const r of document.querySelectorAll('input[name="searchWhen"]')) { r.checked = r.value === s.searchWhen; r.disabled = busy; }
+  for (const r of document.querySelectorAll('input[name="awayMinutes"]')) { r.checked = Number(r.value) === s.awayMinutes; r.disabled = busy; }
+  $("opt-away").hidden = s.searchWhen !== "away";
+  $("opt-hours").hidden = $("opt-hours-help").hidden = s.searchWhen !== "hours";
+  for (const k of ["hoursFrom", "hoursTo"]) { $(`opt-${k}`).value = s[k] || ""; $(`opt-${k}`).disabled = busy; }
   $("opt-guard-now").hidden = !(s.guardAvailable && s.guardNote);
   $("opt-guard-now").textContent = s.guardNote ? `Right now: ${s.guardNote}.` : "";
 
@@ -136,6 +154,9 @@ function init() {
   $("opts-form").addEventListener("submit", (e) => e.preventDefault());
   for (const k of CHECKS) $(`opt-${k}`).addEventListener("change", (e) => change(k, e.target.checked));
   for (const r of document.querySelectorAll('input[name="engine"]')) r.addEventListener("change", () => { if (r.checked) change("engine", r.value); });
+  for (const r of document.querySelectorAll('input[name="searchWhen"]')) r.addEventListener("change", () => { if (r.checked) change("searchWhen", r.value); });
+  // a time field changes on every typed digit: save it once it is left, and only a complete time
+  for (const k of ["hoursFrom", "hoursTo"]) $(`opt-${k}`).addEventListener("change", (e) => { if (/^\d\d:\d\d$/.test(e.target.value) && e.target.value !== state?.[k]) change(k, e.target.value); });
   $("opt-gpuMode").addEventListener("change", (e) => change("gpuMode", e.target.value));
   $("opt-gpuDiagnostics").addEventListener("click", () => api.gpuDiagnostics().catch((e) => message(String(e && e.message || e))));
   $("opt-go-payout").addEventListener("click", () => {

@@ -404,6 +404,10 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .seg input:checked + label { background: var(--accent); color: var(--ink); }
 .seg input:focus-visible + label { outline: 2px solid var(--text); outline-offset: -3px; }
 .opt-choice > .opt-help { margin-top: 10px; }
+.opt-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 12px; }
+.opt-sub[hidden] { display: none; }
+.opt-sub-label { font-size: 14px; color: var(--soft); }
+.opt-sub input[type="time"] { padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: var(--r-ctl); background: var(--sunk); color: var(--text); font: 600 14px/1 var(--font-body); font-variant-numeric: tabular-nums; }
 .opt-webgpu { display: grid; gap: 8px; justify-items: start; padding: 16px 0 0; }
 .opt-webgpu[hidden] { display: none; }
 #opt-gpuMode-box { padding-top: 0; }
@@ -499,5 +503,5 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .live-col .gpu-name { white-space: normal; overflow-wrap: anywhere; }   /* half width: wrap the GPU's name instead of cutting it */
 
 /* power guard: a GPU held off on battery or while it cools down */
-.gpu-state[data-state="hold-battery"], .gpu-state[data-state="hold-heat"] { color: var(--accent); background: rgba(240, 180, 60, 0.12); }
+.gpu-state[data-state^="hold-"] { color: var(--accent); background: rgba(240, 180, 60, 0.12); }
 #opt-guard-now { margin: 10px 0 0; }

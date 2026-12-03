@@ -10,6 +10,10 @@ const DEFAULTS = {
   keepAwake: true,        // block system suspend while searching
   pauseOnBattery: true,   // power guard: GPUs hold off while on battery (native engine)
   tempLimit: 85,          // power guard: a GPU at this many °C holds until 10 °C cooler; 0 = off
+  searchWhen: 'always',   // power guard: 'always' | 'away' (no input for awayMinutes) | 'hours' (hoursFrom to hoursTo)
+  awayMinutes: 5,         // 2 | 5 | 15 | 30
+  hoursFrom: 1380,        // search window, minutes after midnight, local time (23:00 to 07:00)
+  hoursTo: 420,
   port: 0,                // preferred local port (keeps the app's localStorage origin stable)
   trayHintShown: false,
   engine: 'auto',         // 'auto' | 'native' | 'webgpu'

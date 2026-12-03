@@ -120,6 +120,17 @@ test('power guard holds: a held GPU stops and rejoins when the hold lifts; nothi
   assert.equal(pool.gpuList()[1].hold, null);
 });
 
+test('the When to search holds (outside hours, computer in use) stop a GPU like the others; an unknown reason is no hold', async () => {
+  const { pool, engines } = mk();
+  await pool.start(); await tick();
+  pool.startSearch(P);
+  assert.equal(pool.setHolds({ 0: 'hours', 1: 'active' }), true);
+  assert.deepEqual(pool.gpuList().slice(0, 2).map((g) => g.hold), ['hours', 'active']);
+  assert.equal(engines[0].calls.at(-1)[0], 'stop');
+  pool.setHolds({ 0: 'nap' });
+  assert.equal(pool.gpuList()[0].hold, null, 'not a known reason');
+});
+
 test('every GPU held (on battery): the search waits; Stop ends it at once; a new search starts nowhere until the hold lifts', async () => {
   const { pool, engines, last } = mk();
   await pool.start(); await tick();

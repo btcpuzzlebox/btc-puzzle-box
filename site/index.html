@@ -109,6 +109,17 @@
   </dl>
 </section>
 
+<section id="shortcuts" class="sec" aria-labelledby="shortcuts-title">
+  <h2 id="shortcuts-title">Why there is no shortcut</h2>
+  <p class="lede">Tools and posts that promise to find a puzzle key faster turn up all the time. For puzzles whose public key is not known, none of them can work.</p>
+  <dl class="rows">
+    <div><dt>Matching the address's first characters</dt><dd>An address is a hash of the public key, and a hash scrambles everything: change one bit of the key and the whole address changes. A key whose address starts like the puzzle's is no nearer the real key than any other. Each match is luck, and it points nowhere.</dd></div>
+    <div><dt>A lookup table of keys</dt><dd>Puzzle #71 has 2<sup>70</sup> keys. Even at 20 bytes an entry, a table of them is about 24 zettabytes, roughly a billion 24 TB hard drives. Filling it means checking every key once, which is more work than the search it was meant to replace. Rainbow tables save space, not that work, and they only pay off when cracking many targets, while here each range holds one key.</dd></div>
+    <div><dt>Patterns in solved keys</dt><dd>The keys already found look random inside their ranges, with nothing that points to the next one. The app treats the key as equally likely to be anywhere in the range.</dd></div>
+    <div><dt>When there is a shortcut</dt><dd>Puzzles #135 to #160 have their public key on chain, and with it Pollard's kangaroo needs about the square root of the range in steps. The app uses it for those puzzles. It still means tens of thousands of years for #140 on one GPU.</dd></div>
+  </dl>
+</section>
+
 <section id="install" class="sec" aria-labelledby="install-title">
   <h2 id="install-title">Install</h2>
   <!-- One panel per system. site.js turns the two into a switch, set to the visitor's system; without it both show. -->

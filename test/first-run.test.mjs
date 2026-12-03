@@ -45,7 +45,7 @@ test("the desktop app swaps browser wording for its own; FAQ text fits both", ()
 });
 
 test("the GPU engine did not start: its own card and a restart button (never browser advice)", () => {
-  assert.match(page, /const GPU_STATUS_NATIVE_FAILED = \{\s*title: "The GPU engine didn't start"/);
+  assert.match(read("app/src/gpu-status.js"), /export const GPU_STATUS_NATIVE_FAILED = \{\s*title: "The GPU engine didn't start"/);
   assert.match(page, /if \(desktop && \(NATIVE_ENGINE \|\| nativeFailedEarlier\)\)/);
   assert.match(html, /<button id="gpu-retry" type="button"[^>]*hidden>Restart the app and try again<\/button>/);
   assert.match(pre, /contextBridge\.exposeInMainWorld\('puzzleboxApp', \{\s*restart: \(\) => ipcRenderer\.invoke\('app:restart'\),\s*\}\)/);

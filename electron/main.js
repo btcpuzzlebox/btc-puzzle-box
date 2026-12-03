@@ -11,7 +11,8 @@ const { startServer } = require('./server');
 const { initialStatus, reduceStatus, redact, formatRate, GPU_FAILURE_RE, parseClaimLine, claimNotification } = require('./status');
 const { isValidBitcoinAddress } = require('./address');
 const { EnginePool, discoverDevices, readGpuSensors, readHwmonSensors } = require('./engine-pool');
-const { createPowerGuard, TEMP_LIMITS } = require('./power-guard');
+const { createPowerGuard, TEMP_LIMITS, SEARCH_WHEN, AWAY_MINUTES } = require('./power-guard');
+const { readIdleSeconds } = require('./idle');
 const { KangarooRunner } = require('./kangaroo-runner');
 const { runClaimDrill } = require('./claim-drill');
 const { createClaimStore } = require('./claim-store');
@@ -372,6 +373,7 @@ async function startNativeEngine() {
     applyGuard();
   });
   pollSensors(); setInterval(pollSensors, 3000).unref();
+  pollSchedule(); setInterval(pollSchedule, 5000).unref();
   native.runner = new KangarooRunner({ pool: native.engine, dir: path.join(app.getPath('userData'), 'kangaroo'), log: (l) => console.log(redact(l)) });
   // public-key puzzles: the main process's own copy of the on-chain data (app/src/puzzle-table.js), never the page's
   const kangarooTarget = async (n) => {
@@ -610,20 +612,35 @@ function startExplorerNet() {
   ipcMain.on('net:explorer-abort', (e, id) => { if (trusted(e)) try { explorers.abort(key(e, id)); } catch { /* bad id: nothing to end */ } });
 }
 
-// ---------------------------------------------------------------- power guard (battery and heat)
-// Which GPUs hold off searching right now: all of them on battery, a hot one until it is 10 °C cooler. The engine pool
-// stops a held GPU's work and starts it again when the hold lifts; the search goes on. Native engine only (CUDA and Vulkan GPUs).
-const guard = createPowerGuard({ pauseOnBattery: cfg.pauseOnBattery, tempLimit: cfg.tempLimit });
+// ---------------------------------------------------------------- power guard (battery, when to search, heat)
+// Which GPUs hold off searching right now: all of them on battery, outside the search hours or while someone uses the
+// computer (When to search), a hot one until it is 10 °C cooler. The engine pool stops a held GPU's work and starts it
+// again when the hold lifts; the search goes on. Native engine only (CUDA and Vulkan GPUs).
+const guard = createPowerGuard({ pauseOnBattery: cfg.pauseOnBattery, tempLimit: cfg.tempLimit, searchWhen: cfg.searchWhen,
+  awayMinutes: cfg.awayMinutes, hoursFrom: cfg.hoursFrom, hoursTo: cfg.hoursTo });
 let onBattery = false;
+let idleSeconds = null;   // seconds without keyboard or mouse input (electron/idle.js), read only for "away"
+const minuteOfDay = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const batteryPause = () => useNative && cfg.pauseOnBattery && onBattery;
+// When to search: the idle time and the clock, every 5 s and on a change of the setting, only while it needs them
+function pollSchedule() {
+  const when = guard.settings().searchWhen;
+  if (when === 'hours') applyGuard();
+  else if (when === 'away') readIdleSeconds({ electronIdle: () => powerMonitor.getSystemIdleTime() }).then((s) => { idleSeconds = s; applyGuard(); });
+}
 function applyGuard() {
   if (!native.engine) return;
   const temps = Object.fromEntries(native.engine.gpuList().map((g) => [g.index, g.sensors && typeof g.sensors.tempC === 'number' ? g.sensors.tempC : null]));
-  if (native.engine.setHolds(guard.decide({ onBattery, temps }))) refresh();
+  if (native.engine.setHolds(guard.decide({ onBattery, temps, idleSeconds, minuteOfDay: minuteOfDay() }))) refresh();
 }
 // what the tray says while the guard holds GPUs back (null: nothing held)
 function guardText() {
   if (batteryPause()) return 'Paused: on battery (carries on when the charger is back)';
+  const held = native.engine ? native.engine.gpuList().map((g) => g.hold) : [];
+  const w = guard.settings();
+  if (held.includes('hours')) return `Waiting: searches from ${hhmm(w.hoursFrom)} to ${hhmm(w.hoursTo)}`;
+  if (held.includes('active')) return `Waiting: searches after ${w.awayMinutes} minutes with no keyboard or mouse use`;
   const hot = native.engine ? native.engine.gpuList().filter((g) => g.hold === 'heat') : [];
   if (!hot.length) return null;
   return `Cooling down: ${hot.map((g) => `GPU ${g.index}${g.sensors && g.sensors.tempC != null ? ` at ${g.sensors.tempC} °C` : ''}`).join(', ')}`;
@@ -644,6 +661,8 @@ function settingsState() {
   return {
     autoStartSearch: !!cfg.autoStartSearch, startHidden: !!cfg.startHidden, launchAtLogin: loginAutostartOn(), keepAwake: !!cfg.keepAwake,
     pauseOnBattery: guard.settings().pauseOnBattery, tempLimit: guard.settings().tempLimit, tempLimits: TEMP_LIMITS,
+    searchWhen: guard.settings().searchWhen, awayMinutes: guard.settings().awayMinutes, awayChoices: AWAY_MINUTES,
+    hoursFrom: hhmm(guard.settings().hoursFrom), hoursTo: hhmm(guard.settings().hoursTo),
     guardAvailable: useNative, onBattery, guardNote: useNative ? guardText() : null,
     gpuLoad: cfg.throttle, gpuLoads: GPU_LOADS, gpuLoadLive: useNative,
     engine: savedEngine(), engineRunning: useNative ? 'native' : 'webgpu', engineFixed: !!process.env.PUZZLEBOX_ENGINE,
@@ -666,6 +685,26 @@ async function changeSetting(key, value) {
       if (!(value === 0 || TEMP_LIMITS.includes(value))) throw new Error('tempLimit: not one of the offered values');
       cfg.tempLimit = guard.configure({ tempLimit: value }).tempLimit; save(); applyGuard();
       break;
+    case 'searchWhen':
+      if (!SEARCH_WHEN.includes(value)) throw new Error('searchWhen: not one of the offered values');
+      cfg.searchWhen = guard.configure({ searchWhen: value }).searchWhen; save();
+      idleSeconds = null;
+      if (cfg.searchWhen === 'away') pollSchedule(); else applyGuard();   // "away" judges on a fresh idle reading, not on none
+      break;
+    case 'awayMinutes':
+      if (!AWAY_MINUTES.includes(value)) throw new Error('awayMinutes: not one of the offered values');
+      cfg.awayMinutes = guard.configure({ awayMinutes: value }).awayMinutes; save(); applyGuard();
+      break;
+    case 'hoursFrom': case 'hoursTo': {
+      const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(value));
+      if (!m) throw new Error(`${key}: expected a time like 23:00`);
+      const minute = Number(m[1]) * 60 + Number(m[2]);
+      const other = guard.settings()[key === 'hoursFrom' ? 'hoursTo' : 'hoursFrom'];
+      if (minute === other) throw new Error('The search hours need a start and an end that differ.');
+      const g = guard.configure({ [key]: minute });
+      cfg.hoursFrom = g.hoursFrom; cfg.hoursTo = g.hoursTo; save(); applyGuard();
+      break;
+    }
     case 'gpuLoad':
       if (!GPU_LOADS.includes(value)) throw new Error('gpuLoad: not one of the offered values');
       cfg.throttle = value; save();

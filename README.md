@@ -101,6 +101,10 @@ Tray menu: show/hide, status, vanity search, claim drill and claim key, Options�
   temperature limit (75, 80, 85 or 90 °C; 85 by default) pauses until it is 10 °C cooler. The search itself goes on,
   so nothing is lost: a kangaroo search is held in place, its kangaroos waiting in GPU memory, and carries on from
   where it was; the GPU list says "Paused: on battery" or "Cooling down", and so does the tray.
+- **When to search** (native engine, Options): *Always* (the default), *When I'm away* (every GPU waits while the
+  computer is in use and searches after 2, 5, 15 or 30 minutes with no keyboard or mouse input; on Ubuntu the idle time
+  comes from GNOME's idle monitor as well as Electron's), or *Set hours* (one daily window, such as 23:00 to 07:00).
+  It pauses the same way as the battery guard, so nothing is lost; the GPU list says "Waiting".
 - **Launch at login** uses Windows' own login item, and on Ubuntu writes `~/.config/autostart/btc-puzzle-box.desktop`
   (it starts hidden).
 - **If a key is found** the window is raised and a critical notification is shown. Quit asks
@@ -154,6 +158,19 @@ picked. Native engine only (CUDA or Vulkan).
   It is honest: #140 on one laptop GPU is on the order of 70,000 years.
 - `npm run kangaroo:proof` runs the same main-process code on solved puzzle #75 (~2^37.5 jumps on average; one run on
   an RTX 4050 found the key in 393 s, at 94% of the expected work) and checks that the key it finds gives #75's address.
+
+## Why there is no shortcut
+
+For the puzzles whose public key is not known (#71-#120 here), every key has to be tried. The usual shortcuts fail:
+
+- **Matching the address's first characters.** An address is a hash of the public key; change one bit of the key and
+  the whole address changes. A key whose address starts like the puzzle's is no nearer the real key than any other.
+- **A lookup table.** #71 has 2^70 keys: at 20 bytes an entry that is about 24 zettabytes (a billion 24 TB drives), and
+  filling it means checking every key once, more work than the search itself. Rainbow tables save space, not that
+  work, and pay off only across many targets; each range here holds one key.
+- **Patterns in solved keys.** The keys found so far look random inside their ranges. The app treats the key as
+  uniform in the range.
+- **The real shortcut** needs the public key: that is the kangaroo search above, for #135-#160.
 
 ## Each install is its own
 
