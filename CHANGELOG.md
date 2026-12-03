@@ -4,8 +4,13 @@ What changed in each release, for people who use the app. The release script (`n
 section for the version it releases as the GitHub release notes, so write it before releasing: rename *Unreleased* to
 the version number.
 
-## Unreleased
+## 4.33.1
 
+A security and bug-fix release.
+
+- **Security:** the build tools were updated to patched versions of tar, minimatch and cross-spawn, which had
+  published security advisories. These are only used to build the installers: none of them ship inside the app, and
+  `npm audit` now reports no known vulnerabilities.
 - A block explorer that stops answering no longer stays stuck until the app is restarted. A connection to
   mempool.space could stall, and every later lookup on it (balances, a puzzle switch, the solved watch, a claim's
   live outputs and fee) then hung until it timed out. Now the app drops a stalled connection to that explorer and the
