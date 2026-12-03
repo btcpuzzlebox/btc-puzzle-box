@@ -102,7 +102,7 @@ export const captureUtxos = async (address, { storage, fetchFn, now = () => Date
 export const choosePuzzle = async (n, { storage, fetchFn, bundled = () => [], onTry } = {}) => {
   const address = PUZZLES.has(n) ? PUZZLES.get(n).address : undefined;
   if (!address) return { ok: false, why: `Puzzle #${n} is not in the list.` };
-  if (!bundled(address).length) {
+  if (!PUZZLES.get(n).practice && !bundled(address).length) {   // a practice puzzle is never claimed: no outputs needed
     const cap = await captureUtxos(address, { storage, fetchFn, onTry });
     if (!cap.ok) return { ok: false, why: `Could not fetch and verify the prize outputs of puzzle #${n} (${cap.note}). It needs a connection to switch; nothing was changed.` };
   }

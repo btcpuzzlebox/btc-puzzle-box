@@ -22,9 +22,28 @@ function saveFoundKey(dir, privHex, now = new Date()) {
 // key found becomes a claim record with that context at once, before the page hears of it. A later edit of the payout
 // field changes nothing; a hit just after a Stop still has its context.
 function setupNative({ ipcMain, engine, getWebContents, isTrustedUrl, userDataDir, runner = null, kangarooTarget = null, onHit = () => {}, log = () => {},
-                       claims = null, puzzleAddress = async () => null, isValidAddress = () => false }) {
+                       claims = null, puzzleAddress = async () => null, isValidAddress = () => false, practiceTarget = async () => null }) {
   let context = null;   // { puzzle, address, payout } of the last search started
+  // The practice puzzle (already solved) is searched like any other, but never claimed. Its target and range come from the
+  // main process's own table, and a search is only practice if it searches exactly those. A key found is told apart by
+  // its value: the practice range holds no prize puzzle's key, so a late hit is never taken for the other search's.
+  let practice = null;
+  const isPracticeKey = (priv) => {
+    if (!practice || !/^[0-9a-f]{1,64}$/i.test(priv)) return false;
+    const k = BigInt(`0x${priv}`);
+    return k >= practice.start && k <= practice.end;
+  };
   const arm = async (o, source) => {
+    const p = Number.isInteger(o.puzzle) ? await practiceTarget(o.puzzle) : null;
+    if (p) {
+      const same = (hex, v) => /^[0-9a-f]{1,64}$/i.test(String(hex)) && BigInt(`0x${hex}`) === v;
+      if (source !== 'scan' || String(o.pkh).toLowerCase() !== p.pkh || !same(o.rangeStart, p.start) || !same(o.rangeEnd, p.end)) {
+        throw new Error('invalid parameters: not the practice puzzle\'s target and range');
+      }
+      if (claims && (typeof o.payout !== 'string' || !isValidAddress(o.payout.trim()))) throw new Error('a valid payout address is required');
+      practice = p;   // no claim context: the last real search keeps its own
+      return;
+    }
     if (!claims) return;
     if (!Number.isInteger(o.puzzle)) throw new Error('invalid parameters: puzzle');
     if (typeof o.payout !== 'string' || !isValidAddress(o.payout.trim())) throw new Error('a valid payout address is required');
@@ -37,7 +56,8 @@ function setupNative({ ipcMain, engine, getWebContents, isTrustedUrl, userDataDi
     if (m.ev === 'dp' || m.ev === 'kready') return;   // kangaroo internals: the runner handles them; the page gets 'kstats'
     if (m.ev === 'hit') {
       // each step on its own: one failing must not skip the next
-      if (claims && context) {
+      if (isPracticeKey(String(m.priv))) log('practice puzzle: key found, claiming is disabled');
+      else if (claims && context) {
         try { const r = claims.onHit(String(m.priv), { ...context, source: m.kind === 'kangaroo' ? 'kangaroo' : 'scan' }); log(`claim in progress: ${r.id}`); }
         catch (e) { log(`could not write the claim record: ${e.message}`); }
       } else if (claims) log('a key was found with no search context; the page will start its claim');

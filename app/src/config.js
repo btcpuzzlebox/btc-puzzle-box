@@ -16,6 +16,7 @@ export const selectedPuzzle = (storage = typeof window !== "undefined" ? window.
 export const PUZZLE_NUMBER = selectedPuzzle();
 export const TARGET_ADDRESS = PUZZLES.get(PUZZLE_NUMBER).address;
 export const SEARCH_METHOD = PUZZLES.get(PUZZLE_NUMBER).method;   // "scan" | "kangaroo"
+export const PRACTICE = !!PUZZLES.get(PUZZLE_NUMBER).practice;   // already solved: no prize, no claim
 export const [RANGE_START, RANGE_END] = puzzleRange(PUZZLE_NUMBER);
 
 

@@ -389,7 +389,7 @@ async function startNativeEngine() {
     getWebContents: () => (win && !win.isDestroyed() ? win.webContents : null),
     isTrustedUrl: (u) => u.startsWith(`${web.origin}/`),
     userDataDir: app.getPath('userData'),
-    claims, puzzleAddress, isValidAddress: isValidBitcoinAddress,
+    claims, puzzleAddress, practiceTarget, isValidAddress: isValidBitcoinAddress,
     onHit: () => {
       showWindow();
       notify('BTC Puzzle Box: puzzle key found!', 'Open the window now. A private copy of the key was also saved in the app data folder.', 'critical');
@@ -543,11 +543,23 @@ function giveUpClaims() {
   refresh();
 }
 // The puzzle's target address from the main process's own copy of the on-chain table, never from the page.
+const pageModule = (...file) => import(pathToFileURL(path.join(unpackedDir(WEB_ROOT), 'src', ...file)).href);
 let puzzleTable = null;
+async function puzzleEntry(n) {
+  puzzleTable ??= pageModule('puzzle-table.js');
+  return (await puzzleTable).PUZZLES.get(n) || null;
+}
 async function puzzleAddress(n) {
-  puzzleTable ??= import(pathToFileURL(path.join(unpackedDir(WEB_ROOT), 'src', 'puzzle-table.js')).href);
-  const p = (await puzzleTable).PUZZLES.get(n);
+  const p = await puzzleEntry(n);
   return p ? p.address : null;
+}
+// The practice puzzle's target and range (null for every other puzzle): a key found there is never claimed.
+async function practiceTarget(n) {
+  const p = await puzzleEntry(n);
+  if (!p || !p.practice) return null;
+  const [{ puzzleRange }, { decodeP2PKH }] = await Promise.all([pageModule('puzzles.js'), pageModule('reference', 'base58.js')]);
+  const [start, end] = puzzleRange(n);
+  return { pkh: Buffer.from(await decodeP2PKH(p.address)).toString('hex'), start, end };
 }
 function startClaims() {
   // the preload asks which bridges to expose (the window only ever loads the app's own page: will-navigate checks it)
@@ -583,6 +595,7 @@ function startClaims() {
   handle('claim:begin', async (o) => {
     if (!o || !/^[0-9a-f]{1,64}$/i.test(String(o.priv).replace(/^0x/i, ''))) throw new Error('claim: bad private key');
     if (!Number.isInteger(o.puzzle)) throw new Error('claim: bad puzzle');
+    if (await practiceTarget(o.puzzle)) throw new Error('claim: a practice puzzle is never claimed');
     const payout = String(o.payout || '').trim();
     if (!isValidBitcoinAddress(payout)) throw new Error('a valid payout address is required');
     const address = await puzzleAddress(o.puzzle);

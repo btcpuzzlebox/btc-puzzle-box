@@ -105,10 +105,12 @@
       <label for="puzzle-select" class="field-label">Puzzle to search</label>
       <select id="puzzle-select" aria-describedby="puzzle-pick-note"></select>
       <p id="puzzle-pick-note" class="field-help" role="status" aria-live="polite"></p>
+      <!-- The practice puzzle only (puzzle-picker.js): it stays up as long as that puzzle is chosen. -->
+      <p id="practice-warning" class="practice-warning" role="note" hidden></p>
     </div>
     <div class="prize" id="prize-amount">7.1 BTC</div>
-    <div class="prize-sub">sits in a wallet built to be cracked.</div>
-    <p class="lede">Free, no account. Find the key that opens it and the whole prize is yours.</p>
+    <div class="prize-sub" data-practice="left in a puzzle that is already solved.">sits in a wallet built to be cracked.</div>
+    <p class="lede" data-practice="Search it like any other puzzle. Claiming is disabled.">Free, no account. Find the key that opens it and the whole prize is yours.</p>
 
 
     <details class="explainer">
@@ -215,8 +217,8 @@
     <section id="disclosure">
       <div id="disclosure-block">
         <h2 class="disc-title">Where the prize goes</h2>
-        <div class="disc-row"><span>You get</span><strong>the whole prize, minus the network fee</strong></div>
-        <p class="disc-fine">One transaction, signed here and sent privately (never through the public mempool), pays everything to your payout address.</p>
+        <div class="disc-row"><span>You get</span><strong data-practice="nothing: claiming is disabled">the whole prize, minus the network fee</strong></div>
+        <p class="disc-fine" data-practice="This puzzle is already solved. A key found here is shown and saved, but no transaction is signed or sent.">One transaction, signed here and sent privately (never through the public mempool), pays everything to your payout address.</p>
         <!-- What is already taken care of, as check lines (claim-setup.js: the backup copy; main.js: the last claim drill).
              Each line shows only where it applies, so in a browser the list stays hidden. -->
         <ul id="claim-checks" class="checks" hidden>
@@ -350,7 +352,7 @@
         <span class="race-val" style="color:var(--second)">~4 months</span>
       </div>
     </div>
-    <p class="odds-tag">Terrible odds. Real Bitcoin. Someone still has to win.</p>
+    <p class="odds-tag" data-practice="Good odds this time, and no Bitcoin: the puzzle is already solved.">Terrible odds. Real Bitcoin. Someone still has to win.</p>
   </div>
 </section>
 

@@ -10,6 +10,10 @@ A desktop app that searches the Bitcoin puzzles on the user's GPU and, if it fin
 The moment a search finds a puzzle's private key. On screen it is always "key found".
 _Avoid_: Hit (on screen), solved (that means someone else took the prize)
 
+**Practice puzzle**:
+A puzzle that is already solved, searched like any other to see a search find its key, with claiming disabled: it never leads to a claim. Puzzle #39 is the only one.
+_Avoid_: Test puzzle, demo, claim drill (that is the offline check of the claim code)
+
 **Payout address**:
 The user's own Bitcoin address that receives the whole prize.
 _Avoid_: Destination, target wallet, wallet

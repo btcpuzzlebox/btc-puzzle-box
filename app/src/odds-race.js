@@ -16,12 +16,19 @@ const $ = (id) => document.getElementById(id);
 // The label matters as much as the number. "random search" reads as a shuffle to anyone who knows
 // the distinction, and a shuffle is exactly the search for which N/2 would have been right.
 // Derivation, Monte Carlo and the objections that were checked: docs/eta-median-correction.md.
+// Under a day: hours, minutes or seconds (only the practice puzzle and a million GPUs get this short).
+export const shortTime = (sec) => {
+  if (sec >= 3600) return `~${Math.round(sec / 3600)} h`;
+  if (sec >= 60) return `~${Math.min(59, Math.round(sec / 60))} min`;
+  return sec >= 1 ? `~${Math.min(59, Math.round(sec))} s` : "<1 s";
+};
+
 export const formatEtaLadder = (rangeBig, rate) => {
   if (!rate || rate <= 0) return "—";
   const medianSec = (Number(rangeBig) / rate) * Math.LN2;
   if (!isFinite(medianSec) || medianSec <= 0) return "—";
   const days = medianSec / 86400;
-  if (days < 1)   return `~${Math.max(1, Math.round(medianSec / 3600))} h`;
+  if (days < 1)   return shortTime(medianSec);
   if (days < 60)  return `~${Math.round(days)} days`;
   const months = days / 30.44;
   if (months < 22) return `~${Math.round(months)} months`;
@@ -78,9 +85,14 @@ export const liveRung = (() => {
       const y = parseFloat(f.dataset.years);
       return isFinite(y) && y > 0 ? widthPct(y) : 0;
     });
+    // times far shorter than #71's would fall off the log scale: shift every bar so the shortest still shows
+    const timed = ws.filter((w, i) => parseFloat(fills[i].dataset.years) > 0);
+    const lift = Math.max(0, 12 - Math.min(12, ...timed));
+    fills.forEach((f, i) => { if (parseFloat(f.dataset.years) > 0) ws[i] += lift; });
     const maxW = Math.max(0, ...ws);
     fills.forEach((f, i) => { f.style.width = (maxW > 0 ? ws[i] / maxW * 100 : 100).toFixed(1) + "%"; });
     const live = $("race-live");
+    if (!live) return;
     // Target slot, with a 3% deadband: a device whose ETA is within 3% of a rung
     // (notably a ~3070 sitting on the reference row's own boundary) counts as tied
     // and keeps its current side, so 5-second rate wobble can't flip the order 4x/s.
@@ -140,5 +152,5 @@ export const liveRung = (() => {
     $("race-live-sub").textContent = $("m-gpu")?.textContent || "unknown";
   };
 
-  return { update, resume, pause };
+  return { update, resume, pause, rescale: () => rescale(0) };
 })();

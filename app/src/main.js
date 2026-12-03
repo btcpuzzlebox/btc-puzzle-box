@@ -30,7 +30,8 @@ import { createSolvedWatch } from "./solved-watch.js";
 import { cachedUtxos } from "./puzzle-select.js";
 import { createCoverage, describeChance, chanceWithin, DAY_S, YEAR_S } from "./coverage.js";
 import { renderLadder } from "./zoom-ladder.js";
-import { PUZZLE_NUMBER, SEARCH_METHOD } from "./config.js";
+import { PUZZLE_NUMBER, SEARCH_METHOD, PRACTICE } from "./config.js";
+import { PRACTICE_PUZZLE } from "./puzzle-table.js";
 import { initKangarooPanel } from "./kangaroo-panel.js";
 import { installExplorerFetch } from "./explorer-fetch.js";
 import { setGpuStatus, GPU_STATUS_NATIVE_FAILED, GPU_STATUS_DESKTOP_NO_GPU, GPU_STATUS_NO_WEBGPU, GPU_STATUS_DEVICE_REFUSED, GPU_STATUS_DEVICE_LOST, GPU_STATUS_COMPILE_FAILED, GPU_STATUS_TIMED_OUT, GPU_STATUS_DIAGNOSTIC, GPU_STATUS_ADRENO, GPU_STATUS_CHECK_FAILED } from "./gpu-status.js";
@@ -220,18 +221,22 @@ const showCoverage = (force = false) => {
   const t = performance.now();
   if (!force && t - coverageDrawnAt < 1000) return;
   coverageDrawnAt = t;
-  const s = coverage.stats(), ch = describeChance(s.fraction);
+  const s = coverage.stats();
+  // The practice range is small enough for random chunks to overlap, so its chance of having turned up is
+  // 1 - e^-(keys/size), not the share. Its chances are large too: they read as percentages ("1 in 1" says nothing).
+  const ch = describeChance(s.fraction), turnedUp = PRACTICE ? describeChance(-Math.expm1(-s.fraction)) : ch;
+  const odds = (c) => (PRACTICE && c.percent !== "0%" ? c.percent : c.oneIn);
   const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
   // this puzzle only, since its record began (the "all puzzles" total under the session counter includes other puzzles)
   const since = new Date(s.since).toLocaleDateString(undefined, { day: "numeric", month: "short", year: new Date(s.since).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
   set("coverage-puzzle", `Puzzle ${PUZZLE_NUMBER} only, since ${since}, every session on this computer`);
   set("cov-keys", fmtBig(s.keys));
   set("cov-frac", ch.percent);
-  set("cov-chance", ch.oneIn);
+  set("cov-chance", odds(turnedUp));
   // what this computer's real speed buys: the plain answer to "what are my chances?"
   if (coverageRate > 0) {
     const day = describeChance(chanceWithin(coverageRate, DAY_S, s.size)), year = describeChance(chanceWithin(coverageRate, YEAR_S, s.size));
-    set("cov-day", day.oneIn); set("cov-year", year.oneIn);
+    set("cov-day", odds(day)); set("cov-year", odds(year));
   }
   set("cov-axis-lo", "0x" + RANGE_START.toString(16));
   set("cov-target", TARGET_ADDRESS);
@@ -278,7 +283,7 @@ try {
 let claimStarted = false;
 const nextOpenPuzzle = () => {
   const b = picker ? picker.balances() : new Map();
-  const open = [...b].filter(([n, sats]) => n !== PUZZLE_NUMBER && typeof sats === "bigint" && sats > 0n).map(([n]) => n).sort((x, y) => x - y);
+  const open = [...b].filter(([n, sats]) => n !== PUZZLE_NUMBER && n !== PRACTICE_PUZZLE && typeof sats === "bigint" && sats > 0n).map(([n]) => n).sort((x, y) => x - y);
   return open.find((n) => n > PUZZLE_NUMBER) ?? open[0] ?? null;
 };
 const onSolved = (e) => {
@@ -1055,7 +1060,8 @@ const wireSearch = () => {
     liveRung.resume();
     lifetime.startSession();
     coverage.startSession();
-    feeTracker.start();
+    // (fee quotes are for the claim only)
+    if (!PRACTICE) feeTracker.start();
     try {
       await coordinator.start({
         rangeStart, rangeEnd, targetAddress, puzzle: PUZZLE_NUMBER, payout: searchPayout,
@@ -1102,6 +1108,14 @@ const wireSearch = () => {
           console.log("=== PRIZE PRIVATE KEY (save this immediately) ===");
           console.log("priv hex:", hex);
           console.log("address:", addr);
+
+          // The practice puzzle: the key is found, shown and saved like any other, but claiming is disabled.
+          if (PRACTICE) {
+            const kept = saveRecoveredKey({ privHex: hex, address: addr }) ? "The key is saved in this browser." : "The key could not be saved in this browser.";
+            const secs = ((performance.now() - startTs) / 1000).toFixed(1);
+            setBanner(`KEY FOUND after ${secs} s: priv=0x${hex} for ${addr}. ${kept} Claiming is disabled: puzzle #${PUZZLE_NUMBER} is already solved, so nothing is signed or sent.`);
+            return;
+          }
 
           if (claimApi) {
             // the main process already holds the record (with the payout address of this search); take it and run it

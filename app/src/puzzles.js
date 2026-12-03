@@ -54,5 +54,9 @@ export const PUZZLE_ADDRESSES = new Map([
   [119, "1GuBBhf61rnvRe4K8zu8vdQB3kHzwFqSy7"],
   [120, "17s2b9ksz5y7abUm92cHwG8jEPCzK3dLnT"],
 ]);
+// Already solved, with no prize: offered only to see a search find its key. Never claimed.
+export const PRACTICE_ADDRESSES = new Map([
+  [39, "122AJhKLEfkFBaGAd84pLp1kfE7xK3GdT8"],
+]);
 export const DEFAULT_PUZZLE = 71;
 export const puzzleRange = (n) => [1n << BigInt(n - 1), (1n << BigInt(n)) - 1n];

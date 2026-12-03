@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { PUZZLE_ADDRESSES, PUZZLE_TXID, DEFAULT_PUZZLE, puzzleRange } from "../app/src/puzzles.js";
 import { selectedPuzzle, SELECTED_PUZZLE_KEY, TARGET_ADDRESS, RANGE_START, RANGE_END } from "../app/src/config.js";
 import { fetchBalance, loadBalances, cachedUtxos, captureUtxos, choosePuzzle, explorerOrder, markExplorer, resetExplorerHealth, EXPLORERS, EXPLORER_PENALTY_MS } from "../app/src/puzzle-select.js";
-import { PUZZLES } from "../app/src/puzzle-table.js";
+import { PUZZLES, PRACTICE_PUZZLE } from "../app/src/puzzle-table.js";
 import { verifyFundingTx, render } from "../scripts/capture-puzzles.mjs";
 import { decodeP2PKH } from "../app/src/reference/base58.js";
 
@@ -164,10 +164,29 @@ test("captureUtxos never throws and reports why", async () => {
 });
 
 test("the table: #71-#120 by scan, #135-#160 by kangaroo with their on-chain public keys", () => {
-  assert.equal(PUZZLES.size, 56);
+  assert.equal(PUZZLES.size, 57);
   assert.equal(PUZZLES.get(71).method, "scan"); assert.equal(PUZZLES.get(120).method, "scan");
   assert.equal(PUZZLES.get(75).method, "scan", "#75 stays a scan puzzle (it is in the 71-120 list)");
   for (const n of [135, 140, 145, 150, 155, 160]) { const p = PUZZLES.get(n); assert.equal(p.method, "kangaroo"); assert.match(p.pubkey, /^0[23][0-9a-f]{64}$/); }
   assert.equal(selectedPuzzle(mem({ [SELECTED_PUZZLE_KEY]: "140" })), 140);
   assert.equal(selectedPuzzle(mem({ [SELECTED_PUZZLE_KEY]: "130" })), 71, "#130 is in neither list");
+});
+
+test("practice puzzle: only #39, a solved scan puzzle whose address matches its published key", async () => {
+  assert.equal(PRACTICE_PUZZLE, 39);
+  assert.deepEqual([...PUZZLES.values()].filter((p) => p.practice).map((p) => p.n), [39]);
+  const p = PUZZLES.get(39);
+  assert.equal(p.method, "scan");
+  const { privToAddress } = await import("../app/src/reference/address.js");
+  const key = 0x4b5f8303e9n, [lo, hi] = puzzleRange(39);
+  assert.ok(key >= lo && key <= hi);
+  assert.equal(await privToAddress(key), p.address);
+  assert.equal(selectedPuzzle({ getItem: () => "39" }), 39);
+});
+
+test("practice puzzle: choosing it needs no prize outputs, as nothing is ever claimed", async () => {
+  const st = new Map();
+  const r = await choosePuzzle(39, { storage: { getItem: (k) => st.get(k) ?? null, setItem: (k, v) => st.set(k, v) },
+    fetchFn: async () => { throw new Error("must not be asked"); } });
+  assert.equal(r.ok, true); assert.equal(r.address, PUZZLES.get(39).address);
 });

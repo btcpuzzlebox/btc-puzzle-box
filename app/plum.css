@@ -224,6 +224,8 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 #puzzle-select:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 #puzzle-pick-note:empty { display: none; }
 #puzzle-pick-note.bad { color: var(--fail); }
+.practice-warning { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: var(--r-ctl); font-size: 13px; font-weight: 600; }
+.practice-warning[hidden] { display: none; }
 
 /* ---- Kangaroo panel (public-key puzzles; the search record is hidden then) ---- */
 #kangaroo-panel { margin-top: 18px; }

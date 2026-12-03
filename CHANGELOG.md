@@ -4,6 +4,13 @@ What changed in each release, for people who use the app. The release script (`n
 section for the version it releases as the GitHub release notes, so write it before releasing: rename *Unreleased* to
 the version number.
 
+## Unreleased
+
+- **Practice puzzle #39**, first in *Puzzle to search*: already solved, and the page says so for as long as it is
+  chosen. It is searched like any other puzzle (payout address, search record, odds, key found and saved), but
+  **claiming is disabled**: nothing is signed or sent. A search takes minutes to find the key (about 13 on a laptop
+  RTX 4050 that was also running another search; it varies a lot).
+
 ## 4.34.0
 
 - **When to search** (Options, native engine): search always, only when you're away from the computer (after 2, 5, 15

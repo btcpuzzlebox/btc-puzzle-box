@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 
 export const PUZZLE_TXID = "08389f34c98c606322740c0be6a7125d9860bb8d5cb182c02f98461e5fa6cd15";
 export const FIRST = 71, LAST = 120;   // 66-70 are solved; above 120 bits the native worker cannot take the range
+export const PRACTICE = 39;   // already solved: offered only to see a search find a key, never claimed
 const KEY1_ADDRESS = "1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH";   // address of private key 1 (compressed), also in the test suite
 const here = path.dirname(fileURLToPath(import.meta.url)), OUT = path.join(here, "..", "app", "src", "puzzles.js");
 
@@ -38,6 +39,10 @@ export const PUZZLE_TXID = "${PUZZLE_TXID}";
 export const PUZZLE_ADDRESSES = new Map([
 ${rows.join("\n")}
 ]);
+// Already solved, with no prize: offered only to see a search find its key. Never claimed.
+export const PRACTICE_ADDRESSES = new Map([
+  [${PRACTICE}, "${outputs[PRACTICE - 1].scriptpubkey_address}"],
+]);
 export const DEFAULT_PUZZLE = 71;
 export const puzzleRange = (n) => [1n << BigInt(n - 1), (1n << BigInt(n)) - 1n];
 `;
@@ -51,5 +56,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (process.argv.includes("--check")) {
     if (fs.readFileSync(OUT, "utf8") !== text) { console.error("app/src/puzzles.js does NOT match the chain"); process.exit(1); }
     console.log(`app/src/puzzles.js matches transaction ${PUZZLE_TXID}`);
-  } else { fs.writeFileSync(OUT, text); console.log(`wrote ${OUT} (puzzles ${FIRST}-${LAST})`); }
+  } else { fs.writeFileSync(OUT, text); console.log(`wrote ${OUT} (puzzles ${FIRST}-${LAST}, practice ${PRACTICE})`); }
 }

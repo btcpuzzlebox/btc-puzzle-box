@@ -129,3 +129,58 @@ test('claims: a record that cannot be written does not stop the safety copy or t
   assert.ok(fs.readdirSync(t.dir).some((f) => f.startsWith('FOUND-KEY-')));
   assert.equal(t.sent.at(-1)[1].ev, 'hit');
 });
+
+// ---- the practice puzzle (#39, already solved): searched like any other, never claimed
+const P39 = { address: '122AJhKLEfkFBaGAd84pLp1kfE7xK3GdT8', pkh: 'b'.repeat(40), start: 1n << 38n, end: (1n << 39n) - 1n };
+const withPractice = () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kp-'));
+  const handlers = {}, sent = [], started = [], logs = [];
+  let hits = 0;
+  const engine = Object.assign(new EventEmitter(), { whenReady: async () => ({}), startSearch: (o) => started.push(o), stopSearch: () => {}, setThrottle: () => {} });
+  const store = createClaimStore({ dir: path.join(dir, 'claims') });
+  const claims = createClaimSupervisor({ store, setTimer: () => null });
+  setupNative({ ipcMain: { handle: (ch, fn) => { handlers[ch] = fn; } }, engine,
+    getWebContents: () => ({ isDestroyed: () => false, send: (...a) => sent.push(a) }),
+    isTrustedUrl: (u) => u.startsWith('http://127.0.0.1:5000/'), userDataDir: dir, log: (l) => logs.push(l), onHit: () => { hits++; },
+    claims, puzzleAddress: async (n) => ({ 39: P39.address, 71: T71 })[n] || null, isValidAddress: (a) => a === PAY,
+    practiceTarget: async (n) => (n === 39 ? { pkh: P39.pkh, start: P39.start, end: P39.end } : null) });
+  const keyFiles = () => fs.readdirSync(dir).filter((f) => f.startsWith('FOUND-KEY-'));
+  return { handlers, sent, started, engine, store, keyFiles, hits: () => hits, good: { senderFrame: { url: 'http://127.0.0.1:5000/' } } };
+};
+const start39 = { rangeStart: P39.start.toString(16), rangeEnd: P39.end.toString(16), pkh: P39.pkh, throttle: 100, puzzle: 39, payout: PAY };
+
+test('practice: Start needs a payout address, like any puzzle', async () => {
+  const t = withPractice();
+  await assert.rejects(async () => t.handlers['native:start'](t.good, { ...start39, payout: '' }), /valid payout address/);
+  await t.handlers['native:start'](t.good, start39);
+  assert.equal(t.started.length, 1);
+});
+
+test('practice: a key found is saved, announced and passed to the page, but makes no claim', async () => {
+  const t = withPractice();
+  await t.handlers['native:start'](t.good, start39);
+  t.engine.emit('event', { ev: 'hit', priv: '4b5f8303e9' });
+  assert.equal(t.store.active().length, 0);
+  assert.equal(t.keyFiles().length, 1);
+  assert.equal(t.hits(), 1);
+  assert.equal(t.sent.at(-1)[1].ev, 'hit');
+});
+
+test('practice: calling a search practice cannot silence a real target', async () => {
+  const t = withPractice();
+  await assert.rejects(async () => t.handlers['native:start'](t.good, { ...start39, pkh: 'a'.repeat(40) }), /practice/);
+  await assert.rejects(async () => t.handlers['native:start'](t.good, { ...start39, rangeEnd: 'f'.repeat(18) }), /practice/);
+  assert.equal(t.started.length, 0);
+});
+
+test('practice: a real key found after a practice run is still claimed in full', async () => {
+  const t = withPractice();
+  await t.handlers['native:start'](t.good, start39);
+  await t.handlers['native:start'](t.good, { ...start71, payout: PAY });
+  t.engine.emit('event', { ev: 'hit', priv: '4c5ce114686a1336e07' });
+  assert.equal(t.store.active()[0].puzzle, 71);
+  assert.equal(t.keyFiles().length, 1); assert.equal(t.hits(), 1);
+  // and a late practice key does not become a claim against #71
+  t.engine.emit('event', { ev: 'hit', priv: '4b5f8303e9' });
+  assert.equal(t.store.active().length, 1);
+});
