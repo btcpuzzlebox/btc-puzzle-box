@@ -4,7 +4,7 @@ What changed in each release, for people who use the app. The release script (`n
 section for the version it releases as the GitHub release notes, so write it before releasing: rename *Unreleased* to
 the version number.
 
-## Unreleased
+## 4.34.0
 
 - **When to search** (Options, native engine): search always, only when you're away from the computer (after 2, 5, 15
   or 30 minutes with no keyboard or mouse use), or only between set hours, like 23:00 to 07:00. Outside those times
