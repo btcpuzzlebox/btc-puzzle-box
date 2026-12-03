@@ -1,7 +1,10 @@
-// scripts/release.mjs: the checks before a release starts. The release itself (build, sign, push) is not run here.
+// scripts/release.mjs: the checks before a release starts, and emptying dist/. The release itself (build, sign, push) is not run here.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { preflight, releaseNotes } from "../scripts/release.mjs";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { preflight, releaseNotes, clearDist } from "../scripts/release.mjs";
 
 // a fake shell: the answers of a repo that is ready to release, with overrides
 const shell = (over = {}) => (cmd, args) => {
@@ -44,4 +47,24 @@ test("the release notes are the version's CHANGELOG section; without one, it ref
   assert.equal(releaseNotes("## 4.30.0\n\n## 4.29.0\n- x\n", "4.30.0"), null, "an empty section is no notes");
   const no = preflight({ version: "4.30.0", current: "4.29.0", sh: shell({ "git tag --list v4.30.0": "" }), exists: () => true, changelog: () => NOTES });
   assert.ok(no.some((n) => /CHANGELOG\.md has no "## 4\.30\.0" section/.test(n)));
+});
+
+test("a trial build (--build-only) needs no release notes and no clean tree; everything else still counts", () => {
+  const dirty = shell({ "git status --porcelain --untracked-files=no": " M app/index.html", "git tag --list v4.30.0": "" });
+  assert.deepEqual(preflight({ version: "4.30.0", current: "4.29.0", sh: dirty, buildOnly: true, exists: () => true, changelog: () => NOTES }), []);
+  const no = preflight({ version: "4.30.0", current: "4.29.0", sh: shell({ "git tag --list v4.30.0": "", "which wine": null }), buildOnly: true, exists: () => false, changelog: () => NOTES });
+  for (const re of [/Wine/, /puzzlebox-cuda\.exe is missing/]) assert.ok(no.some((n) => re.test(n)), String(re));
+});
+
+test("dist/ is emptied before a release: older installers and folders go, the folder stays", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "release-dist-"));
+  try {
+    fs.writeFileSync(path.join(dir, "btc-puzzle-box-4.28.0-setup.exe"), "old");
+    fs.mkdirSync(path.join(dir, "linux-unpacked", "resources"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "linux-unpacked", "resources", "app.asar"), "old");
+    clearDist(dir);
+    assert.deepEqual(fs.readdirSync(dir), []);
+    clearDist(path.join(dir, "missing"));
+    assert.ok(fs.existsSync(path.join(dir, "missing")), "a dist/ that isn't there yet is made");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
