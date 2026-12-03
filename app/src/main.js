@@ -243,6 +243,15 @@ const showCoverage = (force = false) => {
   const note = document.getElementById("cov-empty"); if (note) note.hidden = !empty;
 };
 showCoverage(true);
+// "How to read this" in the record's heading opens the note on the bars, and closes it again
+{
+  const btn = document.getElementById("cov-read"), note = document.getElementById("cov-note");
+  btn?.addEventListener("click", () => {
+    note.hidden = !note.hidden;
+    btn.setAttribute("aria-expanded", String(!note.hidden));
+    btn.textContent = note.hidden ? "How to read this" : "Hide";
+  });
+}
 // Public-key puzzles run Pollard's kangaroo: its own panel instead of the search record (jumps are not keys checked).
 const KANGAROO = SEARCH_METHOD === "kangaroo";
 const kangarooPanel = KANGAROO ? initKangarooPanel({ puzzle: PUZZLE_NUMBER, rangeStart: RANGE_START, rangeEnd: RANGE_END }) : null;
@@ -387,6 +396,18 @@ initClaimSetup().then((c) => { claimSetup = c; }).catch((e) => console.warn("cla
 if (NATIVE_ENGINE && typeof window.puzzleboxNative.claimDrill === "function") {
   const box = document.getElementById("drill"), btn = document.getElementById("drill-run"), res = document.getElementById("drill-result"), rep = document.getElementById("drill-report");
   if (box) box.hidden = false;
+  // the check line under "Where the prize goes": the last drill, kept by the main process (cfg.lastDrill)
+  const showDrill = (d) => {
+    const li = document.getElementById("drill-check");
+    if (!li) return;
+    const when = d && d.at ? new Date(d.at).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
+    li.className = !d ? "cc-todo" : d.ok ? "cc-ok" : "cc-bad";
+    li.textContent = !d ? "Claim drill not run yet: run it under Manage backup and drill" : d.ok ? `Claim drill passed on ${when}` : `Claim drill FAILED on ${when}: see Manage backup and drill`;
+    li.hidden = false;
+    for (const id of ["claim-checks", "claim-manage"]) { const e = document.getElementById(id); if (e) e.hidden = false; }
+  };
+  showDrill(null);
+  fetch("/__install.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((i) => { if (i && i.lastDrill) showDrill(i.lastDrill); }).catch(() => {});
   let report = null;
   btn?.addEventListener("click", async () => {
     btn.disabled = true; rep.hidden = true; res.className = "drill-result"; res.textContent = "Running the claim drill…";
@@ -398,6 +419,7 @@ if (NATIVE_ENGINE && typeof window.puzzleboxNative.claimDrill === "function") {
         ? `Passed: ${r.summary}${r.dest ? `, paying ${r.dest}` : " (no payout address set: test addresses used)"}.`
         : `FAILED: ${r.summary}. ${(r.failed || []).slice(0, 2).join(" ") || r.error || ""}`;
       rep.hidden = !report;
+      showDrill({ at: r.at || new Date().toISOString(), ok: !!r.ok });
     } catch (e) { res.className = "drill-result bad"; res.textContent = `The drill could not run: ${e.message}`; }
     finally { btn.disabled = false; }
   });
@@ -439,7 +461,7 @@ let lastClaimLevel = "info";
 const claimStatusLevelRank = (l) => ({ info: 0, success: 1, warn: 2, critical: 3 })[l ?? "info"] ?? 0;
 
 // The payout address problem, said right under the field (not in the banner further down the page); null clears it.
-const PAYOUT_HELP = "Where the prize lands if you win. No wallet? Any wallet app gives you one free.";
+const PAYOUT_HELP = "No wallet? Any wallet app gives you an address for free.";
 const payoutProblem = (msg) => {
   const field = document.getElementById("user-payout-address"), help = document.getElementById("payout-help");
   if (!field || !help) { if (msg) setBanner(msg, true); return; }

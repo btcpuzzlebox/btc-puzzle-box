@@ -79,7 +79,7 @@
 <!-- Search record for the chosen puzzle (this computer, all sessions): keys checked, the chance it would have turned up,
      and where in the range the searched chunks landed. -->
 <section id="coverage" class="hero-map" aria-labelledby="coverage-title">
-  <h2 class="telemetry-title cov-head"><span id="coverage-title">Where you have searched</span><span id="coverage-puzzle" class="tt-brand"></span></h2>
+  <h2 class="telemetry-title cov-head"><span id="coverage-title">Where you have searched</span><span class="cov-side"><span id="coverage-puzzle" class="tt-brand"></span> <button type="button" id="cov-read" class="linklike" aria-expanded="false" aria-controls="cov-note">How to read this</button></span></h2>
   <!-- before the first search on this puzzle: one line instead of an empty bar and five empty figures (main.js) -->
   <p id="cov-empty" class="cov-empty-note" hidden>No search yet. Press Start search and your record builds here: the keys checked, how much of the range that is, and your chance so far.</p>
   <div class="cov-card">
@@ -92,7 +92,7 @@
     </div>
     <div id="cov-ladder" class="cov-ladder" role="img" aria-label="Nothing checked yet"></div>
     <div class="cov-axis"><span id="cov-axis-lo"></span><span class="cov-target">Target address <code id="cov-target"></code></span><span id="cov-axis-hi"></span></div>
-    <p class="field-help" id="cov-note">Each bar is a smaller slice of the range: a thousandth of the bar above, then a millionth, until the keys checked so far, laid end to end, fill a good part of one. The search picks its chunks at random across the whole range.</p>
+    <p class="field-help" id="cov-note" hidden>Each bar is a smaller slice of the range: a thousandth of the bar above, then a millionth, until the keys checked so far, laid end to end, fill a good part of one. The search picks its chunks at random across the whole range.</p>
   </div>
 </section>
 
@@ -100,7 +100,6 @@
 
   <!-- LEFT: prize identity -->
   <div class="pane-left">
-    <div class="eyebrow" id="puzzle-eyebrow">Puzzle 71, funded in 2015, still unsolved</div>
     <!-- Puzzle picker: which puzzle to search. Addresses come from the 2015 puzzle transaction (app/src/puzzles.js). -->
     <div class="puzzle-pick">
       <label for="puzzle-select" class="field-label">Puzzle to search</label>
@@ -109,17 +108,16 @@
     </div>
     <div class="prize" id="prize-amount">7.1 BTC</div>
     <div class="prize-sub">sits in a wallet built to be cracked.</div>
-    <p class="lede">Free, with no account and no deposit. Your graphics card guesses keys; find the one that opens the wallet and the whole prize is yours.</p>
+    <p class="lede">Free, no account. Find the key that opens it and the whole prize is yours.</p>
 
-
-    <div class="steps">
-      <div class="step"><span class="step-n">1</span><span><strong>Paste your address.</strong> It receives the whole prize if you win.</span></div>
-      <div class="step"><span class="step-n">2</span><span><strong>Press Start search.</strong> <span data-desktop="Your graphics card does the work.">Runs in your browser through WebGPU.</span></span></div>
-      <div class="step"><span class="step-n">3</span><span><strong>If it finds the key,</strong> the claim is built here and sent privately to your address.</span></div>
-    </div>
 
     <details class="explainer">
-      <summary>New here? What this actually is</summary>
+      <summary>How it works</summary>
+      <div class="steps">
+        <div class="step"><span class="step-n">1</span><span><strong>Paste your address.</strong> It receives the whole prize if you win.</span></div>
+        <div class="step"><span class="step-n">2</span><span><strong>Press Start search.</strong> <span data-desktop="Your graphics card does the work.">Runs in your browser through WebGPU.</span></span></div>
+        <div class="step"><span class="step-n">3</span><span><strong>If it finds the key,</strong> the claim is built here and sent privately to your address.</span></div>
+      </div>
       <p>Back in 2015 someone locked some Bitcoin in a wallet and published the lock as a public puzzle for anyone to try. The key is one specific number out of a range so huge it is hard to picture. BTC Puzzle Box puts your computer to work guessing numbers, fast, right in this browser tab. Guess the key and the whole prize is yours. The money is real and still unclaimed; how long that takes is in the odds below.</p>
     </details>
   </div>
@@ -172,7 +170,7 @@
     <div class="input-wrap">
       <input id="user-payout-address" type="text" placeholder="bc1q… / 1… / 3…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="payout-help" />
     </div>
-    <p id="payout-help" class="field-help" aria-live="polite">Where the prize lands if you win. No wallet? Any wallet app gives you one free.</p>
+    <p id="payout-help" class="field-help" aria-live="polite">No wallet? Any wallet app gives you an address for free.</p>
 
     <div class="actions">
       <button id="start-search" class="btn-primary" type="button" aria-describedby="start-hint" disabled>Start search</button>
@@ -219,31 +217,42 @@
         <h2 class="disc-title">Where the prize goes</h2>
         <div class="disc-row"><span>You get</span><strong>the whole prize, minus the network fee</strong></div>
         <p class="disc-fine">One transaction, signed here and sent privately (never through the public mempool), pays everything to your payout address.</p>
-        <!-- This install's claim key: where the encrypted backup copy of a claim goes (app/src/claim-setup.js). -->
-        <div id="ckey" class="ckey" hidden>
-          <div class="ckey-line"><span class="ckey-label">Backup copy:</span> <span id="ckey-status"></span> <button id="ckey-toggle" class="linklike" type="button" hidden></button></div>
-          <div id="ckey-setup" class="ckey-setup" hidden>
-            <p><strong>Save a copy of your claim key.</strong> If a key is found, an encrypted copy of the claim (never the key) goes to it, so the claim survives this computer failing. Without the key file nobody can read that copy, you included.</p>
-            <details class="ckey-where"><summary>Where is the key file?</summary><code id="ckey-file"></code><p>Copy it somewhere offline, such as a USB stick or a password manager.</p></details>
-            <p id="ckey-sealed" hidden>On Windows this file is locked to your Windows account, so a copy of the file itself opens nowhere else. Use <strong>Save a copy…</strong>: it writes a copy you can restore on any computer.</p>
-            <button id="ckey-save" class="btn-ghost drill-btn" type="button" hidden>Save a copy…</button>
-            <button id="ckey-ack" class="linklike" type="button">I've copied it myself</button>
-            <span id="ckey-msg" class="ckey-msg" role="status" aria-live="polite"></span>
-          </div>
-          <div id="ckey-copy" class="ckey-copy" hidden></div>
-          <div id="ckey-tools" class="ckey-tools" hidden>
-            <button id="ckey-read" class="linklike" type="button">Check for backup copies</button>
-            <button id="ckey-restore" class="linklike" type="button">Restore a saved key…</button>
-            <span id="ckey-tools-msg" class="ckey-tools-msg" role="status" aria-live="polite"></span>
-            <button id="ckey-report" class="linklike" type="button" hidden>Open report</button>
-          </div>
+        <!-- What is already taken care of, as check lines (claim-setup.js: the backup copy; main.js: the last claim drill).
+             Each line shows only where it applies, so in a browser the list stays hidden. -->
+        <ul id="claim-checks" class="checks" hidden>
+          <li id="ckey-check" hidden></li>
+          <li id="drill-check" hidden></li>
+        </ul>
+        <!-- The claim key's setup note: outside Manage, because Start brings it back to the user's attention (remind()). -->
+        <div id="ckey-setup" class="ckey-setup" hidden>
+          <p><strong>Save a copy of your claim key.</strong> If a key is found, an encrypted copy of the claim (never the key) goes to it, so the claim survives this computer failing. Without the key file nobody can read that copy, you included.</p>
+          <details class="ckey-where"><summary>Where is the key file?</summary><code id="ckey-file"></code><p>Copy it somewhere offline, such as a USB stick or a password manager.</p></details>
+          <p id="ckey-sealed" hidden>On Windows this file is locked to your Windows account, so a copy of the file itself opens nowhere else. Use <strong>Save a copy…</strong>: it writes a copy you can restore on any computer.</p>
+          <button id="ckey-save" class="btn-ghost drill-btn" type="button" hidden>Save a copy…</button>
+          <button id="ckey-ack" class="linklike" type="button">I've copied it myself</button>
+          <span id="ckey-msg" class="ckey-msg" role="status" aria-live="polite"></span>
         </div>
-        <!-- Claim drill (desktop app): the real claim code, offline, checked independently. -->
-        <div id="drill" class="drill" hidden>
-          <button id="drill-run" type="button" class="btn-ghost drill-btn">Run claim drill</button>
-          <span id="drill-result" class="drill-result" role="status" aria-live="polite">Rehearses the claim on this computer: real signing code, a throwaway key, no money, no network.</span>
-          <button id="drill-report" type="button" class="linklike" hidden>Open report</button>
-        </div>
+        <!-- The backup copy and the claim drill, in detail (desktop app). Shown by claim-setup.js or main.js once either applies. -->
+        <details id="claim-manage" class="claim-manage" hidden>
+          <summary>Manage backup and drill</summary>
+          <!-- This install's claim key: where the encrypted backup copy of a claim goes (app/src/claim-setup.js). -->
+          <div id="ckey" class="ckey" hidden>
+            <div class="ckey-line"><span class="ckey-label">Backup copy:</span> <span id="ckey-status"></span> <button id="ckey-toggle" class="linklike" type="button" hidden></button></div>
+            <div id="ckey-copy" class="ckey-copy" hidden></div>
+            <div id="ckey-tools" class="ckey-tools" hidden>
+              <button id="ckey-read" class="linklike" type="button">Check for backup copies</button>
+              <button id="ckey-restore" class="linklike" type="button">Restore a saved key…</button>
+              <span id="ckey-tools-msg" class="ckey-tools-msg" role="status" aria-live="polite"></span>
+              <button id="ckey-report" class="linklike" type="button" hidden>Open report</button>
+            </div>
+          </div>
+          <!-- Claim drill (desktop app): the real claim code, offline, checked independently. -->
+          <div id="drill" class="drill" hidden>
+            <button id="drill-run" type="button" class="btn-ghost drill-btn">Run claim drill</button>
+            <span id="drill-result" class="drill-result" role="status" aria-live="polite">Rehearses the claim on this computer: real signing code, a throwaway key, no money, no network.</span>
+            <button id="drill-report" type="button" class="linklike" hidden>Open report</button>
+          </div>
+        </details>
       </div>
     </section>
 
@@ -327,7 +336,7 @@
   <div class="odds-inner">
     <div class="odds-head">
       <h2>The odds, told honestly</h2>
-      <p class="odds-note" id="odds-note">The key is one of ~1.18 sextillion (2⁷⁰). The search picks keys at random, so it can check one twice; the bars allow for that and show how long until there is an even chance of having found it.</p>
+      <p class="odds-note" id="odds-note">How long until an even chance of finding the key, out of ~1.18 sextillion.</p>
     </div>
     <div class="race">
       <div class="race-row race-solo">
@@ -423,9 +432,12 @@
         </div>
       </div>
     </div>
-    <label class="inline-check v-ci"><input id="ignore-case" type="checkbox"> Ignore upper/lower case <span class="v-ci-note">(matches any spelling: much easier, but you cannot choose which one you get)</span></label>
-    <p id="chars-help-b32" class="field-help" hidden>Mainnet <code>bc1q</code> addresses. Only lower-case letters and digits, without <code>1</code>, <code>b</code>, <code>i</code> and <code>o</code> (capitals are accepted and mean the same). Every character is 32 times harder. Prefix and suffix together: up to 12 characters.</p>
-    <p id="chars-help" class="field-help">Mainnet addresses that start with <code>1</code>. Upper and lower case count as different letters. Base58 has no <code>0</code> (zero), <code>O</code>, <code>I</code> or <code>l</code>. You can use a prefix, a suffix, or both.</p>
+    <label class="inline-check v-ci"><input id="ignore-case" type="checkbox"> Ignore upper/lower case <span class="v-ci-note">(much easier, any spelling)</span></label>
+    <details class="explainer v-chars">
+      <summary>Which characters can I use?</summary>
+      <p id="chars-help-b32" class="field-help" hidden>Lower-case letters and digits, without <code>1</code>, <code>b</code>, <code>i</code> and <code>o</code> (capitals mean the same). Each character is 32 times harder. Prefix and suffix together: up to 12 characters.</p>
+      <p id="chars-help" class="field-help">Upper and lower case count as different letters. There is no <code>0</code> (zero), <code>O</code>, <code>I</code> or <code>l</code>. Use a prefix, a suffix, or both.</p>
+    </details>
     <p id="pattern-error" class="v-error" role="alert" hidden></p>
     <p class="v-preview">Looks like: <code id="preview">1…</code></p>
   </section>
@@ -468,7 +480,8 @@
       <h2 id="found-title" class="v-title">Found addresses</h2>
       <button id="open-folder" class="btn-ghost v-small" type="button">Open keys folder</button>
     </div>
-    <p class="field-help">Every key is written to its own file in the keys folder the moment it is found (readable only by you), so nothing is lost if the app closes. Anyone with a key can spend from its address.</p>
+    <ul class="checks"><li class="cc-ok">Each key is saved to the keys folder the moment it is found, readable only by you</li></ul>
+    <p class="field-help">Anyone with a key can spend from its address.</p>
     <ul id="found-list" class="v-list"></ul>
     <p id="found-empty" class="field-help">Nothing yet.</p>
   </section>
@@ -484,7 +497,7 @@
     <p id="opts-browser" class="opts-lede">These settings belong to the BTC Puzzle Box desktop app. In a browser there is nothing to set here.
       The <a href="https://github.com/btcpuzzlebox/btc-puzzle-box#for-users" target="_blank" rel="noopener">user guide</a> says how to install it.</p>
     <form id="opts-form" class="opts-form" hidden>
-      <p class="opts-lede">Changes are saved as soon as you make them.</p>
+      <ul class="checks"><li class="cc-ok">Changes are saved as soon as you make them</li></ul>
 
       <div id="opts-restart" class="opts-restart" role="status" aria-live="polite" hidden>
         <p><strong id="opts-restart-what">These changes apply after a restart.</strong> <span id="opts-restart-note"></span></p>
@@ -496,14 +509,14 @@
         <div class="opt">
           <input type="checkbox" id="opt-autoStartSearch" aria-describedby="opt-autoStartSearch-help">
           <label for="opt-autoStartSearch">Start the search automatically</label>
-          <p class="opt-help" id="opt-autoStartSearch-help">Searches the puzzle you last picked and pays your payout address.</p>
+          <p class="opt-help" id="opt-autoStartSearch-help">Searches the puzzle you last picked.</p>
           <p class="opt-problem" id="opt-autoStartSearch-problem" hidden>Enter a valid payout address first.
             <button type="button" class="linklike" id="opt-go-payout">Go to the payout address</button></p>
         </div>
         <div class="opt">
           <input type="checkbox" id="opt-startHidden" aria-describedby="opt-startHidden-help">
           <label for="opt-startHidden">Start hidden in the tray</label>
-          <p class="opt-help" id="opt-startHidden-help">The window stays closed; open it from the tray icon.</p>
+          <p class="opt-help" id="opt-startHidden-help">Open it from the tray icon.</p>
         </div>
         <div class="opt">
           <input type="checkbox" id="opt-launchAtLogin">
@@ -516,18 +529,18 @@
         <div class="opt">
           <input type="checkbox" id="opt-keepAwake" aria-describedby="opt-keepAwake-help">
           <label for="opt-keepAwake">Keep the computer awake</label>
-          <p class="opt-help" id="opt-keepAwake-help">Stops it going to sleep while a search runs. A prize claim always keeps it awake.</p>
+          <p class="opt-help" id="opt-keepAwake-help">No sleep while a search runs.</p>
         </div>
         <!-- Power guard (electron/power-guard.js), native engine only: options.js shows these when the app reports it. -->
         <div class="opt" id="opt-guard-battery" hidden>
           <input type="checkbox" id="opt-pauseOnBattery" aria-describedby="opt-pauseOnBattery-help">
           <label for="opt-pauseOnBattery">Pause on battery</label>
-          <p class="opt-help" id="opt-pauseOnBattery-help">When the charger is unplugged, the search pauses, and it carries on when the charger is back. Nothing is lost.</p>
+          <p class="opt-help" id="opt-pauseOnBattery-help">Carries on when the charger is back.</p>
         </div>
         <fieldset class="opt-choice" id="opt-guard-heat" aria-describedby="opt-tempLimit-help" hidden>
           <legend>Temperature limit</legend>
           <div class="seg" id="opt-tempLimit"></div>
-          <p class="opt-help" id="opt-tempLimit-help">A GPU that gets this hot pauses until it is 10 °C cooler, then carries on. Off leaves it to the GPU's own protection.</p>
+          <p class="opt-help" id="opt-tempLimit-help">A GPU this hot pauses until it is 10 °C cooler.</p>
         </fieldset>
         <fieldset class="opt-choice" id="opt-guard-when" aria-describedby="opt-searchWhen-help" hidden>
           <legend>When to search</legend>
@@ -544,15 +557,14 @@
             <label class="opt-sub-label" for="opt-hoursFrom">From</label> <input type="time" id="opt-hoursFrom" required>
             <label class="opt-sub-label" for="opt-hoursTo">to</label> <input type="time" id="opt-hoursTo" required>
           </div>
-          <p class="opt-help" id="opt-searchWhen-help">At other times the search pauses, and it carries on where it was. Nothing is lost.
+          <p class="opt-help" id="opt-searchWhen-help">At other times the search waits. Nothing is lost.
             <span id="opt-hours-help" hidden>The hours can run past midnight, like 23:00 to 07:00.</span></p>
         </fieldset>
         <p class="opt-now" id="opt-guard-now" hidden></p>
         <fieldset class="opt-choice" aria-describedby="opt-gpuLoad-help">
           <legend>Default GPU load</legend>
           <div class="seg" id="opt-gpuLoad"></div>
-          <p class="opt-help" id="opt-gpuLoad-help">How much of the time each GPU spends searching. Lower is cooler and quieter.
-            A GPU can have its own load in the GPU list on the Search tab.
+          <p class="opt-help" id="opt-gpuLoad-help">Lower is cooler and quieter. Each GPU can differ, on the Search tab.
             <span id="opt-gpuLoad-later" hidden>With the WebGPU engine a new load applies after a restart.</span></p>
         </fieldset>
       </section>
@@ -562,11 +574,11 @@
         <fieldset class="opt-choice" aria-describedby="opt-engine-now">
           <legend class="sr-only">Engine</legend>
           <div class="opt-radio"><input type="radio" name="engine" id="opt-engine-auto" value="auto"><label for="opt-engine-auto">Automatic</label>
-            <p class="opt-help">The native engine when a GPU is ready for it, otherwise WebGPU.</p></div>
+            <p class="opt-help">Native when a GPU is ready for it, otherwise WebGPU.</p></div>
           <div class="opt-radio"><input type="radio" name="engine" id="opt-engine-native" value="native"><label for="opt-engine-native">Native</label>
-            <p class="opt-help">Fastest. CUDA on an NVIDIA card, Vulkan on AMD and Intel GPUs (needs the GPU&rsquo;s driver). Vanity search works only with this engine, on an NVIDIA card.</p></div>
+            <p class="opt-help">Fastest. Needed for vanity search.</p></div>
           <div class="opt-radio"><input type="radio" name="engine" id="opt-engine-webgpu" value="webgpu"><label for="opt-engine-webgpu">WebGPU</label>
-            <p class="opt-help">Works on more graphics cards, much more slowly.</p></div>
+            <p class="opt-help">More graphics cards, much slower.</p></div>
           <p class="opt-now" id="opt-engine-now"></p>
           <p class="opt-now" id="opt-gpu-now" hidden></p>
           <p class="opt-help opt-gpu-tip" id="opt-gpu-tip" hidden>On a laptop with two GPUs, Windows may give the app the slower one.
@@ -592,9 +604,7 @@
 <div id="panel-about" class="tab-panel" role="tabpanel" aria-labelledby="tab-about" hidden>
   <div class="about">
     <h2>About BTC Puzzle Box</h2>
-    <p class="about-lede">BTC Puzzle Box puts your graphics card to work on the Bitcoin puzzles: addresses funded in 2015 whose
-      private keys lie in known ranges. If it finds a key, it builds the claim on this computer and pays the prize to
-      your own address. It is free, open source, and has no account or server of its own.</p>
+    <p class="about-lede">Your graphics card searches the Bitcoin puzzles funded in 2015. If it finds a key, the prize is paid to your address from this computer. Free, open source, no account.</p>
 
     <dl class="about-links">
       <div id="about-version" hidden><!-- the desktop app's version (app/src/about.js, from /__install.json) -->
@@ -625,7 +635,7 @@
 
     <section class="about-tips" aria-labelledby="about-tips-title">
       <h3 id="about-tips-title">Tips</h3>
-      <p>If the app is useful to you, a tip in Bitcoin keeps it going. Check the address in your wallet before you send.</p>
+      <p>A tip in Bitcoin keeps the app going. Check the address in your wallet before you send.</p>
       <div class="tip-box">
         <!-- app/icons/tip-qr.svg encodes bitcoin:<this address>. Remake it if the address changes:
              qrencode -t SVG --svg-path --rle -l M -m 2 -s 6 --foreground=2a1b2e --background=f3e9f0 -o app/icons/tip-qr.svg "bitcoin:ADDRESS" -->

@@ -505,3 +505,50 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 /* power guard: a GPU held off on battery or while it cools down */
 .gpu-state[data-state^="hold-"] { color: var(--accent); background: rgba(240, 180, 60, 0.12); }
 #opt-guard-now { margin: 10px 0 0; }
+
+/* ---- Lighter: fewer words on screen, the same layout (design-mockups/k-calm-search.html) ---- */
+/* the record's heading: the puzzle line and "How to read this" together on the right */
+.hero-map .cov-side { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+#cov-read { font: 600 13px/1.3 var(--font-body); }
+.hero-map.cov-is-empty #cov-read { display: none; }
+/* the puzzle picker and the payout address on one line: labels level, both fields 48px */
+.puzzle-pick { margin-top: 0; }
+#puzzle-select { height: 48px; padding-top: 0; padding-bottom: 0; }
+.pane-right > .input-wrap, .v-input { height: 48px; }
+.pane-right > .input-wrap input[type="text"], .v-input input { height: 100%; padding-top: 0; padding-bottom: 0; }
+/* "How it works": the three steps, then the story */
+.explainer .steps { margin: 12px 0 4px; }
+.lede { max-width: 34ch; }
+/* check lines: what is already taken care of (green), what needs a look (saffron, red) or is still to do (hollow) */
+.checks { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; font-size: 13px; line-height: 1.45; color: var(--soft); }
+.checks li { display: flex; align-items: baseline; gap: 9px; }
+.checks li::before { content: ""; flex: 0 0 auto; width: 15px; height: 15px; border-radius: 50%; transform: translateY(3px); background: var(--muted); }
+.checks .cc-ok::before { background: var(--pass) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2 4.2 7.3 8 2.8' fill='none' stroke='%232a1b2e' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") center / 9px no-repeat; }
+.checks .cc-warn::before { background: var(--accent); }
+.checks .cc-bad::before { background: var(--fail); }
+.checks .cc-bad { color: var(--fail); font-weight: 600; }
+.checks .cc-todo::before { background: none; box-shadow: inset 0 0 0 1.5px var(--muted); }
+#claim-checks { padding-top: 10px; border-top: 1px solid var(--line); }
+/* Manage backup and drill: the controls, folded */
+.claim-manage { margin-top: 10px; font-size: 13px; color: var(--soft); }
+.claim-manage > summary { width: max-content; cursor: pointer; list-style: none; font: 600 13px/1.3 var(--font-body); color: var(--accent); }
+.claim-manage > summary::-webkit-details-marker { display: none; }
+.claim-manage > summary::after { content: " +"; color: var(--muted); }
+.claim-manage[open] > summary::after { content: " –"; }
+.claim-manage > summary:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 4px; }
+.claim-manage .ckey, .claim-manage .drill { margin-top: 10px; padding-top: 10px; }
+/* Vanity: the character rules behind a link; the estimate and live figures in one row with hairlines, like the record's */
+.v-chars { max-width: none; margin-top: 12px; }
+.v-chars .field-help { margin-top: 6px; }
+.v-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 0; border-radius: var(--r-card); background: var(--deep); overflow: hidden; }
+.v-metrics .metric { min-width: 0; padding: 12px 16px; }
+.v-metrics .metric + .metric { border-left: 1px solid var(--line); }
+.v-metrics .stat-k { font: 500 12px/1.35 var(--font-body); color: var(--muted); }
+.v-metrics .stat-v { font: 700 20px/1.2 var(--font-head); }
+@media (max-width: 640px) {
+  .v-metrics { grid-template-columns: minmax(0, 1fr); }
+  .v-metrics .metric + .metric { border-left: 0; border-top: 1px solid var(--line); }
+}
+.v-card > .checks { margin-bottom: 4px; }
+/* Options: "saved at once" as a check line under the heading */
+.opts-form > .checks { margin-top: 6px; font-size: 14px; }

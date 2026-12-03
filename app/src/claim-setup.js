@@ -30,6 +30,14 @@ export const initClaimSetup = async ({ storage = window.localStorage, fetchFn = 
     if (!$("ckey")) return active;
     $("ckey").hidden = false;
     $("ckey-status").textContent = !npub ? "off (this install has no claim key)" : off ? "off" : `on, encrypted to your claim key ${short(npub)}`;
+    // the check line under "Where the prize goes", and the Manage section that holds the controls (app only: a key)
+    const check = $("ckey-check");
+    if (check) {
+      check.hidden = !npub;
+      check.className = off ? "cc-warn" : "cc-ok";
+      check.textContent = off ? "Backup copy off: turn it on under Manage backup and drill" : "Backup copy on, encrypted to your claim key";
+      if (npub) { if ($("claim-checks")) $("claim-checks").hidden = false; if ($("claim-manage")) $("claim-manage").hidden = false; }
+    }
     $("ckey-toggle").hidden = !npub;
     $("ckey-toggle").textContent = off ? "Turn on" : "Turn off";
     const safe = !!copy || get(ACK_KEY) === npub;

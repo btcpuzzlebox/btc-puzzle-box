@@ -53,9 +53,9 @@ function renderWish() {
     $("est-odds").textContent = fmtOdds(good.probability);
     $("est-median").textContent = fmtDuration(e.median);
     $("est-p90").textContent = fmtDuration(e.p90);
-    $("est-note").textContent = `For one address, at ${fmtRate(rate)} (${measuredRate ? "measured on this computer" : "a typical laptop GPU: your real speed appears after the first run"}). ` +
-      `A longer pattern is ${b32 ? 32 : 58} times harder per extra character${w.ignoreCase ? " (about half as hard per letter when case is ignored)" : ""}. The time is a chance, not a promise: it can come sooner or later.` +
-      (good.mode === 2 ? " Suffix-only searches are a little slower per key." : "");
+    $("est-note").textContent = `At ${fmtRate(rate)}, ${measuredRate ? "measured here" : "a typical laptop GPU until your first run"}. ` +
+      `Each extra character: about ${b32 ? 32 : 58}× longer${w.ignoreCase ? " (half that per letter, case ignored)" : ""}. A chance, not a promise.` +
+      (good.mode === 2 ? " Suffix only is a little slower." : "");
     const hours = e.median / 3600;
     $("est-warn").hidden = hours < 24;
     if (hours >= 24) $("est-warn").textContent = hours > 24 * 365 ? "This would take years. Try a shorter pattern." : "This is a long search (days). You can leave it running in the background.";

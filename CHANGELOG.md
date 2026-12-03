@@ -10,6 +10,16 @@ the version number.
   or 30 minutes with no keyboard or mouse use), or only between set hours, like 23:00 to 07:00. Outside those times
   the search pauses the way it does on battery: a kangaroo search keeps its kangaroos and nothing is lost.
 - The web page and README explain why address-prefix matching and lookup tables can't shortcut a puzzle search.
+- **Fewer words on every tab**, with the same layout:
+  - **Search:** the note on how to read the bars opens from *How to read this*. The three steps and the story behind
+    the puzzles fold into *How it works*. The puzzle picker and the payout address now sit level on one line.
+  - **Where the prize goes:** the backup copy and the claim drill are two check lines (green when all is well, with
+    the date of the last drill that passed). Their buttons are under *Manage backup and drill*. The note asking you to
+    save a copy of your claim key still shows on its own until you do.
+  - **GPU list:** each GPU shows its speed and keys checked. Temperature, load and power no longer get a line of their
+    own; a GPU cooling down still says how hot it is.
+  - **Vanity:** the character rules open from *Which characters can I use?*, and the estimate's figures sit in one row.
+  - **Options and About:** one short line of help for each setting, and a shorter introduction.
 
 ## 4.33.1
 

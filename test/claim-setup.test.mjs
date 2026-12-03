@@ -70,16 +70,22 @@ test("setup: the install's key becomes the recipient; the first-run note shows u
   assert.equal(els["ckey-setup"].hidden, false, "first run: the backup note shows");
   assert.match(els["ckey-file"].textContent, /claim-key\.json$/);
   assert.equal(els["ckey-status"].textContent, "on, encrypted to your claim key npub18zd53el…kdezrh");
+  // the check line under "Where the prize goes", with the controls under Manage
+  assert.equal(els["ckey-check"].hidden, false); assert.equal(els["ckey-check"].className, "cc-ok");
+  assert.equal(els["ckey-check"].textContent, "Backup copy on, encrypted to your claim key");
+  assert.equal(els["claim-checks"].hidden, false); assert.equal(els["claim-manage"].hidden, false);
   els["ckey-ack"].handlers.click();
   assert.equal(st.m.get(ACK_KEY), NPUB); assert.equal(els["ckey-setup"].hidden, true);
   els["ckey-toggle"].handlers.click();
   assert.equal(st.m.get(BACKUP_KEY), "off"); assert.equal(claimRecipient(), null); assert.equal(els["ckey-status"].textContent, "off");
+  assert.equal(els["ckey-check"].className, "cc-warn", "an off backup copy is not a green check"); assert.match(els["ckey-check"].textContent, /^Backup copy off/);
   els["ckey-toggle"].handlers.click();
   assert.equal(claimRecipient(), NPUB, "switched on again");
   // outside the app (no /__install.json): no key, no copy
-  fakeDom();
+  const web = fakeDom();
   await initClaimSetup({ storage: mem(), fetchFn: async () => ({ ok: false, status: 404 }) });
   assert.equal(claimRecipient(), null);
+  assert.equal(web["ckey-check"].hidden, true, "no key: no check line"); assert.ok(!web["claim-manage"] || web["claim-manage"].hidden, "and nothing to manage");
   delete globalThis.document; delete globalThis.confirm;
 });
 
