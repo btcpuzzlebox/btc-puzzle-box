@@ -28,7 +28,7 @@ import { initGpuPanel } from "./gpu-panel.js";
 import { initPuzzlePicker } from "./puzzle-picker.js";
 import { createSolvedWatch } from "./solved-watch.js";
 import { cachedUtxos } from "./puzzle-select.js";
-import { createCoverage, describeChance, chanceWithin, DAY_S, YEAR_S } from "./coverage.js";
+import { createCoverage, coveredShare, describeChance, chanceWithin, DAY_S, YEAR_S } from "./coverage.js";
 import { renderLadder } from "./zoom-ladder.js";
 import { PUZZLE_NUMBER, SEARCH_METHOD, PRACTICE } from "./config.js";
 import { PRACTICE_PUZZLE } from "./puzzle-table.js";
@@ -221,18 +221,20 @@ const showCoverage = (force = false) => {
   const t = performance.now();
   if (!force && t - coverageDrawnAt < 1000) return;
   coverageDrawnAt = t;
-  const s = coverage.stats();
-  // The practice range is small enough for random chunks to overlap, so its chance of having turned up is
-  // 1 - e^-(keys/size), not the share. Its chances are large too: they read as percentages ("1 in 1" says nothing).
-  const ch = describeChance(s.fraction), turnedUp = PRACTICE ? describeChance(-Math.expm1(-s.fraction)) : ch;
+  const raw = coverage.stats();
+  // The practice range is small enough for random chunks to overlap: its bar, share and chance use the share really
+  // covered (coverage.js), while "Keys checked" stays the true count. Its chances are large, so they read as
+  // percentages ("1 in 1" says nothing).
+  const s = PRACTICE ? coveredShare(raw) : raw;
+  const ch = describeChance(s.fraction);
   const odds = (c) => (PRACTICE && c.percent !== "0%" ? c.percent : c.oneIn);
   const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
   // this puzzle only, since its record began (the "all puzzles" total under the session counter includes other puzzles)
   const since = new Date(s.since).toLocaleDateString(undefined, { day: "numeric", month: "short", year: new Date(s.since).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
   set("coverage-puzzle", `Puzzle ${PUZZLE_NUMBER} only, since ${since}, every session on this computer`);
-  set("cov-keys", fmtBig(s.keys));
+  set("cov-keys", fmtBig(raw.keys));
   set("cov-frac", ch.percent);
-  set("cov-chance", odds(turnedUp));
+  set("cov-chance", odds(ch));
   // what this computer's real speed buys: the plain answer to "what are my chances?"
   if (coverageRate > 0) {
     const day = describeChance(chanceWithin(coverageRate, DAY_S, s.size)), year = describeChance(chanceWithin(coverageRate, YEAR_S, s.size));

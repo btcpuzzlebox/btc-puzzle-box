@@ -95,3 +95,13 @@ test("a record saved with the old 400-slot map is kept: keys, chunks and where t
   const odd = mem({ [coverageKey(71)]: JSON.stringify({ v: 1, address: R71.address, keys: "5", chunks: 1, buckets: new Array(333).fill(0), since: 1 }) });
   assert.equal(createCoverage({ storage: odd, ...R71 }).stats().keys, 0n);
 });
+
+test("a small range: random chunks overlap, so the share covered is less than keys / size", async () => {
+  const { coveredShare } = await import("../app/src/coverage.js");
+  const size = 1n << 38n, s = coveredShare({ keys: 339440855040n, size, fraction: 339440855040 / Number(size), chunks: 16 });
+  assert.ok(Math.abs(s.fraction - 0.7091) < 0.0005, String(s.fraction));
+  assert.ok(Math.abs(Number(s.keys) / Number(size) - s.fraction) < 1e-9, "the bar is drawn from the same share");
+  assert.equal(s.chunks, 16); assert.equal(s.size, size);
+  assert.equal(coveredShare({ keys: 0n, size, fraction: 0 }).keys, 0n);
+  assert.ok(coveredShare({ keys: 100n * size, size, fraction: 100 }).keys <= size, "never more than the whole range");
+});

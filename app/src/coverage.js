@@ -70,6 +70,16 @@ export const createCoverage = ({ storage = null, puzzle, address, rangeStart, ra
   };
 };
 
+// On a range small enough to be searched about as many keys as it holds (the practice puzzle), random chunks overlap, so
+// keys / size overstates what was covered: it can pass 100% with parts never looked at. The share really covered, which
+// is also the chance the key would have turned up, is 1 - e^-(keys / size). Returns the stats with that share.
+export const coveredShare = (stats) => {
+  const fraction = -Math.expm1(-stats.fraction);
+  let keys = BigInt(Math.round(fraction * Number(stats.size)));
+  if (keys > stats.size) keys = stats.size;
+  return { ...stats, fraction, keys };
+};
+
 // The chance of finding the key within `seconds` at `rate` keys/s, searching a range of `size` keys. The search samples
 // with replacement (every chunk starts at a fresh random point), so hits are a Poisson process:
 // P = 1 - exp(-rate * seconds / size), computed with expm1 so a tiny chance does not round to 0.
