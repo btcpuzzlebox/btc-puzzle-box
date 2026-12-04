@@ -69,7 +69,7 @@ if (addr) {
 const visitors = document.getElementById("visitors");
 const visitorCount = document.getElementById("visitor-count");
 if (visitors && visitorCount) {
-  fetch("https://btc-puzzle-box.goatcounter.com/counter/TOTAL.json")
+  fetch("https://btc-puzzle-box.goatcounter.com/counter/%2Fbtc-puzzle-box%2F.json")
     .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
     .then((d) => {
       visitorCount.textContent = Number(d.count_unique).toLocaleString("en-US");
