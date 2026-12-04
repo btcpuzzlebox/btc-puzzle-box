@@ -77,3 +77,16 @@ if (visitors && visitorCount) {
     })
     .catch(() => {});
 }
+
+// ---- footer: how often the links to the GitHub repo were clicked (GoatCounter event github-repo); hidden if unavailable
+const repoClicks = document.getElementById("repo-clicks");
+const repoClickCount = document.getElementById("repo-click-count");
+if (repoClicks && repoClickCount) {
+  fetch("https://btc-puzzle-box.goatcounter.com/counter/github-repo.json")
+    .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+    .then((d) => {
+      repoClickCount.textContent = Number(d.count).toLocaleString("en-US");
+      repoClicks.hidden = false;
+    })
+    .catch(() => {});
+}
