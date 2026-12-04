@@ -57,7 +57,7 @@
   <p class="hero-sub">BTC Puzzle Box is a free desktop app for Ubuntu and Windows that searches the 2015 Bitcoin puzzles on your graphics card: NVIDIA, AMD or Intel.
     If it ever finds a key, it builds the claim on your computer and sends the whole prize to your own address, privately.</p>
   <div class="hero-actions">
-    <a class="btn btn-primary" href="https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest">Download</a>
+    <a class="btn btn-primary" href="https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest" data-goatcounter-click="github-repo">Download</a>
     <a class="btn btn-secondary" href="#install">How to install</a>
   </div>
 
@@ -150,13 +150,13 @@
       <p class="os-preview">The Windows build is a preview: it has had less use than the Ubuntu one.</p>
     </div>
     <ol class="steps steps-compact">
-      <li><h3>Download</h3><p>From the <a href="https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest">latest release</a>, get the installer
+      <li><h3>Download</h3><p>From the <a href="https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest" data-goatcounter-click="github-repo">latest release</a>, get the installer
         <code>btc-puzzle-box-&lt;version&gt;-setup.exe</code> (or <code>btc-puzzle-box-&lt;version&gt;-win-x64.zip</code> to run it without installing), plus <code>SHA256SUMS</code> and <code>SHA256SUMS.asc</code>.</p></li>
       <li><h3>Check it</h3><p>In PowerShell, in your Downloads folder, compare the hash with the file's line in <code>SHA256SUMS</code>:</p>
         <pre><code>Get-FileHash .\btc-puzzle-box-&lt;version&gt;-setup.exe
 Select-String setup.exe .\SHA256SUMS</code></pre>
         <p>With <a href="https://www.gpg4win.org/">Gpg4win</a> you can also check the signature: <code>gpg --verify SHA256SUMS.asc SHA256SUMS</code>.</p>
-        <p class="fp">The project key is <a href="https://github.com/btcpuzzlebox/btc-puzzle-box/blob/main/docs/release-key.asc">docs/release-key.asc</a> (import it once with <code>gpg --import</code>). Its fingerprint must read <code translate="no">A41F A166 837E EEA6 4231 A703 5722 E444 1966 C7D5</code>.</p></li>
+        <p class="fp">The project key is <a href="https://github.com/btcpuzzlebox/btc-puzzle-box/blob/main/docs/release-key.asc" data-goatcounter-click="github-repo">docs/release-key.asc</a> (import it once with <code>gpg --import</code>). Its fingerprint must read <code translate="no">A41F A166 837E EEA6 4231 A703 5722 E444 1966 C7D5</code>.</p></li>
       <li><h3>Install and start</h3><p>Run the installer; you can choose where it goes. The app is not code-signed yet, so Windows SmartScreen warns about an unknown publisher: choose <strong>More info</strong>, then <strong>Run anyway</strong>. With the zip, unzip it anywhere and run <code>btc-puzzle-box.exe</code>.</p></li>
       <li><h3>Back up your claim key</h3><p>On Windows the claim key is locked to your Windows account on that computer, so copying its file is no backup. Use <strong>Save a copy…</strong> in the app, which writes a copy you can restore anywhere.</p></li>
     </ol>
@@ -174,11 +174,11 @@ Select-String setup.exe .\SHA256SUMS</code></pre>
     </div>
     <ol class="steps steps-compact">
       <li><h3>Download</h3><p>Get <code>btc-puzzle-box_&lt;version&gt;_amd64.deb</code>, <code>SHA256SUMS</code> and <code>SHA256SUMS.asc</code> from the
-        <a href="https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest">latest release</a>.</p></li>
+        <a href="https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest" data-goatcounter-click="github-repo">latest release</a>.</p></li>
       <li><h3>Check it</h3><p>Make sure the download is intact and signed by the project key:</p>
         <pre><code>sha256sum --check --ignore-missing SHA256SUMS
 gpg --verify SHA256SUMS.asc SHA256SUMS</code></pre>
-        <p class="fp">The project key is <a href="https://github.com/btcpuzzlebox/btc-puzzle-box/blob/main/docs/release-key.asc">docs/release-key.asc</a> (import it once with <code>gpg --import</code>). Its fingerprint must read <code translate="no">A41F A166 837E EEA6 4231 A703 5722 E444 1966 C7D5</code>.</p></li>
+        <p class="fp">The project key is <a href="https://github.com/btcpuzzlebox/btc-puzzle-box/blob/main/docs/release-key.asc" data-goatcounter-click="github-repo">docs/release-key.asc</a> (import it once with <code>gpg --import</code>). Its fingerprint must read <code translate="no">A41F A166 837E EEA6 4231 A703 5722 E444 1966 C7D5</code>.</p></li>
       <li><h3>Install and start</h3>
         <pre><code>sudo apt install ./btc-puzzle-box_&lt;version&gt;_amd64.deb</code></pre>
         <p>Then start BTC Puzzle Box from the app menu, enter your payout address, and save a copy of your claim key to a USB stick or a password manager.</p></li>
@@ -189,10 +189,10 @@ gpg --verify SHA256SUMS.asc SHA256SUMS</code></pre>
 <section id="about" class="sec" aria-labelledby="about-title">
   <h2 id="about-title">About</h2>
   <dl class="rows rows-links">
-    <div><dt>Source code</dt><dd><a href="https://github.com/btcpuzzlebox/btc-puzzle-box">github.com/btcpuzzlebox/btc-puzzle-box</a></dd></div>
-    <div><dt>User guide</dt><dd><a href="https://github.com/btcpuzzlebox/btc-puzzle-box#for-users">Install, first start and everyday use</a></dd></div>
+    <div><dt>Source code</dt><dd><a href="https://github.com/btcpuzzlebox/btc-puzzle-box" data-goatcounter-click="github-repo">github.com/btcpuzzlebox/btc-puzzle-box</a></dd></div>
+    <div><dt>User guide</dt><dd><a href="https://github.com/btcpuzzlebox/btc-puzzle-box#for-users" data-goatcounter-click="github-repo">Install, first start and everyday use</a></dd></div>
     <div><dt>Contact</dt><dd><a href="mailto:btcpuzzlebox@proton.me">btcpuzzlebox@proton.me</a></dd></div>
-    <div><dt>License</dt><dd><a href="https://github.com/btcpuzzlebox/btc-puzzle-box/blob/main/LICENSE">MIT</a>, with no warranty. The odds are tiny and the electricity is real.</dd></div>
+    <div><dt>License</dt><dd><a href="https://github.com/btcpuzzlebox/btc-puzzle-box/blob/main/LICENSE" data-goatcounter-click="github-repo">MIT</a>, with no warranty. The odds are tiny and the electricity is real.</dd></div>
   </dl>
 
   <div class="tips" aria-labelledby="tips-title">
