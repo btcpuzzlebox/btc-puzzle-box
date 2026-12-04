@@ -149,6 +149,12 @@ pre code { font: 500 13px/1.6 var(--mono); color: var(--text); }
 .foot { max-width: 1000px; margin: 64px auto 0; padding: 22px 20px 40px; border-top: 1px solid var(--line); }
 .foot p { margin: 0; font-size: 14px; color: var(--muted); }
 
+/* visitor counter: a small stat tile in the footer, numbers in the app's mono face */
+.foot .visitors { display: inline-flex; align-items: center; gap: 8px; margin-top: 14px; padding: 5px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-ctl); background: var(--deep); }
+.visitors[hidden] { display: none; }
+.visitors-label { font: 600 10px/1 var(--font); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.visitors-num { font: 700 13px/1 var(--mono); color: var(--accent); font-variant-numeric: tabular-nums; }
+
 @media (max-width: 760px) {
   .install { grid-template-columns: minmax(0, 1fr); }
   .rows > div { grid-template-columns: 1fr; }

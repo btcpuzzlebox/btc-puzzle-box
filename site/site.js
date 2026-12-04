@@ -64,3 +64,16 @@ if (addr) {
     });
   }
 }
+
+// ---- visitor counter in the footer: unique visitors from GoatCounter (cookieless, no personal data); hidden if the count is unavailable
+const visitors = document.getElementById("visitors");
+const visitorCount = document.getElementById("visitor-count");
+if (visitors && visitorCount) {
+  fetch("https://btc-puzzle-box.goatcounter.com/counter/TOTAL.json")
+    .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+    .then((d) => {
+      visitorCount.textContent = Number(d.count_unique).toLocaleString("en-US");
+      visitors.hidden = false;
+    })
+    .catch(() => {});
+}
