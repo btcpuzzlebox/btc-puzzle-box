@@ -82,8 +82,9 @@ if (visitors && visitorCount) {
 const repoClicks = document.getElementById("repo-clicks");
 const repoClickCount = document.getElementById("repo-click-count");
 if (repoClicks && repoClickCount) {
+  // GoatCounter answers 404 until the first click is recorded; that means zero clicks
   fetch("https://btc-puzzle-box.goatcounter.com/counter/github-repo.json")
-    .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+    .then((r) => (r.ok || r.status === 404 ? r.json().catch(() => ({ count: "0" })) : Promise.reject(r.status)))
     .then((d) => {
       repoClickCount.textContent = Number(d.count).toLocaleString("en-US");
       repoClicks.hidden = false;
