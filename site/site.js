@@ -71,8 +71,8 @@ const visitorCount = document.getElementById("visitor-count");
 const uniqueCount = document.getElementById("unique-count");
 const visitorsMore = document.getElementById("visitors-more");
 const visitorsUnique = document.getElementById("visitors-unique");
-if (visitors && visitorCount && uniqueCount && visitorsMore && visitorsUnique) {
-  visitorsMore.addEventListener("click", () => {
+if (visitors && visitorCount) {
+  if (visitorsMore && visitorsUnique) visitorsMore.addEventListener("click", () => {
     const open = visitorsUnique.hidden;
     visitorsUnique.hidden = !open;
     visitorsMore.textContent = open ? "\u2212" : "+";
@@ -83,7 +83,7 @@ if (visitors && visitorCount && uniqueCount && visitorsMore && visitorsUnique) {
     .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
     .then((d) => {
       visitorCount.textContent = Number(d.count).toLocaleString("en-US");
-      uniqueCount.textContent = Number(d.count_unique).toLocaleString("en-US");
+      if (uniqueCount) uniqueCount.textContent = Number(d.count_unique).toLocaleString("en-US");
       visitors.hidden = false;
     })
     .catch(() => {});
