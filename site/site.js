@@ -65,29 +65,26 @@ if (addr) {
   }
 }
 
-// ---- visitor counter in the footer: unique visitors from GoatCounter (cookieless, no personal data); hidden if the count is unavailable
+// ---- visitor counter in the footer, from GoatCounter's site-wide TOTAL counter (cookieless, no personal data): "Visits" counts every page visit and repo-link click; the + button shows the unique visitors for both combined. TOTAL is used because the per-path counters are cached for hours and lag the dashboard. Hidden if the count is unavailable
 const visitors = document.getElementById("visitors");
 const visitorCount = document.getElementById("visitor-count");
-if (visitors && visitorCount) {
-  fetch("https://btc-puzzle-box.goatcounter.com/counter/%2Fbtc-puzzle-box%2F.json")
+const uniqueCount = document.getElementById("unique-count");
+const visitorsMore = document.getElementById("visitors-more");
+const visitorsUnique = document.getElementById("visitors-unique");
+if (visitors && visitorCount && uniqueCount && visitorsMore && visitorsUnique) {
+  visitorsMore.addEventListener("click", () => {
+    const open = visitorsUnique.hidden;
+    visitorsUnique.hidden = !open;
+    visitorsMore.textContent = open ? "\u2212" : "+";
+    visitorsMore.setAttribute("aria-expanded", String(open));
+    visitorsMore.setAttribute("aria-label", open ? "Hide unique visitors" : "Show unique visitors");
+  });
+  fetch("https://btc-puzzle-box.goatcounter.com/counter/TOTAL.json", { cache: "no-cache" })
     .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
     .then((d) => {
-      visitorCount.textContent = Number(d.count_unique).toLocaleString("en-US");
+      visitorCount.textContent = Number(d.count).toLocaleString("en-US");
+      uniqueCount.textContent = Number(d.count_unique).toLocaleString("en-US");
       visitors.hidden = false;
-    })
-    .catch(() => {});
-}
-
-// ---- footer: how many unique visitors clicked the links to the GitHub repo (GoatCounter event github-repo); hidden if unavailable
-const repoClicks = document.getElementById("repo-clicks");
-const repoClickCount = document.getElementById("repo-click-count");
-if (repoClicks && repoClickCount) {
-  // GoatCounter answers 404 until the first click is recorded; that means zero clicks
-  fetch("https://btc-puzzle-box.goatcounter.com/counter/github-repo.json")
-    .then((r) => (r.ok || r.status === 404 ? r.json().catch(() => ({ count_unique: "0" })) : Promise.reject(r.status)))
-    .then((d) => {
-      repoClickCount.textContent = Number(d.count_unique).toLocaleString("en-US");
-      repoClicks.hidden = false;
     })
     .catch(() => {});
 }
