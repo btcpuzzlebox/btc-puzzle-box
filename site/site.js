@@ -88,3 +88,17 @@ if (visitors && visitorCount && uniqueCount && visitorsMore && visitorsUnique) {
     })
     .catch(() => {});
 }
+
+// ---- footer: how many times the GitHub repo was cloned, from site/clones.json (written daily by .github/workflows/clones.yml, which keeps a count per day); hidden if the file is missing
+const repoClones = document.getElementById("repo-clones");
+const repoCloneCount = document.getElementById("repo-clone-count");
+if (repoClones && repoCloneCount) {
+  fetch("clones.json", { cache: "no-cache" })
+    .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+    .then((d) => {
+      const total = Object.values(d.days || {}).reduce((sum, n) => sum + Number(n), 0);
+      repoCloneCount.textContent = total.toLocaleString("en-US");
+      repoClones.hidden = false;
+    })
+    .catch(() => {});
+}
