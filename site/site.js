@@ -65,7 +65,7 @@ if (addr) {
   }
 }
 
-// ---- visitor counter in the footer, from GoatCounter's site-wide TOTAL counter (cookieless, no personal data): "Visits" counts every page visit and repo-link click; the + button shows the unique visitors for both combined. TOTAL is used because the per-path counters are cached for hours and lag the dashboard. Hidden if the count is unavailable
+// ---- footer: visits to the GitHub repo, from site/views.json (GitHub's repo traffic, written daily by .github/workflows/traffic.yml, which keeps the total views and unique visitors per day). The + button shows the unique visitors, a sum of each day's uniques. Hidden if the file is missing
 const visitors = document.getElementById("visitors");
 const visitorCount = document.getElementById("visitor-count");
 const uniqueCount = document.getElementById("unique-count");
@@ -79,17 +79,19 @@ if (visitors && visitorCount) {
     visitorsMore.setAttribute("aria-expanded", String(open));
     visitorsMore.setAttribute("aria-label", open ? "Hide unique visitors" : "Show unique visitors");
   });
-  fetch("https://btc-puzzle-box.goatcounter.com/counter/TOTAL.json", { cache: "no-cache" })
+  fetch("views.json", { cache: "no-cache" })
     .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
     .then((d) => {
-      visitorCount.textContent = Number(d.count).toLocaleString("en-US");
-      if (uniqueCount) uniqueCount.textContent = Number(d.count_unique).toLocaleString("en-US");
+      const days = Object.values(d.days || {});
+      const sum = (key) => days.reduce((total, day) => total + Number(day[key] || 0), 0);
+      visitorCount.textContent = sum("count").toLocaleString("en-US");
+      if (uniqueCount) uniqueCount.textContent = sum("uniques").toLocaleString("en-US");
       visitors.hidden = false;
     })
     .catch(() => {});
 }
 
-// ---- footer: how many times the GitHub repo was cloned, from site/clones.json (written daily by .github/workflows/clones.yml, which keeps a count per day); hidden if the file is missing
+// ---- footer: how many times the GitHub repo was cloned, from site/clones.json (written daily by .github/workflows/traffic.yml, which keeps the unique cloners per day); hidden if the file is missing
 const repoClones = document.getElementById("repo-clones");
 const repoCloneCount = document.getElementById("repo-clone-count");
 if (repoClones && repoCloneCount) {
