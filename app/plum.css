@@ -285,7 +285,6 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .v-fixed { color: var(--muted); font-weight: 500; }
 .v-preview { font-size: 14px; }
 .v-preview code { color: var(--accent); font-size: 15px; }
-.v-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
 .v-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 18px; }
 .v-metrics .metric { background: none; border: 0; padding: 0; }
 .v-metrics .stat-v { font: 700 22px/1.15 var(--font-body); letter-spacing: -0.01em; margin-top: 6px; }
