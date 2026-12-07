@@ -76,6 +76,8 @@ body { min-height: 100vh; background: var(--bg); }
 .hero-map .cov-stats > div + div { border-left: 1px solid var(--line); }
 .hero-map .cov-stats .label { font: 500 12px/1.35 var(--font-body); color: var(--muted); }
 .hero-map .cov-v { order: 0; margin: 0; font: 700 20px/1.2 var(--font-head); letter-spacing: -0.01em; color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+/* labels (and that line) at the top of each cell, the large figures on one line at the bottom */
+.hero-map .cov-stats > div > .cov-v { margin-top: auto; }
 @media (max-width: 900px) {
   .hero-map .cov-stats { grid-template-columns: minmax(0, 1fr); }
   .hero-map .cov-stats > div { flex-direction: row; align-items: baseline; justify-content: space-between; gap: 16px; padding: 10px 16px; }
@@ -83,10 +85,11 @@ body { min-height: 100vh; background: var(--bg); }
   .hero-map .cov-stats .label { font-size: 13px; }
   .hero-map .cov-v { font-size: 17px; text-align: right; }
   .hero-map .cov-stats > div:has(.cov-sub) { flex-wrap: wrap; row-gap: 2px; }
-  .hero-map .cov-sub { flex-basis: 100%; text-align: right; }
+  .hero-map .cov-sub { order: 1; flex-basis: 100%; text-align: right; }
+  .hero-map .cov-stats > div > .cov-v { margin-top: 0; }
 }
 .hero-map #cov-chance { color: var(--accent); }
-/* under the chance so far: the same figure as a share of the range (hidden on the practice puzzle, where the chance is already a percentage) */
+/* above the chance so far (under it on narrow windows): the same figure as a share of the range (hidden on the practice puzzle, where the chance is already a percentage) */
 .hero-map .cov-sub { font: 500 12px/1.35 var(--font-body); color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .hero-map .cov-sub[hidden] { display: none; }
 .hero-map #cov-note { order: 3; max-width: none; }
