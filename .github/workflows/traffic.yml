@@ -12,7 +12,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
-  actions: write
 concurrency:
   group: traffic
   cancel-in-progress: false
