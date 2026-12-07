@@ -1,6 +1,6 @@
 # BTC Puzzle Box
 
-[![Tests](https://github.com/btcpuzzlebox/btc-puzzle-box/actions/workflows/test.yml/badge.svg)](https://github.com/btcpuzzlebox/btc-puzzle-box/actions/workflows/test.yml)
+[![Repo visits](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbtcpuzzlebox%2Fbtc-puzzle-box%2Fmain%2Ftraffic%2Fbadges%2Fvisits.json)](https://github.com/btcpuzzlebox/btc-puzzle-box/graphs/traffic) [![Repo clones](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbtcpuzzlebox%2Fbtc-puzzle-box%2Fmain%2Ftraffic%2Fbadges%2Fclones.json)](https://github.com/btcpuzzlebox/btc-puzzle-box/graphs/traffic) [![Tests](https://github.com/btcpuzzlebox/btc-puzzle-box/actions/workflows/test.yml/badge.svg)](https://github.com/btcpuzzlebox/btc-puzzle-box/actions/workflows/test.yml)
 
 A free desktop app for Windows and Ubuntu that searches the 2015 Bitcoin puzzles on your graphics card (NVIDIA, AMD or
 Intel). If it ever finds a key, it builds the claim on your computer and sends the whole prize, privately, to your own address.

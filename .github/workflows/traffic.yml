@@ -1,9 +1,9 @@
-# Saves the repo's GitHub traffic (Insights > Traffic; the API keeps only 14 days) into running per-day files, then redeploys
-# the web page so the footer shows the new numbers:
-#   site/views.json   visits to the repo on github.com: total views and unique visitors per day
-#   site/clones.json  unique cloners per day (CI and repeat clones by one account count once)
+# Saves the repo's GitHub traffic (Insights > Traffic; the API keeps only 14 days) into running per-day files:
+#   traffic/views.json   visits to the repo on github.com: total views and unique visitors per day
+#   traffic/clones.json  unique cloners per day (CI and repeat clones by one account count once)
+#   traffic/badges/*.json  the totals of the two files above, for the README badges (shields.io endpoints)
 # Needs a token that can read traffic: a repo secret named TRAFFIC_TOKEN (a fine-grained token with "Administration: read"
-# on this repo, or a classic token with repo scope). Without it the workflow does nothing and the footer tiles stay hidden.
+# on this repo, or a classic token with repo scope). Without it the workflow does nothing and the README badges show as unavailable.
 # Today is skipped because it is still incomplete; the next run records it.
 name: Repo traffic
 on:
@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - name: Fetch views and clones and merge them into site/views.json and site/clones.json
+      - name: Fetch views and clones and merge them into traffic/views.json and traffic/clones.json
         env:
           TOKEN: ${{ secrets.TRAFFIC_TOKEN }}
           REPO: ${{ github.repository }}
@@ -40,31 +40,31 @@ jobs:
           }
           # merge <file> <api list> <jq expression for one day's value>
           merge() {
-            [ -f "site/$1" ] || echo '{"days":{}}' > "site/$1"
+            [ -f "traffic/$1" ] || echo '{"days":{}}' > "traffic/$1"
             jq -s --arg list "$2" '.[0] as $old
                    | (.[1][$list] // [] | map(select(.timestamp[0:10] < (now | strftime("%Y-%m-%d"))))) as $new
                    | {days: ($old.days + ($new | map({key: .timestamp[0:10], value: ('"$3"')}) | from_entries))}' \
-              "site/$1" "$RUNNER_TEMP/$2-api.json" > "$RUNNER_TEMP/$1"
-            mv "$RUNNER_TEMP/$1" "site/$1"
+              "traffic/$1" "$RUNNER_TEMP/$2-api.json" > "$RUNNER_TEMP/$1"
+            mv "$RUNNER_TEMP/$1" "traffic/$1"
           }
           fetch views
           fetch clones
           merge views.json views '{count: .count, uniques: .uniques}'
           merge clones.json clones '.uniques'
-      - name: Commit when the counts changed, then redeploy the page
-        env:
-          GH_TOKEN: ${{ github.token }}
+          # README badges (shields.io endpoint format): the totals of the files above
+          mkdir -p traffic/badges
+          jq -n --slurpfile d traffic/views.json '{schemaVersion: 1, label: "repo visits", message: (([$d[0].days[].count] | add // 0) | tostring), color: "blue"}' > traffic/badges/visits.json
+          jq -n --slurpfile d traffic/clones.json '{schemaVersion: 1, label: "repo clones", message: (([$d[0].days[]] | add // 0) | tostring), color: "blue"}' > traffic/badges/clones.json
+      - name: Commit when the counts changed
         run: |
           set -euo pipefail
           git config user.name "BTC Puzzle Box"
           git config user.email "btcpuzzlebox@proton.me"
-          git add site/views.json site/clones.json 2>/dev/null || true
+          git add traffic/views.json traffic/clones.json traffic/badges 2>/dev/null || true
           if git diff --cached --quiet; then
             echo "No change in traffic counts."
           else
             git commit -m "Site: repo traffic counts from GitHub"
             git pull --rebase origin main
             git push origin HEAD:main
-            # a push made with the built-in token does not start other workflows, so start the page deploy directly
-            gh workflow run pages.yml --ref main
           fi
