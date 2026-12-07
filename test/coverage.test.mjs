@@ -68,7 +68,9 @@ test("chance within a time at a speed: Poisson (sampling with replacement), tiny
   const day = chanceWithin(1.2e9, DAY_S, N71), year = chanceWithin(1.2e9, YEAR_S, N71);
   assert.ok(Math.abs(day - 1.2e9 * 86400 / 2 ** 70) / day < 1e-6, "tiny: about rate*t/N");
   assert.ok(year > 300 * day && year < 366 * day);
-  assert.match(describeChance(day).oneIn, /^1 in 11 million$/);
+  assert.match(describeChance(day).oneIn, /^1 in 11\.4 million$/);
+  assert.match(describeChance(1 / 54.3e6).oneIn, /^1 in 54\.3 million$/);
+  assert.match(describeChance(1 / 123e6).oneIn, /^1 in 123 million$/);
   // the median: the time for a 50% chance is N*ln2/rate
   assert.ok(Math.abs(chanceWithin(1, Math.LN2 * 1000, 1000) - 0.5) < 1e-12);
   assert.ok(chanceWithin(1e12, YEAR_S, 1000n) === 1, "a small range is certain");

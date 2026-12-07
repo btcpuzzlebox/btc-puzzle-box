@@ -233,8 +233,10 @@ const showCoverage = (force = false) => {
   const since = new Date(s.since).toLocaleDateString(undefined, { day: "numeric", month: "short", year: new Date(s.since).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
   set("coverage-puzzle", `Puzzle ${PUZZLE_NUMBER} only, since ${since}, every session on this computer`);
   set("cov-keys", fmtBig(raw.keys));
-  set("cov-frac", ch.percent);
   set("cov-chance", odds(ch));
+  // the same figure as a share of the range, under it; the practice puzzle's chance is already that percentage
+  set("cov-frac", ch.percent);
+  const fracLine = document.getElementById("cov-frac-line"); if (fracLine) fracLine.hidden = PRACTICE || s.keys === 0n;
   // what this computer's real speed buys: the plain answer to "what are my chances?"
   if (coverageRate > 0) {
     const day = describeChance(chanceWithin(coverageRate, DAY_S, s.size)), year = describeChance(chanceWithin(coverageRate, YEAR_S, s.size));

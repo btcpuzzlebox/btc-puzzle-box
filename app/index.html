@@ -80,15 +80,14 @@
      and where in the range the searched chunks landed. -->
 <section id="coverage" class="hero-map" aria-labelledby="coverage-title">
   <h2 class="telemetry-title cov-head"><span id="coverage-title">Where you have searched</span><span class="cov-side"><span id="coverage-puzzle" class="tt-brand"></span> <button type="button" id="cov-read" class="linklike" aria-expanded="false" aria-controls="cov-note">How to read this</button></span></h2>
-  <!-- before the first search on this puzzle: one line instead of an empty bar and five empty figures (main.js) -->
+  <!-- before the first search on this puzzle: one line instead of an empty bar and four empty figures (main.js) -->
   <p id="cov-empty" class="cov-empty-note" hidden>No search yet. Press Start search and your record builds here: the keys checked, how much of the range that is, and your chance so far.</p>
   <div class="cov-card">
     <div class="cov-stats">
       <div><span class="label">Keys checked</span><span class="cov-v" id="cov-keys">0</span></div>
-      <div><span class="label">Of the range</span><span class="cov-v" id="cov-frac">0%</span></div>
-      <div><span class="label">Chance it would have turned up</span><span class="cov-v" id="cov-chance">none yet</span></div>
-      <div><span class="label">Chance per day, at this speed</span><span class="cov-v" id="cov-day">—</span></div>
-      <div><span class="label">Chance per year, at this speed</span><span class="cov-v" id="cov-year">—</span></div>
+      <div><span class="label">Chance so far</span><span class="cov-v" id="cov-chance">none yet</span><span class="cov-sub" id="cov-frac-line"><span id="cov-frac">0%</span> of the range checked</span></div>
+      <div><span class="label">Chance in the next day, at this speed</span><span class="cov-v" id="cov-day">—</span></div>
+      <div><span class="label">Chance in the next year, at this speed</span><span class="cov-v" id="cov-year">—</span></div>
     </div>
     <div id="cov-ladder" class="cov-ladder" role="img" aria-label="Nothing checked yet"></div>
     <div class="cov-axis"><span id="cov-axis-lo"></span><span class="cov-target">Target address <code id="cov-target"></code></span><span id="cov-axis-hi"></span></div>
@@ -291,9 +290,9 @@
           <div><span class="label">This session</span><span class="cov-v" id="kg-session">—</span></div>
           <div><span class="label">Speed</span><span class="cov-v" id="kg-rate">—</span></div>
           <div><span class="label">Distinguished points stored</span><span class="cov-v" id="kg-dps">—</span></div>
-          <div><span class="label">Chance it would have been found</span><span class="cov-v" id="kg-chance">—</span></div>
-          <div><span class="label">Chance per day, at this speed</span><span class="cov-v" id="kg-day">—</span></div>
-          <div><span class="label">Chance per year, at this speed</span><span class="cov-v" id="kg-year">—</span></div>
+          <div><span class="label">Chance so far</span><span class="cov-v" id="kg-chance">—</span></div>
+          <div><span class="label">Chance in the next day, at this speed</span><span class="cov-v" id="kg-day">—</span></div>
+          <div><span class="label">Chance in the next year, at this speed</span><span class="cov-v" id="kg-year">—</span></div>
         </div>
         <p class="field-help" id="kg-note"></p>
       </div>
