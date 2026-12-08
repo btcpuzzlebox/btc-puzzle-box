@@ -53,7 +53,7 @@ test("a trial build (--build-only) needs no release notes and no clean tree; eve
   const dirty = shell({ "git status --porcelain --untracked-files=no": " M app/index.html", "git tag --list v4.30.0": "" });
   assert.deepEqual(preflight({ version: "4.30.0", current: "4.29.0", sh: dirty, buildOnly: true, exists: () => true, changelog: () => NOTES }), []);
   const no = preflight({ version: "4.30.0", current: "4.29.0", sh: shell({ "git tag --list v4.30.0": "", "which wine": null }), buildOnly: true, exists: () => false, changelog: () => NOTES });
-  for (const re of [/Wine/, /puzzlebox-cuda\.exe is missing/]) assert.ok(no.some((n) => re.test(n)), String(re));
+  for (const re of [/Wine/, /puzzlebox-cuda\.exe is missing/, /puzzlebox-amdsensors\.exe is missing/]) assert.ok(no.some((n) => re.test(n)), String(re));
 });
 
 test("dist/ is emptied before a release: older installers and folders go, the folder stays", () => {

@@ -4,7 +4,7 @@ What changed in each release, for people who use the app. The release script (`n
 section for the version it releases as the GitHub release notes, so write it before releasing: rename *Unreleased* to
 the version number.
 
-## Unreleased
+## 4.35.0
 
 - **Smooth mode** (Options, native engine), **on by default at 78 °C**: a GPU no longer heats up to the temperature
   limit, pauses, cools and starts again. The app eases each GPU's load to hold it near the target, so it can search
@@ -23,6 +23,10 @@ the version number.
   keys checked, a 24-hour session or a passed claim drill. A short note says when you earn one. They are kept on this
   computer only, and never slow the search. Kangaroo jumps count like keys checked toward the Billion, Trillion,
   Quadrillion and Deep space milestones.
+- **Found keys sealed on Linux**: with a login keyring (GNOME Keyring or KWallet), a key the app finds and the claim
+  key are now sealed with it, and only after checking that the sealed copy opens again. A key is always written plain
+  first, so it can never be lost. *Show found key...* in the tray menu (or `--show-found-key`) shows a sealed key.
+  Without a keyring, and on Windows, a found key is still kept unencrypted; the page says where it is.
 - **Practice puzzle #39**, first in *Puzzle to search*: already solved, and the page says so for as long as it is
   chosen. It is searched like any other puzzle (payout address, search record, odds, key found and saved), but
   **claiming is disabled**: nothing is signed or sent. A search takes minutes to find the key (about 13 on a laptop
