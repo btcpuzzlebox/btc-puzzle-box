@@ -4,6 +4,17 @@ What changed in each release, for people who use the app. The release script (`n
 section for the version it releases as the GitHub release notes, so write it before releasing: rename *Unreleased* to
 the version number.
 
+## Unreleased
+
+- **Found keys sealed on Windows**: a key the app finds is now sealed to your Windows account, in its FOUND-KEY file
+  and in the claim record, as the claim key already was; only you, on this computer, can open it. As on Linux, a key
+  is written plain first and sealed only after checking that the sealed copy opens again, so it can never be lost.
+  The page keeps only a fingerprint of it. *Show found key...* in the tray menu shows it, and so does
+  `--show-found-key`, which on Windows opens the same dialog. Keys found by older versions stay as they were (see
+  SECURITY.md to delete them by hand). **Untested on real Windows**; tell us if a key does not open.
+- The backup copy of a claim no longer suggests Braiins as a private route: only Shield RPC and Slipstream are known to
+  take a raw transaction privately.
+
 ## 4.35.0
 
 - **Smooth mode** (Options, native engine), **on by default at 78 °C**: a GPU no longer heats up to the temperature

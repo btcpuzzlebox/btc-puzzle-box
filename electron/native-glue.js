@@ -3,19 +3,21 @@
 // last-resort copy of any key the worker reports. Pure Node (ipcMain etc. are injected) so it is testable.
 const fs = require('node:fs');
 const path = require('node:path');
-const { sealChecked } = require('./key-sealer');
+const { sealChecked, sealerLabel } = require('./key-sealer');
 
 // If the renderer crashes or is reloaded at the wrong moment, the page never gets to store the key. The
 // worker has already verified it on the CPU, so persist it (0600, never overwritten) before anything else.
-// With a sealer (the Linux login keyring) the file is written plain first, as ever; then the key is sealed, opened again
-// and compared, and only if it matches the file is rewritten (temp file, rename, 0600) with the sealed key line. If any
-// step fails it stays plain, and says so in the log.
-const SEALED_LINE = 'private key (sealed with your login keyring): ';
+// With a sealer (the Linux login keyring, or the Windows account) the file is written plain first, as ever; then the key
+// is sealed, opened again and compared, and only if it matches the file is rewritten (temp file, rename, 0600) with the
+// sealed key line. If any step fails it stays plain, and says so in the log.
+const sealedLine = (label) => `private key (sealed with ${label.with}): `;
+const SEALED_RE = /^private key \(sealed with [^)\n]+\): ([A-Za-z0-9+/=]+)\s*$/m;   // any label: Linux and Windows files alike
 const PLAIN_LINE = 'private key (hex): ';
 const foundKeyText = (line, now) => `BTC Puzzle Box found a key that matches the target address.\n${line}\nfound: ${now.toISOString()}\n` +
   'Keep this file private. The app also keeps the key in its own storage and uses it to build the claim.\n';
-const SEALED_HELP = 'The key is sealed with your login keyring: this file alone does not open it. To see it, use the tray menu\'s "Show found key…" ' +
-  'or run: btc-puzzle-box --show-found-key\n';
+// Windows: only the tray item, as the app's .exe is not on the PATH there
+const sealedHelp = (label) => `The key is ${label.where}: this file alone does not open it. To see it, use the tray menu's "Show found key…"` +
+  (label.storage === 'windows' ? '.\n' : ' or run: btc-puzzle-box --show-found-key\n');
 function saveFoundKey(dir, privHex, now = new Date(), sealer = null, log = () => {}) {
   if (!/^[0-9a-f]{1,64}$/i.test(privHex)) return null;
   fs.mkdirSync(dir, { recursive: true });
@@ -23,13 +25,14 @@ function saveFoundKey(dir, privHex, now = new Date(), sealer = null, log = () =>
   fs.writeFileSync(file, foundKeyText(PLAIN_LINE + privHex, now), { mode: 0o600, flag: 'wx' });
   if (sealer) {
     const sealed = sealChecked(sealer, privHex);
-    if (!sealed) log('found-key file: the keyring seal did not check out; the key stays in the plain 0600 file');
+    const label = sealerLabel(sealer.backend);
+    if (!sealed) log('found-key file: the seal did not check out; the key stays in the plain 0600 file');
     else {
       const tmp = `${file}.tmp`;
       try {
         try { fs.unlinkSync(tmp); } catch { /* none */ }
         const fd = fs.openSync(tmp, 'wx', 0o600);
-        try { fs.writeSync(fd, foundKeyText(SEALED_LINE + sealed, now) + SEALED_HELP); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+        try { fs.writeSync(fd, foundKeyText(sealedLine(label) + sealed, now) + sealedHelp(label)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
         fs.renameSync(tmp, file);
       } catch (e) { try { fs.unlinkSync(tmp); } catch { /* none */ } log(`found-key file: could not rewrite it sealed (${e.message}); it stays plain`); }
     }
@@ -38,7 +41,8 @@ function saveFoundKey(dir, privHex, now = new Date(), sealer = null, log = () =>
 }
 
 // The FOUND-KEY files in dir, for the tray and `--show-found-key`: [{ file, key, ok, sealed }]. A plain file gives its key;
-// a sealed one is opened with the sealer, and one that will not open (a locked keyring) has ok false and no key. Nothing is changed.
+// a sealed one is opened with the sealer, and one that will not open (a locked keyring, a reset Windows password) has ok
+// false and no key. Nothing is changed.
 function listFoundKeys(dir, sealer = null) {
   let names = [];
   try { names = fs.readdirSync(dir).filter((n) => /^FOUND-KEY-.*\.txt$/.test(n)).sort(); } catch { return []; }
@@ -48,7 +52,7 @@ function listFoundKeys(dir, sealer = null) {
     let text = '';
     try { text = fs.readFileSync(file, 'utf8'); } catch { out.push({ file, key: null, ok: false, sealed: false }); continue; }
     const plain = /^private key \(hex\): ([0-9a-f]{1,64})\s*$/im.exec(text);
-    const sealedM = /^private key \(sealed with your login keyring\): ([A-Za-z0-9+/=]+)\s*$/m.exec(text);
+    const sealedM = SEALED_RE.exec(text);
     if (plain) out.push({ file, key: plain[1].toLowerCase(), ok: true, sealed: false });
     else if (sealedM) {
       let key = null;
@@ -59,7 +63,7 @@ function listFoundKeys(dir, sealer = null) {
   return out;
 }
 
-// Every found key the user can ask to see: the FOUND-KEY files, and the claim records sealed with the keyring (opened or
+// Every found key the user can ask to see: the FOUND-KEY files, and the claim records sealed with the sealer (opened or
 // not), each with its puzzle and address when a claim record knows them. -> [{ key|null, ok, file, puzzle, address, sealed }]
 function gatherFoundKeys({ dir, sealer = null, store = null }) {
   let records = [], receipts = [];
@@ -77,13 +81,14 @@ function gatherFoundKeys({ dir, sealer = null, store = null }) {
   return [...files, ...fromClaims];
 }
 
-// what `--show-found-key` prints: plain keys for the ones that open, file paths for the ones that do not
-function formatFoundKeys(list) {
+// what `--show-found-key` prints: plain keys for the ones that open, file paths for the ones that do not. label: the
+// sealer's wording (key-sealer.js sealerLabel); the login keyring by default
+function formatFoundKeys(list, label = sealerLabel()) {
   if (!list.length) return 'No found key on this computer.\n';
   return list.map((e) => {
     const head = `${e.puzzle ? `puzzle #${e.puzzle}` : 'found key'}${e.address ? `, address ${e.address}` : ''}`;
     return e.ok ? `${head}\nprivate key (hex): ${e.key}\nfile: ${e.file}\n`
-      : `${head}\nThe key is in this file, but the login keyring could not open it here: ${e.file}\nNothing was changed.\n`;
+      : `${head}\nThe key is in this file, but ${label.opener} could not open it here: ${e.file}\nNothing was changed.\n`;
   }).join('\n');
 }
 

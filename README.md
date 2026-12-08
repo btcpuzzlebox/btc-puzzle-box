@@ -257,8 +257,9 @@ only); without them the app shows only the GPU WebGPU picks, and an AMD GPU is m
 in the worker (`native/src/u128.h`), about a quarter slower than Linux's; `make test U128=struct` runs the whole worker
 test suite on it here.
 
-**Claim key on Windows:** its private part is sealed with DPAPI (Electron's safeStorage), so only the user's Windows
-account on that computer can open the file.
+**Claim key and found keys on Windows:** the claim key's private part, and a key the app finds (its FOUND-KEY file and
+its claim record), are sealed with DPAPI (Electron's safeStorage, `electron/key-sealer.js`), so only the user's Windows
+account on that computer can open them.
 
 **Code signing:** unsigned, Windows SmartScreen warns about an unknown publisher. With a code-signing certificate
 (bought in the project's name), set `WIN_CSC_LINK` (path or base64 of the .pfx) and `WIN_CSC_KEY_PASSWORD` before

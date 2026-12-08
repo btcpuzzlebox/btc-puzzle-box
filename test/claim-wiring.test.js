@@ -68,16 +68,49 @@ test('recoveredKeys: sealed in the app -> only the fingerprint; no answer, an er
   const { saveRecoveredKeyOrSealed } = await import('../app/src/claim-queue.js');
   const entry = { privHex: 'ab'.repeat(32), address: '1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU' };
   let m = mem();
-  assert.equal(await saveRecoveredKeyOrSealed(entry, { puzzle: 71, claimSealed: async () => ({ sealed: true, privFp: '0123abcd' }) }), 'sealed');
+  assert.deepEqual(await saveRecoveredKeyOrSealed(entry, { puzzle: 71, claimSealed: async () => ({ sealed: true, privFp: '0123abcd' }) }), { kept: 'sealed', storage: 'keyring' });
   let [e] = saved(m);
   assert.deepEqual(Object.keys(e).sort(), ['address', 'privFp', 'puzzle', 'savedAt', 'sealedInApp']);
   assert.equal(e.sealedInApp, true); assert.equal(e.privFp, '0123abcd'); assert.ok(!m.get('puzzlecrack.recoveredKeys').includes(entry.privHex));
   for (const claimSealed of [async () => ({ sealed: false }), async () => { throw new Error('ipc'); }, () => new Promise(() => {}), undefined, async () => ({ sealed: true, privFp: 'nonsense' })]) {
     m = mem();
-    assert.equal(await saveRecoveredKeyOrSealed(entry, { puzzle: 71, claimSealed, timeoutMs: 20 }), 'full');
+    assert.deepEqual(await saveRecoveredKeyOrSealed(entry, { puzzle: 71, claimSealed, timeoutMs: 20 }), { kept: 'full', storage: null });
     [e] = saved(m);
     assert.equal(e.privHex, entry.privHex); assert.equal(e.privFp, undefined); assert.equal(e.sealedInApp, undefined);
   }
+});
+
+test('recoveredKeys: the storage field passes through; a Windows-sealed answer saves only the fingerprint', async () => {
+  const { saveRecoveredKeyOrSealed } = await import('../app/src/claim-queue.js');
+  const entry = { privHex: 'cd'.repeat(32), address: '1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU' };
+  const m = mem();
+  assert.deepEqual(await saveRecoveredKeyOrSealed(entry, { puzzle: 71, claimSealed: async () => ({ sealed: true, privFp: '89abcdef', storage: 'windows' }) }), { kept: 'sealed', storage: 'windows' });
+  const [e] = saved(m);
+  assert.deepEqual(Object.keys(e).sort(), ['address', 'privFp', 'puzzle', 'savedAt', 'sealedInApp']);
+  assert.ok(!m.get('puzzlecrack.recoveredKeys').includes(entry.privHex));
+  mem();   // anything but "windows" is the keyring's wording
+  assert.deepEqual(await saveRecoveredKeyOrSealed(entry, { puzzle: 71, claimSealed: async () => ({ sealed: true, privFp: '89abcdef', storage: '<b>x</b>' }) }), { kept: 'sealed', storage: 'keyring' });
+  // the page's note and banner pick their wording from it
+  const page = fs.readFileSync(path.join(__dirname, '..', 'app', 'src', 'main.js'), 'utf8');
+  assert.match(page, /keyStorage === "windows" \? "sealed to your Windows account \(only you, on this computer, can open it\)"/);
+  assert.match(page, /r\.storage === "windows"/);
+});
+
+test('Windows: the shared sealer seals the claim key (no inline DPAPI sealer); app:claim-sealed says what sealed it', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', 'electron', 'main.js'), 'utf8');
+  assert.doesNotMatch(main, /safeStorage\.(encryptString|decryptString)/, 'no inline sealer left');
+  assert.match(main, /if \(keySealer\) claimKeyMod\.setKeySealer\(keySealer\)/);
+  const h = main.slice(main.indexOf("ipcMain.handle('app:claim-sealed'"), main.indexOf("ipcMain.handle('app:claim-drill'"));
+  assert.match(h, /storage: sealWords\(\)\.storage/);
+});
+
+test('--show-found-key: Windows opens the tray dialog and quits; Linux prints', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', 'electron', 'main.js'), 'utf8');
+  const cli = main.slice(main.indexOf('function showFoundKeyCli()'), main.indexOf('// ---------------------------------------------------------------- claims in progress'));
+  const win = cli.slice(cli.indexOf("if (process.platform === 'win32')"), cli.indexOf('process.stdout.write'));
+  assert.match(win, /showFoundKeys\(store\)/); assert.match(win, /app\.exit\(0\)/); assert.doesNotMatch(win, /stdout/);
+  assert.ok(cli.indexOf("process.platform === 'win32'") < cli.indexOf('process.stdout.write'), 'Windows returns before printing');
+  assert.match(main, /async function showFoundKeys\(store = claimStore\)[\s\S]*?dialog\.showMessageBox/);
 });
 
 test('the preload exposes app:claim-sealed and main.js checks the sender and answers only for sealed records', () => {

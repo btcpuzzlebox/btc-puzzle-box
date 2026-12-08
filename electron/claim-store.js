@@ -14,10 +14,10 @@
 // Writes are atomic (temp file, fsync, rename): a record is always the old version or the new one. A record that does not
 // parse is renamed *.corrupt, never deleted. Pure Node; fs, clock and ids are injectable for tests.
 //
-// With a sealer (the Linux login keyring, electron/key-sealer.js) a record made from now on holds privSealed and privFp
+// With a sealer (the Linux login keyring or the Windows account, electron/key-sealer.js) a record made from now on holds privSealed and privFp
 // instead of priv. The key is written plain first, then sealed, opened again and compared, and only then is the record
 // rewritten sealed; if any step fails it stays plain. A record already plain stays plain until it ends. A sealed record
-// that will not open here (a locked or reset keyring) is kept exactly as it is: listed as sealedUnopened with priv null,
+// that will not open here (a locked or reset keyring, a reset Windows password) is kept exactly as it is: listed as sealedUnopened with priv null,
 // never renamed, never changed, never ended. In memory a sealed record carries sealed: true (never written).
 const nodeFs = require('node:fs');
 const path = require('node:path');
@@ -72,7 +72,7 @@ function createClaimStore({ dir, sealer = null, fs = nodeFs, now = () => Date.no
         writeAtomic(file, { ...rest, privFp: fingerprint(priv), privSealed: s });
         return true;
       } catch (e) { log(`claim record ${path.basename(file)}: could not write it sealed (${e.message}); kept plain`); }
-    } else log(`claim record ${path.basename(file)}: the keyring seal did not check out; kept plain`);
+    } else log(`claim record ${path.basename(file)}: the seal did not check out; kept plain`);
     if (!first) writeAtomic(file, plainOf(r));
     return false;
   };
@@ -102,13 +102,17 @@ function createClaimStore({ dir, sealer = null, fs = nodeFs, now = () => Date.no
     for (const n of names) {
       if (!/^claim-[0-9a-f]{16}\.json$/.test(n)) continue;
       const f = path.join(dir, n);
+      // A file that cannot be read right now (another program holds it: antivirus, `--show-found-key`) is skipped for
+      // this pass and read again on the next; only contents that are not a valid record are set aside as .corrupt.
+      let text;
+      try { text = fs.readFileSync(f, 'utf8'); } catch (e) { log(`claim record ${n} could not be read this time (${e.code || e.message}); trying again later`); continue; }
       try {
-        const r = JSON.parse(fs.readFileSync(f, 'utf8'));
+        const r = JSON.parse(text);
         if (!valid(r)) throw new Error('not a valid claim record');
         out.push(r.priv ? r : openSealed(r));
       } catch (e) {
         try { fs.renameSync(f, `${f}.corrupt-${now()}`); } catch { /* leave it */ }
-        log(`claim record ${n} could not be read (${e.message}); kept as .corrupt`);
+        log(`claim record ${n} is not a valid record (${e.message}); kept as .corrupt`);
       }
     }
     return out.sort((a, b) => a.foundAt - b.foundAt);

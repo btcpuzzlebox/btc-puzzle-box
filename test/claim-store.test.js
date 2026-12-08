@@ -74,7 +74,21 @@ test('atomic writes: a crash mid-write leaves the old record whole; a damaged re
   const logs = [];
   assert.equal(createClaimStore({ dir, log: (l) => logs.push(l) }).active().length, 1);
   assert.ok(fs.readdirSync(dir).some((f) => f.startsWith('claim-00000000000000ff.json.corrupt-')));
-  assert.match(logs[0], /could not be read/);
+  assert.match(logs[0], /not a valid record/);
+});
+
+test('a record another program holds for a moment (EBUSY) is skipped for that pass, never set aside, and back on the next', () => {
+  const dir = tmp();
+  const r = createClaimStore({ dir, randomId: ids() }).begin(hit());
+  let busy = true;
+  const held = { ...fs, readFileSync: (f, ...a) => { if (busy && String(f).endsWith(`claim-${r.id}.json`)) { const e = new Error('resource busy or locked'); e.code = 'EBUSY'; throw e; } return fs.readFileSync(f, ...a); } };
+  const logs = [];
+  const s = createClaimStore({ dir, fs: held, log: (l) => logs.push(l) });
+  assert.equal(s.active().length, 0, 'not listed while it cannot be read');
+  assert.deepEqual(fs.readdirSync(dir).filter((n) => /corrupt/.test(n)), [], 'never set aside for a read error');
+  assert.match(logs[0], /could not be read this time \(EBUSY\)/);
+  busy = false;
+  assert.equal(s.get(r.id).state, r.state, 'listed again once it can be read');
 });
 
 // ---- sealed with the login keyring (electron/key-sealer.js): a fake sealer stands in for it
@@ -121,6 +135,42 @@ test('a record that will not open is kept as it is: never .corrupt, never change
     assert.deepEqual(fs.readdirSync(dir).filter((n) => /corrupt/.test(n)), []);
     assert.equal(fs.existsSync(path.join(dir, 'done', `claim-${r.id}.json`)), false);
   }
+});
+
+// ---- Windows: the DPAPI sealer from electron/key-sealer.js over a fake safeStorage
+const { makeSealer } = require('../electron/key-sealer');
+const dpapi = (o = {}) => makeSealer({ platform: 'win32', safeStorage: {
+  isEncryptionAvailable: () => true, encryptString: (t) => Buffer.from(`DPAPI:${t}`), decryptString: (b) => { const t = b.toString(); if (!t.startsWith('DPAPI:')) throw new Error('not this account'); return t.slice(6); }, ...o } });
+
+test('Windows: a record sealed with DPAPI is opened in memory after a restart and goes on to signed, sealed on disk', () => {
+  const dir = tmp(), s = createClaimStore({ dir, sealer: dpapi(), randomId: ids() });
+  const r = s.begin(hit());
+  assert.equal(r.sealed, true);
+  const j = readJson(dir, r.id);
+  assert.equal(j.priv, undefined); assert.ok(j.privSealed); assert.equal(j.privFp, fingerprint(KEY));
+  assert.ok(!fs.readFileSync(path.join(dir, `claim-${r.id}.json`), 'utf8').includes(KEY));
+  const t = createClaimStore({ dir, sealer: dpapi() });   // a restart
+  const opened = t.get(r.id);
+  assert.equal(opened.priv, KEY); assert.equal(opened.sealed, true);
+  t.patch(r.id, { verified: true });
+  const sg = t.patch(r.id, { signed: { standardHex: '0200', txid: 'c'.repeat(64) } });
+  assert.equal(sg.state, 'signed'); assert.equal(sg.priv, KEY);
+  const after = readJson(dir, r.id);
+  assert.equal(after.state, 'signed'); assert.equal(after.priv, undefined); assert.ok(after.privSealed);
+});
+
+test('Windows: a DPAPI record that will not open (a reset password) is never changed, renamed or ended', () => {
+  const dir = tmp(), s = createClaimStore({ dir, sealer: dpapi(), randomId: ids() });
+  const r = s.begin(hit());
+  const file = path.join(dir, `claim-${r.id}.json`), before = fs.readFileSync(file, 'utf8');
+  const t = createClaimStore({ dir, sealer: dpapi({ decryptString: () => { throw new Error('DPAPI: the data is invalid'); } }) });
+  const [u] = t.active();
+  assert.equal(u.sealedUnopened, true); assert.equal(u.priv, null);
+  assert.throws(() => t.patch(r.id, { verified: true }), /sealed and cannot be opened/);
+  assert.throws(() => t.accept(r.id, { shield: { txid: 'd'.repeat(64) } }), /kept|sealed/);
+  assert.throws(() => t.dismiss(r.id, 'x', { any: true }), /kept/);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+  assert.deepEqual(fs.readdirSync(dir).sort(), [`claim-${r.id}.json`, 'done']);
 });
 
 test('an old plain record loads and stays plain, even with a sealer', () => {

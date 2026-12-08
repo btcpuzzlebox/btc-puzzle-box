@@ -50,11 +50,13 @@ export const saveRecoveredKey = (entry) => {
   } catch { return false; }
 };
 
-// The desktop app on Linux with a login keyring: the claim record the main process keeps is sealed with it, so the page
-// does not keep a second, plain copy of the key. It asks (app:claim-sealed); on a yes it saves only
-// { address, puzzle, privFp, sealedInApp: true, savedAt }. On a no, an IPC that fails or takes too long, or in the browser
-// build, it saves the full entry exactly as saveRecoveredKey does. Returns what was saved: "sealed" (the fingerprint
-// only: the key is in the sealed claim record), "full" (the key itself) or false (nothing: storage off).
+// The desktop app with a sealer (Linux with a login keyring, Windows with the Windows account): the claim record the main
+// process keeps is sealed, so the page does not keep a second, plain copy of the key. It asks (app:claim-sealed); on a
+// yes it saves only { address, puzzle, privFp, sealedInApp: true, savedAt }. On a no, an IPC that fails or takes too
+// long, or in the browser build, it saves the full entry exactly as saveRecoveredKey does. Returns { kept, storage }:
+// kept is what was saved: "sealed" (the fingerprint only: the key is in the sealed claim record), "full" (the key
+// itself) or false (nothing: storage off); storage is what sealed it, from the answer ("windows" or "keyring"; an
+// answer without one is from the keyring), or null when nothing is sealed.
 export const saveRecoveredKeyOrSealed = async (entry, { puzzle, claimSealed = globalThis.window?.puzzleboxApp?.claimSealed, timeoutMs = 3000 } = {}) => {
   if (typeof claimSealed === "function") {
     try {
@@ -62,11 +64,12 @@ export const saveRecoveredKeyOrSealed = async (entry, { puzzle, claimSealed = gl
       const answer = await Promise.race([Promise.resolve(claimSealed(entry.privHex)), new Promise((res) => { timer = setTimeout(() => res(null), timeoutMs); })]);
       clearTimeout(timer);
       if (answer && answer.sealed === true && /^[0-9a-f]{8}$/.test(String(answer.privFp))) {
-        return saveRecoveredKey({ address: entry.address, puzzle, privFp: answer.privFp, sealedInApp: true }) ? "sealed" : false;
+        const kept = saveRecoveredKey({ address: entry.address, puzzle, privFp: answer.privFp, sealedInApp: true }) ? "sealed" : false;
+        return { kept, storage: kept ? (answer.storage === "windows" ? "windows" : "keyring") : null };
       }
     } catch { /* no answer: the full entry below */ }
   }
-  return saveRecoveredKey(entry) ? "full" : false;
+  return { kept: saveRecoveredKey(entry) ? "full" : false, storage: null };
 };
 
 export const getRecoveredKeys = () => {

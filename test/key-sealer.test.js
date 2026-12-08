@@ -1,8 +1,9 @@
 'use strict';
-// electron/key-sealer.js: a Linux sealer only with a real login keyring; every doubt means no sealer; a seal is checked.
+// electron/key-sealer.js: a Linux sealer only with a real login keyring, a Windows one with DPAPI; every doubt means no
+// sealer; a seal is checked.
 const test = require('node:test');
 const assert = require('node:assert');
-const { makeSealer, sealChecked } = require('../electron/key-sealer');
+const { makeSealer, sealChecked, sealerLabel } = require('../electron/key-sealer');
 
 const ss = (backend, extra = {}) => ({
   isEncryptionAvailable: () => true, getSelectedStorageBackend: () => backend,
@@ -22,8 +23,35 @@ test('not available, a throw anywhere, another platform, or no safeStorage: no s
   assert.equal(makeSealer({ safeStorage: ss('gnome_libsecret', { isEncryptionAvailable: () => false }), platform: 'linux' }), null);
   assert.equal(makeSealer({ safeStorage: ss('gnome_libsecret', { isEncryptionAvailable: () => { throw new Error('no dbus'); } }), platform: 'linux' }), null);
   assert.equal(makeSealer({ safeStorage: ss('gnome_libsecret', { getSelectedStorageBackend: () => { throw new Error('old electron'); } }), platform: 'linux' }), null);
-  assert.equal(makeSealer({ safeStorage: ss('gnome_libsecret'), platform: 'win32' }), null);
   assert.equal(makeSealer({ platform: 'linux' }), null);
+});
+
+// Windows: DPAPI through safeStorage. Available is enough; getSelectedStorageBackend is Linux-only and never asked.
+const winSs = (extra = {}) => ss(undefined, { getSelectedStorageBackend: () => { throw new Error('Linux only'); }, ...extra });
+
+test('Windows with DPAPI available gives a sealer that round-trips, backend dpapi, without asking for a backend', () => {
+  let asked = 0;
+  const s = makeSealer({ safeStorage: winSs({ getSelectedStorageBackend: () => { asked++; return 'basic_text'; } }), platform: 'win32' });
+  assert.ok(s); assert.equal(s.backend, 'dpapi'); assert.equal(asked, 0);
+  assert.equal(s.open(s.seal('abc123')), 'abc123');
+  assert.equal(s.seal('abc123'), Buffer.from('ENC:abc123').toString('base64'), 'the same format as the old inline claim-key sealer');
+});
+
+test('Windows unavailable or throwing, macOS, or no safeStorage: no sealer', () => {
+  assert.equal(makeSealer({ safeStorage: winSs({ isEncryptionAvailable: () => false }), platform: 'win32' }), null);
+  assert.equal(makeSealer({ safeStorage: winSs({ isEncryptionAvailable: () => { throw new Error('no DPAPI'); } }), platform: 'win32' }), null);
+  assert.equal(makeSealer({ platform: 'win32' }), null);
+  for (const b of ['gnome_libsecret', 'basic_text', undefined]) assert.equal(makeSealer({ safeStorage: ss(b), platform: 'darwin' }), null, String(b));
+});
+
+test('sealerLabel: the Windows wording for dpapi, the login keyring otherwise', () => {
+  const w = sealerLabel('dpapi');
+  assert.equal(w.storage, 'windows'); assert.equal(w.with, 'your Windows account');
+  assert.equal(w.where, 'sealed to your Windows account (only you, on this computer, can open it)');
+  for (const b of ['gnome_libsecret', 'kwallet5', undefined]) {
+    const l = sealerLabel(b);
+    assert.equal(l.storage, 'keyring'); assert.equal(l.with, 'your login keyring'); assert.match(l.where, /login keyring/);
+  }
 });
 
 test('sealChecked gives the sealed value only when it opens to the input', () => {

@@ -18,7 +18,7 @@ contextBridge.exposeInMainWorld('puzzleboxClaims', {
 // The desktop app itself (every engine mode): a restart, e.g. after installing a GPU driver. It waits for a claim in progress.
 contextBridge.exposeInMainWorld('puzzleboxApp', {
   restart: () => ipcRenderer.invoke('app:restart'),
-  // does a claim record sealed with the login keyring hold this key? (Linux; the page then keeps only its fingerprint)
+  // does a sealed claim record hold this key? (Linux keyring or Windows account; the page then keeps only its fingerprint)
   claimSealed: (priv) => ipcRenderer.invoke('app:claim-sealed', String(priv)),
 });
 

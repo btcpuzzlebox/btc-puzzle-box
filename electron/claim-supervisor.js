@@ -9,11 +9,14 @@
 //     failed attempt;
 //   * the clock decides, not a long timer, so after sleep every overdue claim runs on the next tick (and on 'resume').
 //
-// A record sealed with the login keyring that will not open here (a locked or reset keyring) is never run, retried,
-// ended or touched: it is reported once (changed and notify) and kept as it is until the keyring opens it again.
+// A sealed record that will not open here (a locked or reset keyring, a reset Windows password) is never run, retried,
+// ended or touched: it is reported once (changed and notify) and kept as it is until it opens again. sealLabel: the
+// sealer's wording (electron/key-sealer.js sealerLabel).
 //
 // When a claim is due and the page is not there (loading, crashed, window gone) it asks for the page (ensurePage) and
 // waits; after a minute it says so once. Pure Node: store, clock, timers and the page are injected.
+const { sealerLabel } = require('./key-sealer');
+
 const BACKOFF_MS = [30e3, 60e3, 120e3, 300e3, 600e3, 900e3];
 const OFFLINE_RETRY_MS = 10e3;
 const TXID_RE = /^[0-9a-f]{64}$/i;
@@ -49,7 +52,7 @@ function cleanUpdate(o) {
 function createClaimSupervisor({
   store, now = () => Date.now(), setTimer = setInterval, clearTimer = clearInterval, rng = Math.random,
   sendToPage = () => false, ensurePage = () => {}, notify = () => {}, onChange = () => {}, log = () => {},
-  tickMs = 15e3, leaseMs = 180e3, pageWaitMs = 60e3,
+  tickMs = 15e3, leaseMs = 180e3, pageWaitMs = 60e3, sealLabel = sealerLabel(),
 } = {}) {
   let pageReady = false, timer = null, waitingSince = null, waitNoticeSent = false;
   const unopenedSeen = new Set();
@@ -71,8 +74,8 @@ function createClaimSupervisor({
       if (r.sealedUnopened) {
         if (!unopenedSeen.has(r.id)) {
           unopenedSeen.add(r.id);
-          log(`claim ${r.id}: sealed, cannot open here; not claimable until the keyring opens it`);
-          try { notify('A found key is sealed and cannot be opened', `The key for puzzle #${r.puzzle} is in the file claims/claim-${r.id}.json in the app's folder, but the login keyring could not open it. Unlock the keyring and restart the app. Nothing was changed.`); } catch { /* UI only */ }
+          log(`claim ${r.id}: sealed, cannot open here; not claimable until it opens`);
+          try { notify('A found key is sealed and cannot be opened', `The key for puzzle #${r.puzzle} is in the file claims/claim-${r.id}.json in the app's folder, but ${sealLabel.opener} could not open it. ${sealLabel.fix.replace(/try again\.$/, 'restart the app.')} Nothing was changed.`); } catch { /* UI only */ }
           changed();
         }
         continue;

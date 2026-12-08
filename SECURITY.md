@@ -59,11 +59,20 @@ Deliberate or still open, so nobody reports them as new:
 
 - **On Linux without a login keyring (and in the browser) a key found is kept unencrypted** in the app's local storage
   (`~/.config/BTC Puzzle Box/`), so it can never be lost. With a keyring (libsecret or KWallet) the app seals it, and the
-  claim key, with that keyring, after checking that the sealed copy opens again. On Windows a found key is still kept
-  unencrypted (only the claim key is sealed there). The page says where it is.
+  claim key, with that keyring; on Windows it seals both to your Windows account (DPAPI). Either way only after
+  checking that the sealed copy opens again: a key is written plain first, and stays plain if the seal does not check
+  out. The page says where it is. Keys found by older versions stay as they were, unencrypted, in `FOUND-KEY-*.txt`
+  files in the app's folder (on Windows `%APPDATA%\BTC Puzzle Box\`) and in the page's storage: once the prize is
+  claimed, or after you have copied the key somewhere safe, delete those files by hand. Windows sealing is untested on
+  a real Windows PC.
+- **A sealed key opens only for the account that sealed it.** On Windows a password reset by someone else (not a change
+  you make yourself), or a lost `Local State` file in the app's folder, makes a sealed key unopenable. A key that will
+  not open is kept exactly as it is and never claimed, ended or deleted, and the claim relays hold backup copies of
+  the signed claim.
 - **Two private pools only** (Rebar Shield and MARA Slipstream). While a claim waits unmined, the pools' operators
-  know the public key; the app retries until a pool accepts it and warns after 3, 6 and 12 blocks. A third private
-  route is still open.
+  know the public key; the app retries until a pool accepts it and warns after 3, 6 and 12 blocks. A search on
+  2026-12-08 found no other public route that takes the raw transaction privately: transaction accelerators take the
+  txid of a transaction that is already public, which would reveal the public key.
 - **Browser and WebGPU offline queue:** a queued claim goes to Shield's RPC as the standard transaction, and whether
   Shield mines a transaction that does not pay its fee output is unverified. The desktop app submits to both pools.
 

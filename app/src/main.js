@@ -487,10 +487,10 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) =
   // below (missing snapshot, build error, offline, submit failure) can lose the
   // tx and still be recovered from the key alone, so the key must outlive them.
   console.log("private key (hex): 0x" + hex);
-  const keySaved = await saveRecoveredKeyOrSealed({ privHex: hex, address: addr }, { puzzle: PUZZLE_NUMBER });
+  const { kept: keySaved, storage: keyStorage } = await saveRecoveredKeyOrSealed({ privHex: hex, address: addr }, { puzzle: PUZZLE_NUMBER });
   // the note follows what was actually kept: only the fingerprint when the sealed claim record holds the key
   const keyNote = keySaved === "sealed"
-    ? `The key is sealed with your login keyring in the app's claim record; open it with the tray's "Show found key…" (or run btc-puzzle-box --show-found-key).`
+    ? `The key is ${keyStorage === "windows" ? "sealed to your Windows account (only you, on this computer, can open it)" : "sealed with your login keyring"} in the app's claim record; open it with the tray's "Show found key…"${keyStorage === "windows" ? "" : " (or run btc-puzzle-box --show-found-key)"}.`
     : keySaved
     ? `The key is saved in this browser (localStorage "puzzlecrack.recoveredKeys") — copy it somewhere safe now.`
     : `WARNING: could not save the key to this browser. COPY IT NOW, it exists nowhere else.`;
@@ -768,10 +768,18 @@ const runRecordClaim = (record) => {
   return run;
 };
 if (claimApi) claimApi.onClaimRun((r) => { runRecordClaim(r); });
-// a key sealed with the login keyring that the keyring cannot open here: said once, with where it is (it is never run)
+// a sealed key that cannot be opened here (a locked keyring, a reset Windows password): said once, with where it is (it
+// is never run). The wording follows what sealed it (storage: "windows" or "keyring").
 if (claimApi) claimApi.claimList().then((list) => {
-  const stuck = list.filter((r) => r.sealedUnopened).map((r) => `puzzle #${r.puzzle} in ${r.file || "claims/claim-" + r.id + ".json"}`);
-  if (stuck.length) setBanner(`${stuck.length === 1 ? "A found key is" : `${stuck.length} found keys are`} kept sealed in the app's folder (${stuck.join("; ")}), but your login keyring could not open ${stuck.length === 1 ? "it" : "them"}. Nothing was changed or deleted. Unlock the keyring and restart the app; the tray's "Show found key…" shows the ${stuck.length === 1 ? "file" : "files"}.`, true);
+  const unopened = list.filter((r) => r.sealedUnopened);
+  const stuck = unopened.map((r) => `puzzle #${r.puzzle} in ${r.file || "claims/claim-" + r.id + ".json"}`);
+  const windows = unopened.some((r) => r.storage === "windows");
+  const one = stuck.length === 1;
+  if (stuck.length) setBanner(`${one ? "A found key is" : `${stuck.length} found keys are`} kept sealed in the app's folder (${stuck.join("; ")}), but ` +
+    (windows
+      ? `your Windows account could not open ${one ? "it" : "them"} (a sealed key opens only for the Windows user who found it, on this computer). Nothing was changed or deleted. Sign in as that user and restart the app; `
+      : `your login keyring could not open ${one ? "it" : "them"}. Nothing was changed or deleted. Unlock the keyring and restart the app; `) +
+    `the tray's "Show found key…" shows the ${one ? "file" : "files"}.`, true);
 }).catch(() => {});
 
 // Run the capability check (WGSL self-tests). The #tests section stays hidden

@@ -104,6 +104,47 @@ test('listFoundKeys reads plain and sealed files, and marks one that will not op
   assert.ok(!formatFoundKeys(locked).includes('bbb222'));
 });
 
+// ---- Windows: the DPAPI sealer from electron/key-sealer.js, over a fake safeStorage
+const { makeSealer } = require('../electron/key-sealer');
+const dpapi = (o = {}) => makeSealer({ platform: 'win32', safeStorage: {
+  isEncryptionAvailable: () => true, getSelectedStorageBackend: () => { throw new Error('Linux only'); },
+  encryptString: (t) => Buffer.from(`DPAPI:${t}`), decryptString: (b) => b.toString().replace(/^DPAPI:/, ''), ...o } });
+
+test('saveFoundKey with the Windows sealer: no hex key left, the Windows line and help, 0600', () => {
+  const dir = tmpDir();
+  const f = saveFoundKey(dir, 'abc123', when, dpapi());
+  const t = fs.readFileSync(f, 'utf8');
+  assert.match(t, /^private key \(sealed with your Windows account\): [A-Za-z0-9+/=]+$/m);
+  assert.ok(!/private key \(hex\)/.test(t)); assert.ok(!t.includes('abc123')); assert.ok(!/login keyring/.test(t));
+  assert.match(t, /sealed to your Windows account \(only you, on this computer, can open it\)/);
+  assert.equal(fs.statSync(f).mode & 0o777, 0o600);
+  assert.deepEqual(fs.readdirSync(dir), [path.basename(f)], 'no temp file left');
+  assert.deepEqual(listFoundKeys(dir, dpapi()).map((e) => [e.key, e.ok, e.sealed]), [['abc123', true, true]]);
+});
+
+test('Windows: a seal that fails its check leaves the file plain; a sealed file that will not open is ok:false and unchanged', () => {
+  const logs = [];
+  const f = saveFoundKey(tmpDir(), 'abc123', when, dpapi({ decryptString: () => 'other' }), (l) => logs.push(l));
+  assert.match(fs.readFileSync(f, 'utf8'), /^private key \(hex\): abc123$/m); assert.equal(logs.length, 1);
+  const dir = tmpDir();
+  const g = saveFoundKey(dir, 'abc123', when, dpapi());
+  const before = fs.readFileSync(g, 'utf8');
+  const l = listFoundKeys(dir, dpapi({ decryptString: () => { throw new Error('password reset'); } }));
+  assert.deepEqual(l.map((e) => [e.key, e.ok, e.sealed]), [[null, false, true]]);
+  assert.equal(fs.readFileSync(g, 'utf8'), before);
+  assert.deepEqual(fs.readdirSync(dir), [path.basename(g)]);
+  const { sealerLabel } = require('../electron/key-sealer');
+  assert.match(formatFoundKeys(l, sealerLabel('dpapi')), /your Windows account could not open it here/);
+});
+
+test('listFoundKeys still reads a file written by the old Linux code', () => {
+  const dir = tmpDir(), f = path.join(dir, 'FOUND-KEY-2026-01-01T00-00-00-000Z.txt');
+  fs.writeFileSync(f, 'BTC Puzzle Box found a key that matches the target address.\nprivate key (sealed with your login keyring): YWJjMTIz\n' +
+    'found: 2026-01-01T00:00:00.000Z\nThe key is sealed with your login keyring: this file alone does not open it.\n', { mode: 0o600 });
+  assert.deepEqual(listFoundKeys(dir, kr()).map((e) => [e.key, e.ok, e.sealed]), [['abc123', true, true]]);
+  assert.deepEqual(listFoundKeys(dir, null).map((e) => [e.key, e.ok, e.sealed]), [[null, false, true]]);
+});
+
 test('gatherFoundKeys adds sealed claim records (opened or not) with their puzzle and address', () => {
   const dir = tmpDir(), cdir = path.join(dir, 'claims');
   const T71 = '1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU', PAY = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
@@ -192,20 +233,20 @@ test('claims: a record that cannot be written does not stop the safety copy or t
 
 // ---- the practice puzzle (#39, already solved): searched like any other, never claimed
 const P39 = { address: '122AJhKLEfkFBaGAd84pLp1kfE7xK3GdT8', pkh: 'b'.repeat(40), start: 1n << 38n, end: (1n << 39n) - 1n };
-const withPractice = () => {
+const withPractice = (sealer = null) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kp-'));
   const handlers = {}, sent = [], started = [], logs = [];
   let hits = 0;
   const engine = Object.assign(new EventEmitter(), { whenReady: async () => ({}), startSearch: (o) => started.push(o), stopSearch: () => {}, setThrottle: () => {} });
-  const store = createClaimStore({ dir: path.join(dir, 'claims') });
+  const store = createClaimStore({ dir: path.join(dir, 'claims'), sealer });
   const claims = createClaimSupervisor({ store, setTimer: () => null });
-  setupNative({ ipcMain: { handle: (ch, fn) => { handlers[ch] = fn; } }, engine,
+  setupNative({ ipcMain: { handle: (ch, fn) => { handlers[ch] = fn; } }, engine, sealer,
     getWebContents: () => ({ isDestroyed: () => false, send: (...a) => sent.push(a) }),
     isTrustedUrl: (u) => u.startsWith('http://127.0.0.1:5000/'), userDataDir: dir, log: (l) => logs.push(l), onHit: () => { hits++; },
     claims, puzzleAddress: async (n) => ({ 39: P39.address, 71: T71 })[n] || null, isValidAddress: (a) => a === PAY,
     practiceTarget: async (n) => (n === 39 ? { pkh: P39.pkh, start: P39.start, end: P39.end } : null) });
   const keyFiles = () => fs.readdirSync(dir).filter((f) => f.startsWith('FOUND-KEY-'));
-  return { handlers, sent, started, engine, store, keyFiles, hits: () => hits, good: { senderFrame: { url: 'http://127.0.0.1:5000/' } } };
+  return { dir, handlers, sent, started, engine, store, keyFiles, hits: () => hits, good: { senderFrame: { url: 'http://127.0.0.1:5000/' } } };
 };
 const start39 = { rangeStart: P39.start.toString(16), rangeEnd: P39.end.toString(16), pkh: P39.pkh, throttle: 100, puzzle: 39, payout: PAY };
 
@@ -224,6 +265,19 @@ test('practice: a key found is saved, announced and passed to the page, but make
   assert.equal(t.keyFiles().length, 1);
   assert.equal(t.hits(), 1);
   assert.equal(t.sent.at(-1)[1].ev, 'hit');
+});
+
+test('practice: with the Windows sealer a key found is sealed in its file, and still makes no claim', async () => {
+  const t = withPractice(dpapi());
+  await t.handlers['native:start'](t.good, start39);
+  t.engine.emit('event', { ev: 'hit', priv: '4b5f8303e9' });
+  assert.equal(t.store.active().length, 0);
+  const cdir = path.join(t.dir, 'claims');
+  assert.deepEqual(fs.existsSync(cdir) ? fs.readdirSync(cdir).filter((n) => n.startsWith('claim-')) : [], [], 'no claim record');
+  const [f] = t.keyFiles();
+  const text = fs.readFileSync(path.join(t.dir, f), 'utf8');
+  assert.match(text, /sealed with your Windows account/); assert.ok(!text.includes('4b5f8303e9'));
+  assert.equal(t.hits(), 1);
 });
 
 test('practice: calling a search practice cannot silence a real target', async () => {

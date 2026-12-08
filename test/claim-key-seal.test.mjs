@@ -119,3 +119,26 @@ test("from a terminal a sealed key does not open, the error points to the saved 
   assert.equal(await ck.cmdCheck((l) => out.push(l), { file: copy }), true);
   assert.match(out.join("\n"), /works/);
 });
+
+// ---- Windows: the claim key moved from main.js's inline DPAPI sealer to the shared one (electron/key-sealer.js). The
+// sealed format is the same, so a key sealed by the old inline sealer opens with the new one, same key.
+const winSafeStorage = { isEncryptionAvailable: () => true, getSelectedStorageBackend: () => { throw new Error("Linux only"); },
+  encryptString: (t) => Buffer.from("DPAPI:" + t), decryptString: (b) => { const t = b.toString(); if (!t.startsWith("DPAPI:")) throw new Error("not this account"); return t.slice(6); } };
+const oldInline = { seal: (t) => winSafeStorage.encryptString(t).toString("base64"), open: (b) => winSafeStorage.decryptString(Buffer.from(b, "base64")) };
+
+test("Windows: a claim key sealed by the old inline sealer opens with the shared DPAPI sealer, same key", async () => {
+  const d = tmp();
+  ck.setKeySealer(oldInline);
+  let r; try { r = await ck.ensureKey(d); } finally { ck.setKeySealer(null); }
+  const before = fs.readFileSync(r.file, "utf8");
+  assert.ok(ck.isSealed(before)); assert.doesNotMatch(before, /nsec1/);
+  const sealer = makeSealer({ platform: "win32", safeStorage: winSafeStorage });
+  assert.equal(sealer.backend, "dpapi");
+  ck.setKeySealer(sealer);
+  try {
+    const again = await ck.ensureKey(d);
+    assert.equal(again.npub, r.npub); assert.equal(again.created, false);
+    assert.equal(fs.readFileSync(r.file, "utf8"), before, "nothing rewritten");
+    assert.equal(await ck.selfTest(again.npub, ck.parseKey(before).nsec), true);
+  } finally { ck.setKeySealer(null); }
+});

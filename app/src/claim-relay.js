@@ -4,7 +4,7 @@
 // The payload carries MULTIPLE pre-signed tx variants, because whoever opens the copy
 // holds no puzzle key and cannot build new ones:
 //   - shield   : buildShieldTx output (3 outputs incl. Shield fee, 0 on-chain fee)
-//   - standard : buildSignedTx output (normal on-chain fee; Slipstream / Braiins)
+//   - standard : buildSignedTx output (normal on-chain fee; Slipstream)
 // plus a `tier1` status note saying whether the browser's own Rebar submission
 // already succeeded. The private key is NEVER included.
 //
@@ -41,7 +41,7 @@ export const buildClaimPayload = ({ shield, standard, tier1, context } = {}) => 
   tier1: tier1 ?? { attempted: false },
   note: tier1?.ok
     ? `Rebar Shield submission SUCCEEDED (txid ${tier1.txid}). This copy is a backup; act only if it fails to confirm.`
-    : `Rebar Shield submission did NOT confirm sent${tier1?.error ? ` (${tier1.error})` : ""}. Submit one of the variants privately: Shield RPC, Slipstream (standard variant), or Braiins.`,
+    : `Rebar Shield submission did NOT confirm sent${tier1?.error ? ` (${tier1.error})` : ""}. Submit one of the variants privately: Shield RPC or Slipstream (standard variant).`,
   variants: {
     shield: shield
       ? { txid: shield.txid, hex: shield.hex, feeAddress: shield.shieldAddress, feeSats: shield.shieldFee }
