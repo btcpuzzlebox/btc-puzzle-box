@@ -10,7 +10,7 @@
 name: Repo traffic
 on:
   schedule:
-    - cron: "30 11 * * *"
+    - cron: "37 11 * * *"
   workflow_dispatch:
 permissions:
   contents: write
