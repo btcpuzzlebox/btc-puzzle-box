@@ -1,9 +1,11 @@
 # Saves the repo's GitHub traffic (Insights > Traffic; the API keeps only 14 days) into running per-day files:
 #   traffic/views.json   visits to the repo on github.com: total views and unique visitors per day
 #   traffic/clones.json  unique cloners per day (CI and repeat clones by one account count once)
-#   traffic/badges/*.json  the totals of the two files above, for the README badges (shields.io endpoints)
+#   traffic/badges/*.json  the totals of the two files above, for the README badges (shields.io endpoints), plus downloads.json:
+#                          how many times the app was downloaded across all releases (installers and the portable app; checksum and
+#                          signature files don't count). It uses the workflow's own token, so it needs no extra secret.
 # Needs a token that can read traffic: a repo secret named TRAFFIC_TOKEN (a fine-grained token with "Administration: read"
-# on this repo, or a classic token with repo scope). Without it the workflow does nothing and the README badges show as unavailable.
+# on this repo, or a classic token with repo scope). Without it only the visits and clones part is skipped; the downloads badge still updates.
 # Today is skipped because it is still incomplete; the next run records it.
 name: Repo traffic
 on:
@@ -27,7 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$TOKEN" ]; then
-            echo "No TRAFFIC_TOKEN secret set; nothing to do."
+            echo "No TRAFFIC_TOKEN secret set; skipping visits and clones."
             exit 0
           fi
           fetch() {
@@ -52,18 +54,35 @@ jobs:
           merge clones.json clones '.uniques'
           # README badges (shields.io endpoint format): the totals of the files above
           mkdir -p traffic/badges
-          jq -n --slurpfile d traffic/views.json '{schemaVersion: 1, label: "repo visits", message: (([$d[0].days[].count] | add // 0) | tostring), color: "blue"}' > traffic/badges/visits.json
-          jq -n --slurpfile d traffic/clones.json '{schemaVersion: 1, label: "repo clones", message: (([$d[0].days[]] | add // 0) | tostring), color: "blue"}' > traffic/badges/clones.json
+          jq -n --slurpfile d traffic/views.json '{schemaVersion: 1, label: "Repo visits", message: (([$d[0].days[].count] | add // 0) | tostring), color: "blue"}' > traffic/badges/visits.json
+          jq -n --slurpfile d traffic/clones.json '{schemaVersion: 1, label: "Repo clones", message: (([$d[0].days[]] | add // 0) | tostring), color: "blue"}' > traffic/badges/clones.json
+      - name: Count the app downloads across all releases into traffic/badges/downloads.json
+        # runs even when the traffic step failed (an expired traffic token): the two counts are independent
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # gh prints one JSON array per page; jq -s sums them together
+          DOWNLOADS_FILTER='{schemaVersion: 1, label: "Downloads", message: ([.[][].assets[]? | select(.name | test("(\\.appimage|\\.deb|-setup\\.exe|-win-x64\\.zip)$"; "i")) | .download_count] | add // 0 | tostring), color: "blue"}'
+          mkdir -p traffic/badges
+          if gh api --paginate "repos/$REPO/releases?per_page=100" | jq -s "$DOWNLOADS_FILTER" > "$RUNNER_TEMP/downloads.json"; then
+            mv "$RUNNER_TEMP/downloads.json" traffic/badges/downloads.json
+          else
+            echo "Could not read the releases; keeping the old downloads.json."
+          fi
       - name: Commit when the counts changed
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           git config user.name "BTC Puzzle Box"
           git config user.email "btcpuzzlebox@proton.me"
           git add traffic/views.json traffic/clones.json traffic/badges 2>/dev/null || true
           if git diff --cached --quiet; then
-            echo "No change in traffic counts."
+            echo "No change in traffic or download counts."
           else
-            git commit -m "Site: repo traffic counts from GitHub"
+            git commit -m "Traffic and download counts from GitHub"
             git pull --rebase origin main
             git push origin HEAD:main
           fi
