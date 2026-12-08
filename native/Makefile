@@ -14,6 +14,8 @@
 #             ARCHS="75 86 89" (GPU generations built in: RTX 20, RTX 30, RTX 40; newer cards run the compute_75 PTX through
 #             the driver's compiler, slower to start the first time)   ARCH=89 (one generation only: a faster local build)
 #             CCBIN=g++-14 (host compiler, if nvcc rejects your default gcc as too new)   REGS=N (-maxrregcount)
+#             EARLY_REJECT=0 FUSED_INV=0 (build the #71 scan without one of its speedups, for an A/B
+#             --bench; each is on unless given as 0, see src/kernels.h)
 # A change of any of these rebuilds (build/flags.*), so a tuning run never compares a binary with itself.
 NVCC  ?= nvcc
 HALF  ?= 256
@@ -24,15 +26,18 @@ GENCODE = -gencode arch=compute_$(ARCH),code=sm_$(ARCH) -gencode arch=compute_$(
 else
 GENCODE = $(foreach a,$(ARCHS),-gencode arch=compute_$(a),code=sm_$(a)) -gencode arch=compute_$(PTX),code=compute_$(PTX)
 endif
-NVFLAGS = -O3 -std=c++17 -DBATCH_HALF=$(HALF) $(GENCODE) \
+# the scan's A/B switches, passed only when given (unset: the source's default, on); anything but 0 or 1 is an error,
+# so a stray FUSED_INV=no in the environment cannot quietly build the slower scan
+ABDEFS = $(foreach v,EARLY_REJECT FUSED_INV,$(if $($(v)),$(if $(filter 0 1,$($(v))),-DKP_$(v)=$($(v)),$(error $(v)=$($(v)): give 0 or 1))))
+NVFLAGS = -O3 -std=c++17 -DBATCH_HALF=$(HALF) $(ABDEFS) $(GENCODE) \
           $(if $(CCBIN),-ccbin $(CCBIN)) $(if $(REGS),-maxrregcount=$(REGS)) -Xcompiler -pthread
 # U128=struct: use the Windows 128-bit type (src/u128.h) in a Linux build, to test it with the whole suite
 U128DEF = $(if $(filter struct,$(U128)),-DPUZZLEBOX_U128_STRUCT)
-CPUFLAGS = -O2 -std=c++17 -DPUZZLEBOX_CPU -DBATCH_HALF=$(HALF) -pthread -w -x c++ $(U128DEF)
+CPUFLAGS = -O2 -std=c++17 -DPUZZLEBOX_CPU -DBATCH_HALF=$(HALF) $(ABDEFS) -pthread -w -x c++ $(U128DEF)
 SRC = src/worker.cu src/kernels.h src/kangaroo.h src/fe.h src/kat.h src/vkat.h src/lowkat.h src/bkat.h
 # sanitize: this machine's GPU generation (nvidia-smi), unless ARCH is given; -lineinfo puts file:line in the reports
 SANARCH = $(or $(ARCH),$(shell nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -1 | tr -d '. '))
-SANFLAGS = -O3 -std=c++17 -lineinfo -DBATCH_HALF=$(HALF) -gencode arch=compute_$(SANARCH),code=sm_$(SANARCH) \
+SANFLAGS = -O3 -std=c++17 -lineinfo -DBATCH_HALF=$(HALF) $(ABDEFS) -gencode arch=compute_$(SANARCH),code=sm_$(SANARCH) \
            $(if $(CCBIN),-ccbin $(CCBIN)) $(if $(REGS),-maxrregcount=$(REGS)) -Xcompiler -pthread
 # Vulkan: its own batch half-size (128 measured fastest on a Radeon 780M and an RTX 4050 through Vulkan, against 64 and 256)
 VKHALF ?= 128
@@ -76,6 +81,8 @@ test: cpu
 	cd tests && g++ -O2 -std=c++17 -w -o u128_test u128_test.cpp && ./u128_test
 	cd tests && python3 gen_vectors.py vectors.txt && g++ -O2 -std=c++17 -w $(U128DEF) -o unit_test unit_test.cpp && ./unit_test vectors.txt
 	cd tests && python3 protocol_test.py ../build/puzzlebox-cpu
+	g++ $(filter-out -DKP_%,$(CPUFLAGS)) -DKP_EARLY_REJECT=0 -DKP_FUSED_INV=0 -o build/puzzlebox-cpu-ab0 src/worker.cu
+	build/puzzlebox-cpu-ab0 --selftest-only --threads 8 --chunk-batches 2 | grep -q '"ev":"ready"' && echo "PASS self-test with EARLY_REJECT=0 FUSED_INV=0"
 gputest: tests/gpu_fe_test.cu src/fe.h src/u128.h Makefile build/flags.cuda
 	$(NVCC) $(NVFLAGS) -o build/gpu_fe_test tests/gpu_fe_test.cu && build/gpu_fe_test
 sanitize: build/sanitize/puzzlebox-cuda build/sanitize/gpu_fe_test

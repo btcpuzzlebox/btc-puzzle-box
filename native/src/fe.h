@@ -472,6 +472,90 @@ KP_HD KP_INLINE void hash160_pub(u32 prefix, const fe& x, u32 out[5]) {
   ripemd160_32(m, out);
 }
 
+// The five RIPEMD-160 round functions of each line (rnd is a constant once the step loops are unrolled).
+KP_HD KP_INLINE u32 rmd_fl(int rnd, u32 b, u32 c, u32 d) {
+  switch (rnd) {
+    case 0: return b ^ c ^ d;
+    case 1: return (b & c) | (~b & d);
+    case 2: return (b | ~c) ^ d;
+    case 3: return (b & d) | (c & ~d);
+    default: return b ^ (c | ~d);
+  }
+}
+KP_HD KP_INLINE u32 rmd_fr(int rnd, u32 b, u32 c, u32 d) {
+  switch (rnd) {
+    case 0: return b ^ (c | ~d);
+    case 1: return (b & d) | (c & ~d);
+    case 2: return (b | ~c) ^ d;
+    case 3: return (b & c) | (~b & d);
+    default: return b ^ c ^ d;
+  }
+}
+
+// The puzzle search's compare: hash160(prefix || x) == target (5 little-endian words, like hash160_pub's output).
+// The same SHA-256 and RIPEMD-160 as hash160_pub, but output word 2 is 0x10325476 + rotl(left t of step 76, 10) +
+// rotl(right t of step 75, 10), known 3 left and 4 right steps before the end: all but one key in 2^32 stop there.
+// A word-2 match finishes the hash and compares all 5 words. hash160_pub and ripemd160_32 stay the plain reference
+// (vanity, CPU verification, tests); tests/unit_test.cpp checks that the two agree.
+KP_HD KP_INLINE bool hash160_pub_match(u32 prefix, const fe& x, const u32 target[5]) {
+  const uint8_t RL[80] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+                          7, 4, 13, 1, 10, 6, 15, 3, 12, 0, 9, 5, 2, 14, 11, 8,
+                          3, 10, 14, 4, 9, 15, 8, 1, 2, 7, 0, 6, 13, 11, 5, 12,
+                          1, 9, 11, 10, 0, 8, 12, 4, 13, 3, 7, 15, 14, 5, 6, 2,
+                          4, 0, 5, 9, 7, 12, 2, 10, 14, 1, 3, 8, 11, 6, 15, 13};
+  const uint8_t RR[80] = {5, 14, 7, 0, 9, 2, 11, 4, 13, 6, 15, 8, 1, 10, 3, 12,
+                          6, 11, 3, 7, 0, 13, 5, 10, 14, 15, 8, 12, 4, 9, 1, 2,
+                          15, 5, 1, 3, 7, 14, 6, 9, 11, 8, 12, 2, 10, 0, 4, 13,
+                          8, 6, 4, 1, 3, 11, 15, 0, 5, 12, 2, 13, 9, 7, 10, 14,
+                          12, 15, 10, 4, 1, 5, 8, 7, 6, 2, 13, 14, 0, 3, 9, 11};
+  const uint8_t SL[80] = {11, 14, 15, 12, 5, 8, 7, 9, 11, 13, 14, 15, 6, 7, 9, 8,
+                          7, 6, 8, 13, 11, 9, 7, 15, 7, 12, 15, 9, 11, 7, 13, 12,
+                          11, 13, 6, 7, 14, 9, 13, 15, 14, 8, 13, 6, 5, 12, 7, 5,
+                          11, 12, 14, 15, 14, 15, 9, 8, 9, 14, 5, 6, 8, 6, 5, 12,
+                          9, 15, 5, 11, 6, 8, 13, 12, 5, 12, 13, 14, 11, 8, 5, 6};
+  const uint8_t SR[80] = {8, 9, 9, 11, 13, 15, 15, 5, 7, 7, 8, 11, 14, 14, 12, 6,
+                          9, 13, 15, 7, 12, 8, 9, 11, 7, 7, 12, 7, 6, 15, 13, 11,
+                          9, 7, 15, 11, 8, 6, 6, 14, 12, 13, 5, 14, 13, 13, 7, 5,
+                          15, 5, 8, 11, 14, 14, 6, 14, 6, 9, 12, 9, 12, 5, 15, 8,
+                          8, 5, 12, 9, 12, 5, 14, 6, 8, 13, 6, 5, 15, 13, 11, 11};
+  const u32 KL[5] = {0x00000000u, 0x5A827999u, 0x6ED9EBA1u, 0x8F1BBCDCu, 0xA953FD4Eu};
+  const u32 KR[5] = {0x50A28BE6u, 0x5C4DD124u, 0x6D703EF3u, 0x7A6D76E9u, 0x00000000u};
+  u32 s[8];
+  sha256_pub33(prefix, x, s);
+  u32 X[16];
+  KP_UNROLL for (int i = 0; i < 8; i++) X[i] = kp_bswap(s[i]);   // digest bytes -> LE words
+  X[8] = 0x80u;
+  KP_UNROLL for (int i = 9; i < 14; i++) X[i] = 0;
+  X[14] = 256; X[15] = 0;
+
+  u32 al = 0x67452301u, bl = 0xEFCDAB89u, cl = 0x98BADCFEu, dl = 0x10325476u, el = 0xC3D2E1F0u;
+  u32 ar = al, br = bl, cr = cl, dr = dl, er = el;
+  // left steps 0..76, right steps 0..75
+  KP_UNROLL for (int j = 0; j < 77; j++) {
+    const int rnd = j >> 4;
+    u32 t = kp_rotl(al + rmd_fl(rnd, bl, cl, dl) + X[RL[j]] + KL[rnd], SL[j]) + el;
+    al = el; el = dl; dl = kp_rotl(cl, 10); cl = bl; bl = t;
+    if (j < 76) {
+      t = kp_rotl(ar + rmd_fr(rnd, br, cr, dr) + X[RR[j]] + KR[rnd], SR[j]) + er;
+      ar = er; er = dr; dr = kp_rotl(cr, 10); cr = br; br = t;
+    }
+  }
+  // bl is the left t of step 76, br the right t of step 75: together they fix output word 2
+  if (0x10325476u + kp_rotl(bl, 10) + kp_rotl(br, 10) != target[2]) return false;
+  // the rare word-2 match: left steps 77..79, right steps 76..79, then all 5 words
+  KP_UNROLL for (int j = 76; j < 80; j++) {
+    u32 t;
+    if (j > 76) {
+      t = kp_rotl(al + rmd_fl(4, bl, cl, dl) + X[RL[j]] + KL[4], SL[j]) + el;
+      al = el; el = dl; dl = kp_rotl(cl, 10); cl = bl; bl = t;
+    }
+    t = kp_rotl(ar + rmd_fr(4, br, cr, dr) + X[RR[j]] + KR[4], SR[j]) + er;
+    ar = er; er = dr; dr = kp_rotl(cr, 10); cr = br; br = t;
+  }
+  return 0xEFCDAB89u + cl + dr == target[0] && 0x98BADCFEu + dl + er == target[1] && 0x10325476u + el + ar == target[2] &&
+         0xC3D2E1F0u + al + br == target[3] && 0x67452301u + bl + cr == target[4];
+}
+
 // ------------------------------------------------------------------ vanity helpers (P2PKH address pieces)
 // Checksum of the mainnet P2PKH payload 0x00||hash160: the first 4 bytes of SHA256(SHA256(payload)), as one
 // big-endian word. `h` is hash160 as 5 little-endian words (the hash160_pub output).

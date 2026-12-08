@@ -14,6 +14,18 @@ static fe fe_hex(const std::string& s) {      // 64 hex chars, big-endian
 static std::string to_hex(const fe& a) { char b[65]; for (int i = 0; i < 4; i++) snprintf(b + i * 16, 17, "%016llx", (unsigned long long)a.v[3 - i]); return b; }
 static std::vector<uint8_t> bytes_hex(const std::string& s) { std::vector<uint8_t> o; for (size_t i = 0; i + 1 < s.size(); i += 2) o.push_back(hexv(s[i]) * 16 + hexv(s[i + 1])); return o; }
 
+// hash160_pub_match (the scan's early-reject compare) against hash160_pub: true for the key's own hash160, false when
+// any one word has any one of several bits flipped (word 2 is the early reject, the others the full compare).
+static bool h160_match_agrees(u32 prefix, const fe& x) {
+  u32 h[5]; hash160_pub(prefix, x, h);
+  if (!hash160_pub_match(prefix, x, h)) return false;
+  for (int w = 0; w < 5; w++) for (int bit : {0, 1, 13, 31}) {
+    u32 t[5]; memcpy(t, h, sizeof t); t[w] ^= 1u << bit;
+    if (hash160_pub_match(prefix, x, t)) return false;
+  }
+  return true;
+}
+
 int main(int argc, char** argv) {
   FILE* f = fopen(argc > 1 ? argv[1] : "vectors.txt", "r");
   if (!f) { puts("no vectors file"); return 2; }
@@ -52,6 +64,7 @@ int main(int argc, char** argv) {
       u32 out[5]; hash160_pub(2 + (u32)(r.y.v[0] & 1), r.x, out);
       std::string h; char t[3]; for (int i = 0; i < 5; i++) for (int j = 0; j < 4; j++) { snprintf(t, 3, "%02x", (out[i] >> (8*j)) & 0xff); h += t; }
       if (h != b) fail(kind, line); cnt[6]++;
+      if (!h160_match_agrees(2 + (u32)(r.y.v[0] & 1), r.x)) fail("H160MATCH", line);
     } else if (got < 1) { n--; }
   }
   // fe_inv (safegcd) against the Fermat chain: edge values, then random ones; and a * fe_inv(a) == 1; and fe_sqr(a) == fe_mul(a, a)
@@ -77,6 +90,17 @@ int main(int argc, char** argv) {
       sg++;
     }
     printf("safegcd inverse vs Fermat, square vs multiply: %ld values\n", sg);
+  }
+  // hash160_pub_match on random x (not necessarily on the curve: the hash does not care) and both prefixes
+  {
+    long hm = 0; u64 s = 0x2545f4914f6cdd1dULL;
+    auto rnd = [&]() { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return s; };
+    for (int i = 0; i < 20000; i++) {
+      fe x = {{rnd(), rnd(), rnd(), rnd()}};
+      if (!h160_match_agrees(2 + (u32)(i & 1), x)) { if (bad++ < 5) printf("FAIL H160MATCH %s\n", to_hex(x).c_str()); }
+      hm++;
+    }
+    printf("early-reject hash160 compare vs hash160_pub: %ld random keys, plus every H160 vector\n", hm);
   }
   printf("checked %ld vectors (fe ops %ld, neg %ld, inv %ld, scalar-mul %ld, sha %ld, rmd %ld, hash160 %ld, reduce512 %ld): %ld failures\n",
          n, cnt[0], cnt[1], cnt[2], cnt[3], cnt[4], cnt[5], cnt[6], cnt[7], bad);

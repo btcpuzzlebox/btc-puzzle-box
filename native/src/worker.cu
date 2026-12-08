@@ -441,6 +441,7 @@ static bool selftest(Engine& en, std::string* detail) {
     {big, (1u << 21) - big / 2, (1u << 21), (u64)H + 5, "thread id 2^21 (bit 21 only)"},
     {big, top, top + 100, (u64)H, "centre key with a large thread id"},
     {big, top, top + 7, (u64)(B + H), "second-batch centre with a large thread id"},
+    {big, top, top + 50, (u64)H + 1, "next to the centre with a large thread id"},   // table entry 0: c+1, the walk's last step
   };
   std::vector<HitRec> hits;
   int idx = 0;
@@ -473,6 +474,21 @@ static bool selftest(Engine& en, std::string* detail) {
     for (u32 b = 0; b < nb; b++) { float ms; if (!en.be.launch(b, 1, small, 0, &ms) || !en.be.read_hits(hits)) { *detail = en.be.err; return false; } n += hits.size(); }
     if (n != 0) { *detail = "negative control produced a false hit"; return false; }
   }
+  // Negative control with the key IN the window: its hash160 with one word other than word 2 flipped (word 2 alone
+  // passes the scan's early reject, so the full 5-word compare must turn the key down). Each such word in turn, after
+  // a first pass with the real hash160 (w = -1) that must find the key exactly there, so the flips never pass vacuously.
+  {
+    const KatKey& kat = KAT_KEYS[1 % KAT_COUNT]; const u32 tid = 3; const u64 off = (u64)(B + H + 2);
+    u128 chunk_start = parse_hex128(kat.key_hex) - ((u128)tid * S + off);
+    for (int w : {-1, 0, 1, 3, 4}) {
+      u32 tgt[5]; pkh_words(kat.pkh_hex, tgt); if (w >= 0) tgt[w] ^= 0x00010000u;
+      if (!en.upload_target(tgt) || !en.init_chunk(chunk_start, small)) { *detail = "negative control (one word flipped): " + (en.err.empty() ? en.be.err : en.err); return false; }
+      std::vector<HitRec> all;
+      for (u32 b = 0; b < nb; b++) { float ms; if (!en.be.launch(b, 1, small, 0, &ms) || !en.be.read_hits(hits)) { *detail = en.be.err; return false; } all.insert(all.end(), hits.begin(), hits.end()); }
+      if (w < 0 && !(all.size() == 1 && all[0].tid == tid && all[0].off == off)) { *detail = "negative control (one word flipped): the unflipped key was not found where planted"; return false; }
+      if (w >= 0 && !all.empty()) { *detail = "negative control (hash160 word " + std::to_string(w) + " flipped) produced a false hit"; return false; }
+    }
+  }
   // Low keys, just above the 2^16 floor: centres this small are the closest the batch table's multiples ever come.
   {
     en.B[0] = en.B[1] = en.B[2] = en.B[3] = 0;
@@ -490,7 +506,7 @@ static bool selftest(Engine& en, std::string* detail) {
 #ifdef PUZZLEBOX_VULKAN
   // The Vulkan engine has no vanity search yet: its scan known answers above passed. Kangaroo is checked at the start
   // of every session and every minute (kang_check), and by --kangtest.
-  *detail = std::to_string(cases.size()) + " known-answer cases + negative control + " + std::to_string(KAT_LOW_COUNT) + " low keys (Vulkan: scan and kangaroo)";
+  *detail = std::to_string(cases.size()) + " known-answer cases + 5 negative controls + " + std::to_string(KAT_LOW_COUNT) + " low keys (Vulkan: scan and kangaroo)";
   return true;
 #endif
   // Vanity kernels: prefix window, prefix window + suffix, suffix only. Answers come from the independent Python
@@ -574,7 +590,7 @@ static bool selftest(Engine& en, std::string* detail) {
       if (!runb(v, v, 3, v.rows8, v.bits8, i * 7 % 40, &f, &why) || f) { *detail = "bech32 negative control (one row flipped) found a key it must not " + std::to_string(i) + " " + why; return false; }
       nb32 += 7;
     }
-    *detail = std::to_string(cases.size()) + " known-answer cases + negative control + " + std::to_string(KAT_LOW_COUNT) + " low keys + " + std::to_string(ncase) + " vanity cases + " + std::to_string(nb32) + " bech32 cases";
+    *detail = std::to_string(cases.size()) + " known-answer cases + 5 negative controls + " + std::to_string(KAT_LOW_COUNT) + " low keys + " + std::to_string(ncase) + " vanity cases + " + std::to_string(nb32) + " bech32 cases";
     return true;
   }
 }

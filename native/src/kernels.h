@@ -24,6 +24,15 @@
 #ifndef KP_BLOCK
 #define KP_BLOCK 128
 #endif
+// A/B switches for the puzzle scan, each on unless built with =0 (make EARLY_REJECT=0 FUSED_INV=0):
+//   KP_EARLY_REJECT  the hash compare stops at a word-2 mismatch (hash160_pub_match in fe.h)
+//   KP_FUSED_INV     the backward walk of the batch inversion and the key loop are one pass (A holds only the prefix products)
+#ifndef KP_EARLY_REJECT
+#define KP_EARLY_REJECT 1
+#endif
+#ifndef KP_FUSED_INV
+#define KP_FUSED_INV 1
+#endif
 
 struct SearchConsts {
   fe kg_x[KG_ENTRIES], kg_y[KG_ENTRIES];
@@ -90,16 +99,21 @@ KP_HD KP_INLINE bool vanity_match(const SearchConsts& c, int mode, const u32 h[5
   return false;
 }
 
-// MODE 0: exact hash160 (the puzzle search; this path is byte-for-byte what it always was).
-// MODE 1/2: vanity address search, see vanity_match.
+// MODE 0: exact hash160 (the puzzle search), by hash160_pub_match: it stops early when word 2 cannot match, and
+// compares all 5 words otherwise.
+// MODE 1/2/3: vanity address search, see vanity_match.
 template <int MODE>
 KP_DEV KP_INLINE void check_key(u32 ltid, u64 off, const fe& x, const fe& y, HitRec* hits, u32* hit_count) {
-  u32 h[5];
-  hash160_pub(2u + (u32)(y.v[0] & 1u), x, h);
+  const u32 prefix = 2u + (u32)(y.v[0] & 1u);
   bool match;
-  if (MODE == 0) match = h[0] == c_consts.target[0] && h[1] == c_consts.target[1] && h[2] == c_consts.target[2] &&
-                         h[3] == c_consts.target[3] && h[4] == c_consts.target[4];
-  else match = vanity_match(c_consts, MODE, h);
+  if (MODE == 0 && KP_EARLY_REJECT) match = hash160_pub_match(prefix, x, c_consts.target);
+  else {
+    u32 h[5];
+    hash160_pub(prefix, x, h);
+    if (MODE == 0) match = h[0] == c_consts.target[0] && h[1] == c_consts.target[1] && h[2] == c_consts.target[2] &&
+                           h[3] == c_consts.target[3] && h[4] == c_consts.target[4];
+    else match = vanity_match(c_consts, MODE, h);
+  }
   if (match) {
     u32 i = kp_atomic_add(hit_count, 1u);
     if (i < MAX_HITS) { hits[i].tid = ltid; hits[i].pad = 0; hits[i].off = off; }
@@ -119,16 +133,65 @@ KP_DEV void init_thread(u32 tid, u32 tid_base, const aff& base, fe* sx, fe* sy) 
   sx[tid] = a.x; sy[tid] = a.y;
 }
 
+// The two keys of table entry i around the centre (px, py): P + (i+1)G at offset c+1+i, P - (i+1)G at c-1-i.
+// inv = 1 / (kg_x[i] - px).
+template <int MODE>
+KP_DEV KP_INLINE void check_pair(u32 ltid, u64 c, int i, const fe& inv, const fe& px, const fe& py, HitRec* hits, u32* hit_count) {
+  const fe gx = c_consts.kg_x[i], gy = c_consts.kg_y[i];
+  const fe sum_x = fe_add(px, gx);
+  // P + (i+1)G
+  fe lam = fe_mul(fe_sub(gy, py), inv);
+  fe x3 = fe_sub(fe_sqr(lam), sum_x);
+  fe y3 = fe_sub(fe_mul(lam, fe_sub(px, x3)), py);
+  check_key<MODE>(ltid, c + 1 + (u64)i, x3, y3, hits, hit_count);
+  // P - (i+1)G  (negated y of the table point)
+  lam = fe_mul(fe_sub(fe_neg(gy), py), inv);
+  x3 = fe_sub(fe_sqr(lam), sum_x);
+  y3 = fe_sub(fe_mul(lam, fe_sub(px, x3)), py);
+  check_key<MODE>(ltid, c - 1 - (u64)i, x3, y3, hits, hit_count);
+}
+
+// Advance the centre by BATCH_KEYS*G (table entry H); inv = 1 / (kg_x[H] - px).
+KP_DEV KP_INLINE void centre_step(fe& px, fe& py, const fe& inv) {
+  const fe gx = c_consts.kg_x[BATCH_HALF], gy = c_consts.kg_y[BATCH_HALF];
+  fe lam = fe_mul(fe_sub(gy, py), inv);
+  fe nx = fe_sub(fe_sqr(lam), fe_add(px, gx));
+  fe ny = fe_sub(fe_mul(lam, fe_sub(px, nx)), py);
+  px = nx; py = ny;
+}
+
 // Process `nbatches` batches starting at batch index `batch0`. The centre of batch j sits at
 // span offset H + j*BATCH_KEYS, so a batch covers offsets [j*BATCH_KEYS, (j+1)*BATCH_KEYS).
 template <int MODE>
 KP_DEV void search_thread(u32 tid, u32 tid_base, u64 batch0, u32 nbatches, fe* sx, fe* sy, HitRec* hits, u32* hit_count) {
   const u32 ltid = tid + tid_base;
   fe px = sx[tid], py = sy[tid];
+#if KP_FUSED_INV
+  fe A[BATCH_HALF];
+#else
   fe A[KG_ENTRIES];
+#endif
   for (u32 b = 0; b < nbatches; b++) {
     const u64 c = (u64)BATCH_HALF + (batch0 + b) * (u64)BATCH_KEYS;   // centre offset in the span
-
+#if KP_FUSED_INV
+    // Forward pass: running products A[i] = dx_0 * ... * dx_i of the divisors dx_i = kg_x[i] - px, for i < H. The
+    // centre step's dx_H joins only the full product, in a register.
+    A[0] = fe_sub(c_consts.kg_x[0], px);
+    for (int i = 1; i < BATCH_HALF; i++) A[i] = fe_mul(A[i - 1], fe_sub(c_consts.kg_x[i], px));
+    const fe dxh = fe_sub(c_consts.kg_x[BATCH_HALF], px);
+    // One inversion, then walk back, using each inverse as soon as it is known: A is read once and never written.
+    fe u = fe_inv(fe_mul(A[BATCH_HALF - 1], dxh));    // 1 / (dx_0 * ... * dx_H)
+    const fe inv_c = fe_mul(u, A[BATCH_HALF - 1]);    // 1 / dx_H, for the centre step after the keys
+    u = fe_mul(u, dxh);                                // 1 / A[H-1]
+    check_key<MODE>(ltid, c, px, py, hits, hit_count);   // the centre itself
+    for (int i = BATCH_HALF - 1; i > 0; i--) {
+      const fe inv = fe_mul(u, A[i - 1]);              // 1 / dx_i
+      u = fe_mul(u, fe_sub(c_consts.kg_x[i], px));     // 1 / A[i-1]
+      check_pair<MODE>(ltid, c, i, inv, px, py, hits, hit_count);
+    }
+    check_pair<MODE>(ltid, c, 0, u, px, py, hits, hit_count);   // u = 1 / A[0] = 1 / dx_0
+    centre_step(px, py, inv_c);
+#else
     // Forward pass: running products of the divisors dx_i = kg_x[i] - px.
     A[0] = fe_sub(c_consts.kg_x[0], px);
     for (int i = 1; i < KG_ENTRIES; i++) A[i] = fe_mul(A[i - 1], fe_sub(c_consts.kg_x[i], px));
@@ -141,30 +204,10 @@ KP_DEV void search_thread(u32 tid, u32 tid_base, u64 batch0, u32 nbatches, fe* s
       A[i] = inv_i;
     }
     A[0] = u;
-
     check_key<MODE>(ltid, c, px, py, hits, hit_count);   // the centre itself
-    for (int i = 0; i < BATCH_HALF; i++) {
-      const fe inv = A[i];
-      const fe gx = c_consts.kg_x[i], gy = c_consts.kg_y[i];
-      const fe sum_x = fe_add(px, gx);
-      // P + (i+1)G
-      fe lam = fe_mul(fe_sub(gy, py), inv);
-      fe x3 = fe_sub(fe_sqr(lam), sum_x);
-      fe y3 = fe_sub(fe_mul(lam, fe_sub(px, x3)), py);
-      check_key<MODE>(ltid, c + 1 + (u64)i, x3, y3, hits, hit_count);
-      // P - (i+1)G  (negated y of the table point)
-      lam = fe_mul(fe_sub(fe_neg(gy), py), inv);
-      x3 = fe_sub(fe_sqr(lam), sum_x);
-      y3 = fe_sub(fe_mul(lam, fe_sub(px, x3)), py);
-      check_key<MODE>(ltid, c - 1 - (u64)i, x3, y3, hits, hit_count);
-    }
-
-    // Advance the centre by BATCH_KEYS*G (table entry H, inverse already in A[H]).
-    const fe gx = c_consts.kg_x[BATCH_HALF], gy = c_consts.kg_y[BATCH_HALF];
-    fe lam = fe_mul(fe_sub(gy, py), A[BATCH_HALF]);
-    fe nx = fe_sub(fe_sqr(lam), fe_add(px, gx));
-    fe ny = fe_sub(fe_mul(lam, fe_sub(px, nx)), py);
-    px = nx; py = ny;
+    for (int i = 0; i < BATCH_HALF; i++) check_pair<MODE>(ltid, c, i, A[i], px, py, hits, hit_count);
+    centre_step(px, py, A[BATCH_HALF]);   // inverse already in A[H]
+#endif
   }
   sx[tid] = px; sy[tid] = py;
 }
