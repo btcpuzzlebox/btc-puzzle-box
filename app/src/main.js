@@ -233,9 +233,9 @@ const showCoverage = (force = false) => {
   const since = new Date(s.since).toLocaleDateString(undefined, { day: "numeric", month: "short", year: new Date(s.since).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
   set("coverage-puzzle", `Puzzle ${PUZZLE_NUMBER} only, since ${since}, every session on this computer`);
   set("cov-keys", fmtBig(raw.keys));
-  // what this computer's real speed buys: the plain answer to "what are my chances?", per second, day and year
+  // what this computer's real speed buys: the plain answer to "what are my chances?", per hour, day and year
   if (coverageRate > 0) {
-    set("cov-chance", odds(describeChance(chanceWithin(coverageRate, 1, s.size))));
+    set("cov-chance", odds(describeChance(chanceWithin(coverageRate, 3600, s.size))));
     const day = describeChance(chanceWithin(coverageRate, DAY_S, s.size)), year = describeChance(chanceWithin(coverageRate, YEAR_S, s.size));
     set("cov-day", odds(day)); set("cov-year", odds(year));
   }
