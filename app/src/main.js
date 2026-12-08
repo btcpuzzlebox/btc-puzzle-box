@@ -24,6 +24,7 @@ import { testSecp256k1WGSL } from "./shaders/test_secp256k1.js";
 import { testPipelineWGSL }  from "./shaders/test_pipeline.js";
 import { searchWGSL }        from "./shaders/search.js";
 import { createLifetimeCounter } from "./lifetime.js";
+import { noteFact } from "./achievements.js";
 import { initGpuPanel } from "./gpu-panel.js";
 import { initPuzzlePicker } from "./puzzle-picker.js";
 import { createSolvedWatch } from "./solved-watch.js";
@@ -429,6 +430,7 @@ if (NATIVE_ENGINE && typeof window.puzzleboxNative.claimDrill === "function") {
         : `FAILED: ${r.summary}. ${(r.failed || []).slice(0, 2).join(" ") || r.error || ""}`;
       rep.hidden = !report;
       showDrill({ at: r.at || new Date().toISOString(), ok: !!r.ok });
+      if (r.ok) noteFact({ drillOk: true });
     } catch (e) { res.className = "drill-result bad"; res.textContent = `The drill could not run: ${e.message}`; }
     finally { btn.disabled = false; }
   });
@@ -1060,6 +1062,7 @@ const wireSearch = () => {
     coordinator.throttlePct = THROTTLE_PCT;
     if (THROTTLE_PCT < 100) terminalLog(`Throttle: GPU duty cycle ${THROTTLE_PCT}%`);
     const startTs = performance.now();
+    let achNotedAt = 0;
     terminalLog(`SEARCH START range=0x${rangeStart.toString(16)}..0x${rangeEnd.toString(16)} target=${targetAddress}`);
     liveRung.resume();
     lifetime.startSession();
@@ -1078,6 +1081,14 @@ const wireSearch = () => {
             lifetime.observe(totalChecked); showLifetime();
             if (rate > 0) coverageRate = rate;
             coverage.observe({ sessionTotal: totalChecked, chunkStart: chunkPriv }); showCoverage();
+          }
+          // Achievements, once a second at most: the practice range is too small for its share to mean anything, and
+          // kangaroo jumps are not keys checked
+          if (performance.now() - achNotedAt >= 1000) {
+            achNotedAt = performance.now();
+            noteFact({ searching: true, puzzle: PUZZLE_NUMBER, method: KANGAROO ? "kangaroo" : "scan",
+              ...(KANGAROO ? {} : { lifetimeKeys: lifetime.value() }),
+              ...(KANGAROO || PRACTICE ? {} : { share: coverage.stats().fraction }) });
           }
           $("m-range").textContent = "0x" + chunkPriv.toString(16) + "  +" + chunkSpan;
           liveRung.update({ rate, rangeBig: rangeEnd - rangeStart });
@@ -1176,6 +1187,7 @@ const wireSearch = () => {
       });
     } finally {
       feeTracker.stop();
+      noteFact({ searching: false });
       lifetime.flush();
       coverage.flush(); showCoverage(true);
       liveRung.pause();

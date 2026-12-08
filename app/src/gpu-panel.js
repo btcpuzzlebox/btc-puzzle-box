@@ -55,10 +55,11 @@ export const initGpuPanel = async (api = globalThis.puzzleboxNative, root = docu
       p.name.textContent = `${g.index} · ${g.name}${g.backend === "vulkan" ? " · Vulkan" : ""}`;
       if (document.activeElement !== p.on) p.on.checked = !!g.enabled;
       p.on.disabled = busy;
-      // held by the power guard (electron/power-guard.js): on battery, or cooling down
+      // held by the power guard (electron/power-guard.js): on battery, cooling down, or When to search; a searching GPU
+      // under Smooth mode (electron/smooth.js) shows the load it holds
       const st = g.running ? "searching" : g.enabled && g.hold ? `hold-${g.hold}` : g.enabled && g.sitsOut && g.state === "ready" ? "no-vanity" : g.state;
       const temp = g.sensors && g.sensors.tempC != null ? `: ${g.sensors.tempC} °C` : "";
-      p.badge.textContent = st === "searching" ? "Searching" : st === "no-vanity" ? "Idle: vanity is CUDA only" : st === "hold-battery" ? "Paused: on battery" : st === "hold-hours" ? "Waiting: outside search hours" : st === "hold-active" ? "Waiting: computer in use" : st === "hold-heat" ? `Cooling down${temp}` : STATE_TEXT[st] || st;
+      p.badge.textContent = st === "searching" ? (g.smooth ? `Searching · smooth ${g.load}%` : "Searching") : st === "no-vanity" ? "Idle: vanity is CUDA only" : st === "hold-battery" ? "Paused: on battery" : st === "hold-hours" ? "Waiting: outside search hours" : st === "hold-active" ? "Waiting: computer in use" : st === "hold-heat" ? `Cooling down${temp}` : STATE_TEXT[st] || st;
       p.badge.dataset.state = st;
       if (document.activeElement !== p.duty) p.duty.value = g.dutyOwn ? String(g.duty) : "";
       const def = Number.isInteger(g.defaultDuty) ? g.defaultDuty : g.dutyOwn ? null : g.duty;   // the default GPU load (Options)

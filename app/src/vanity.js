@@ -2,6 +2,7 @@
 // drives Start/Stop and lists the keys (which the app has already saved to files).
 import { buildPlan, estimate, fmtDuration } from "./vanity-pattern.js";
 import { markRunning } from "./tabs.js";
+import { noteFact } from "./achievements.js";
 
 const api = typeof window !== "undefined" ? window.puzzleboxVanity : undefined;
 const $ = (id) => document.getElementById(id);
@@ -169,6 +170,7 @@ function onEvent(m) {
       break;
     case "vfound":
       state.found = m.n;
+      noteFact({ vanityFound: m.n });
       addEntry({ addr: m.addr, wif: m.wif, file: m.file, fileError: m.fileError, prefix: state.runPlan && state.runPlan.prefix, suffix: state.runPlan && state.runPlan.suffix, ignoreCase: state.runPlan && state.runPlan.ignoreCase }, true);
       say(`Found ${m.addr}${m.file ? " (key saved to a file)" : ""}.`);
       tick();

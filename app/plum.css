@@ -413,6 +413,31 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .seg input:checked + label { background: var(--accent); color: var(--ink); }
 .seg input:focus-visible + label { outline: 2px solid var(--text); outline-offset: -3px; }
 .opt-choice > .opt-help { margin-top: 10px; }
+.bench-lede { margin: 12px 0 0; }
+
+/* ---- Achievements tab: a grid of badges; earned ones in the accent, the rest quiet with how to earn them */
+.ach-grid { list-style: none; margin: 18px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.ach { display: grid; grid-template-columns: 52px 1fr; gap: 14px; align-items: start; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--sunk); }
+.ach-mark { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; border: 2px solid var(--line-strong); color: var(--muted);
+  font: 700 14px/1 var(--font-body); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.ach.is-earned { border-color: var(--accent); }
+.ach.is-earned .ach-mark { background: var(--accent); border-color: var(--accent); color: var(--ink); }
+.ach-title { margin: 2px 0 0; font: 700 15px/1.3 var(--font-body); color: var(--muted); }
+.ach.is-earned .ach-title { color: var(--text); }
+.ach-how { margin: 4px 0 0; font-size: 13px; line-height: 1.45; color: var(--muted); }
+.ach-bar { height: 4px; margin-top: 9px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.ach-bar > span { display: block; height: 100%; background: var(--accent); }
+.ach-toast { position: fixed; right: 20px; bottom: 20px; z-index: 50; display: flex; align-items: center; gap: 10px; padding: 12px 16px;
+  border: 1px solid var(--accent); border-radius: var(--r-card); background: var(--sunk); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35); font-size: 14px; color: var(--text); }
+.ach-toast[hidden] { display: none; }
+.ach-toast-label { color: var(--accent); font-weight: 600; }
+.bench-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
+.bench-actions .bench-now { margin: 0; }
+.bench-table { width: 100%; margin-top: 14px; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.bench-table th { padding: 6px 8px 6px 0; text-align: left; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); }
+.bench-table td { padding: 7px 8px 7px 0; color: var(--soft); border-bottom: 1px solid var(--line); }
+.bench-table td:first-child { color: var(--text); font-weight: 600; }
+.bench-table[hidden] { display: none; }
 .opt-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 12px; }
 .opt-sub[hidden] { display: none; }
 .opt-sub-label { font-size: 14px; color: var(--soft); }

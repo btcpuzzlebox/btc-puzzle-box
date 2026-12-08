@@ -5,6 +5,7 @@
 
 import { isValidBitcoinAddress } from "./share.js";
 import { showTab } from "./tabs.js";
+import { noteFact } from "./achievements.js";
 
 const api = typeof window !== "undefined" ? window.puzzleboxSettings : undefined;
 const $ = (id) => document.getElementById(id);
@@ -52,6 +53,57 @@ function buildTempLimits(s) {
   }
 }
 
+function buildSmoothTargets(s) {
+  const box = $("opt-smoothTarget");
+  if (box.childElementCount || !Array.isArray(s.smoothTargets)) return;
+  for (const n of [...s.smoothTargets, 0]) {
+    const id = `opt-smoothTarget-${n}`;
+    const input = Object.assign(document.createElement("input"), { type: "radio", name: "smoothTarget", id, value: String(n) });
+    const label = Object.assign(document.createElement("label"), { htmlFor: id, textContent: n ? `${n} °C` : "Off" });
+    input.addEventListener("change", () => { if (input.checked) change("smoothTarget", n); });
+    box.append(input, label);
+  }
+}
+
+// ---- benchmark: a 5-minute run on every GPU (electron/benchmark.js); while it runs the tab reads its progress every 2 s
+const fmtKeys = (r) => (r >= 1e9 ? `${(r / 1e9).toFixed(2)} G/s` : r >= 1e6 ? `${Math.round(r / 1e6)} M/s` : r > 0 ? `${Math.round(r / 1e3)} k/s` : "—");
+const fmtClock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
+let benchPoll = null;
+
+function renderBench(b) {
+  $("opts-bench").hidden = !b;
+  if (!b) return;
+  if (b.at) noteFact({ benchmarked: true });   // a finished run is saved with its time
+  $("bench-start").hidden = b.running;
+  $("bench-start").disabled = busy || state?.searching || state?.claimBusy;
+  $("bench-cancel").hidden = !b.running;
+  const rows = b.running ? b.live.map((g) => [g.name, fmtKeys(g.rate), "…", `${g.load}%`, g.tempC != null ? `${g.tempC} °C` : "—"])
+    : b.results.map((r) => [r.name, fmtKeys(r.coldRate), fmtKeys(r.sustainedRate), `${r.load}%`,
+      r.tempEnd != null ? `${r.tempEnd} °C${r.tempMax != null && r.tempMax > r.tempEnd ? ` (peak ${r.tempMax})` : ""}` : "—"]);
+  const body = $("bench-rows");
+  body.replaceChildren(...rows.map((cells) => {
+    const tr = document.createElement("tr");
+    for (const c of cells) tr.append(Object.assign(document.createElement("td"), { textContent: c }));
+    return tr;
+  }));
+  $("bench-table").hidden = !rows.length;
+  $("bench-now").textContent = b.running ? (b.elapsedMs ? `Running: ${fmtClock(b.elapsedMs)} of ${fmtClock(b.durationMs)}` : "Starting the GPUs…")
+    : b.stopped ? `The last benchmark stopped early: ${b.stopped}.`
+    : state?.searching ? "Stop the search to run it." : b.at ? `Last run ${new Date(b.at).toLocaleString()}.` : "";
+  const unsettled = !b.running && b.results.filter((r) => b.target && !r.settled);
+  $("bench-note").hidden = !(unsettled && unsettled.length);
+  if (unsettled && unsettled.length) $("bench-note").textContent = `${unsettled.map((r) => r.name).join(", ")} did not settle at ${b.target} °C even at a low load: more airflow, or a higher Smooth mode temperature, helps.`;
+  if (b.running && !benchPoll) benchPoll = setInterval(refresh, 2000);
+  if (!b.running && benchPoll) { clearInterval(benchPoll); benchPoll = null; }
+}
+
+async function bench(call) {
+  if (!api || busy) return;
+  message("");
+  try { await render(await api[call]()); }
+  catch (e) { message(String(e && e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "")); }
+}
+
 function buildAwayMinutes(s) {
   const box = $("opt-awayMinutes");
   if (box.childElementCount || !Array.isArray(s.awayChoices)) return;
@@ -77,10 +129,13 @@ async function render(s) {
   buildGpuModes(s);
   buildTempLimits(s);
   buildAwayMinutes(s);
+  buildSmoothTargets(s);
   for (const k of CHECKS) $(`opt-${k}`).checked = !!s[k];
 
   // the power guard: native engine only; what it is holding back right now, in one line
-  $("opt-guard-battery").hidden = $("opt-guard-heat").hidden = $("opt-guard-when").hidden = !s.guardAvailable;
+  $("opt-guard-battery").hidden = $("opt-guard-heat").hidden = $("opt-guard-when").hidden = $("opt-guard-smooth").hidden = !s.guardAvailable;
+  for (const r of document.querySelectorAll('input[name="smoothTarget"]')) { r.checked = Number(r.value) === s.smoothTarget; r.disabled = busy; }
+  renderBench(s.bench);
   $("opt-pauseOnBattery").disabled = busy;
   for (const r of document.querySelectorAll('input[name="tempLimit"]')) { r.checked = Number(r.value) === s.tempLimit; r.disabled = busy; }
   for (const r of document.querySelectorAll('input[name="searchWhen"]')) { r.checked = r.value === s.searchWhen; r.disabled = busy; }
@@ -158,6 +213,8 @@ function init() {
   // a time field changes on every typed digit: save it once it is left, and only a complete time
   for (const k of ["hoursFrom", "hoursTo"]) $(`opt-${k}`).addEventListener("change", (e) => { if (/^\d\d:\d\d$/.test(e.target.value) && e.target.value !== state?.[k]) change(k, e.target.value); });
   $("opt-gpuMode").addEventListener("change", (e) => change("gpuMode", e.target.value));
+  $("bench-start").addEventListener("click", () => bench("benchStart"));
+  $("bench-cancel").addEventListener("click", () => bench("benchCancel"));
   $("opt-gpuDiagnostics").addEventListener("click", () => api.gpuDiagnostics().catch((e) => message(String(e && e.message || e))));
   $("opt-go-payout").addEventListener("click", () => {
     showTab("puzzle");

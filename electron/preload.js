@@ -33,6 +33,8 @@ contextBridge.exposeInMainWorld('puzzleboxSettings', {
   get: () => ipcRenderer.invoke('settings:get'),
   set: (key, value) => ipcRenderer.invoke('settings:set', String(key), typeof value === 'boolean' || typeof value === 'number' ? value : String(value)),
   gpuDiagnostics: () => ipcRenderer.invoke('app:gpu-diagnostics'),
+  benchStart: () => ipcRenderer.invoke('settings:bench-start'),
+  benchCancel: () => ipcRenderer.invoke('settings:bench-cancel'),
 });
 
 // The claim key's tools, in every engine mode (the Windows build runs WebGPU only, and there a copy of the key can only

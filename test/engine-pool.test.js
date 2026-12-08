@@ -434,3 +434,24 @@ test('GPU panel: the slowdown hint is shown under a searching GPU, as text', asy
   assert.ok(!require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'app', 'src', 'gpu-panel.js'), 'utf8').includes('innerHTML'));
   delete globalThis.document;
 });
+
+test('Smooth mode caps a GPU\'s load under its own setting, at once, and lifting the cap restores it', async () => {
+  const { pool, engines } = mk({ settings: { 2: { duty: 40 } } });
+  await pool.start(); await tick();
+  pool.startSearch(P);
+  assert.equal(pool.setSmooth({ 0: 70, 2: 70 }), true);
+  assert.deepEqual(engines[0].calls.at(-1), ['throttle', 70], 'capped at once');
+  assert.equal(engines[2].calls.filter((c) => c[0] === 'throttle').length, 0, 'its own 40% is already under the cap: no change sent');
+  assert.deepEqual(pool.gpuList().map((g) => [g.load, g.smooth]), [[70, 70], [100, null], [40, 70]]);
+  assert.equal(pool.setSmooth({ 0: 70 }), false, 'the same cap again changes nothing');
+  pool.setThrottle(50);
+  assert.equal(engines[0].duty, 50, 'a lower global load goes under the cap');
+  pool.setSmooth({ 0: null });
+  assert.equal(pool.gpuList()[0].load, 50);
+  pool.setThrottle(100);
+  pool.setSmooth({ 1: 60 });
+  pool.stopSearch(); await tick();
+  pool.startSearch(P);
+  assert.equal(engines[1].calls.filter((c) => c[0] === 'start').at(-1)[1].throttle, 60, 'a new search starts at the cap');
+  assert.equal(pool.benchEngine(1).dev.name, 'GPU B', 'a separate worker for the benchmark');
+});

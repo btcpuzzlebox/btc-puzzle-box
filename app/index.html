@@ -66,6 +66,7 @@
   <nav class="tabs" role="tablist" aria-label="Sections">
     <button type="button" class="tab" role="tab" id="tab-puzzle" aria-controls="panel-puzzle" aria-selected="true">Search</button>
     <button type="button" class="tab" role="tab" id="tab-vanity" aria-controls="panel-vanity" aria-selected="false" tabindex="-1">Vanity</button>
+    <button type="button" class="tab" role="tab" id="tab-achievements" aria-controls="panel-achievements" aria-selected="false" tabindex="-1">Achievements</button>
     <button type="button" class="tab" role="tab" id="tab-options" aria-controls="panel-options" aria-selected="false" tabindex="-1">Options</button>
     <button type="button" class="tab" role="tab" id="tab-about" aria-controls="panel-about" aria-selected="false" tabindex="-1">About</button>
   </nav>
@@ -488,6 +489,20 @@
 </div>
 </div>
 
+<!-- Achievements (app/src/achievements.js): milestones of the search, kept in this browser's storage -->
+<div id="panel-achievements" class="tab-panel" role="tabpanel" aria-labelledby="tab-achievements" hidden>
+  <div class="opts">
+    <h2>Achievements</h2>
+    <p class="opts-lede">Milestones of your search, kept on this computer. <span id="ach-count"></span></p>
+    <ul class="ach-grid" id="ach-grid"></ul>
+  </div>
+</div>
+
+<div id="ach-toast" class="ach-toast" role="status" aria-live="polite" hidden>
+  <span class="ach-toast-label">Achievement unlocked</span> <strong id="ach-toast-text"></strong>
+  <button type="button" class="linklike" id="ach-toast-open">See all</button>
+</div>
+
 <!-- Options (app/src/options.js): the desktop app's settings, through window.puzzleboxSettings (electron/preload.js).
      Each change is saved at once. Engine and GPU mode (and GPU load with the WebGPU engine) apply after a restart. -->
 <div id="panel-options" class="tab-panel" role="tabpanel" aria-labelledby="tab-options" hidden>
@@ -541,6 +556,12 @@
           <div class="seg" id="opt-tempLimit"></div>
           <p class="opt-help" id="opt-tempLimit-help">A GPU this hot pauses until it is 10 °C cooler.</p>
         </fieldset>
+        <fieldset class="opt-choice" id="opt-guard-smooth" aria-describedby="opt-smoothTarget-help" hidden>
+          <legend>Smooth mode: hold the GPU at</legend>
+          <div class="seg" id="opt-smoothTarget"></div>
+          <p class="opt-help" id="opt-smoothTarget-help">Eases each GPU's load to keep it near this temperature, so it can search for days without
+            heating up, pausing and starting again. The temperature limit above stays as the safety stop.</p>
+        </fieldset>
         <fieldset class="opt-choice" id="opt-guard-when" aria-describedby="opt-searchWhen-help" hidden>
           <legend>When to search</legend>
           <div class="seg" id="opt-searchWhen">
@@ -566,6 +587,23 @@
           <p class="opt-help" id="opt-gpuLoad-help">Lower is cooler and quieter. Each GPU can differ, on the Search tab.
             <span id="opt-gpuLoad-later" hidden>With the WebGPU engine a new load applies after a restart.</span></p>
         </fieldset>
+      </section>
+
+      <!-- Benchmark (electron/benchmark.js), native engine only: options.js shows it when the app reports it. -->
+      <section class="opts-group" id="opts-bench" aria-labelledby="opts-bench-h" hidden>
+        <h3 id="opts-bench-h">Benchmark</h3>
+        <p class="opt-help bench-lede">Five minutes on every GPU: how fast it searches cold, and how fast it keeps going once it is warm, held at the
+          Smooth mode temperature. The next search starts at the load it found, so it runs smoothly from the start. Nothing is counted in your search record.</p>
+        <div class="bench-actions">
+          <button id="bench-start" type="button" class="btn-ghost drill-btn">Run benchmark</button>
+          <button id="bench-cancel" type="button" class="btn-ghost drill-btn" hidden>Cancel</button>
+          <span class="opt-now bench-now" id="bench-now" aria-live="polite"></span>
+        </div>
+        <table class="bench-table" id="bench-table" hidden>
+          <thead><tr><th scope="col">GPU</th><th scope="col">Cold</th><th scope="col">Sustained</th><th scope="col">Load</th><th scope="col">Temperature</th></tr></thead>
+          <tbody id="bench-rows"></tbody>
+        </table>
+        <p class="opt-help" id="bench-note" hidden></p>
       </section>
 
       <section class="opts-group" aria-labelledby="opts-engine-h">
@@ -655,5 +693,6 @@
 <script type="module" src="src/vanity.js"></script>
 <script type="module" src="src/about.js"></script>
 <script type="module" src="src/options.js"></script>
+<script type="module" src="src/achievements.js"></script>
 </body>
 </html>

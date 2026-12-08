@@ -13,6 +13,8 @@ const { isValidBitcoinAddress } = require('./address');
 const { EnginePool, discoverDevices, readGpuSensors, readHwmonSensors } = require('./engine-pool');
 const { createPowerGuard, TEMP_LIMITS, SEARCH_WHEN, AWAY_MINUTES } = require('./power-guard');
 const { readIdleSeconds } = require('./idle');
+const { createSmoother, TARGETS: SMOOTH_TARGETS } = require('./smooth');
+const { createBenchControl } = require('./benchmark');
 const { KangarooRunner } = require('./kangaroo-runner');
 const { runClaimDrill } = require('./claim-drill');
 const { createClaimStore } = require('./claim-store');
@@ -120,6 +122,7 @@ const relaunch = () => {
   }
   quitting = true;
   try { native.engine?.killAll(); } catch { /* workers also exit when their stdin closes */ }
+  bench.cancel('the app is restarting');   // its workers also exit when their stdin closes
   const opts = process.env.APPIMAGE ? { execPath: process.env.APPIMAGE, args: process.argv.slice(1) } : {};
   app.relaunch(opts);
   app.exit(0);
@@ -371,7 +374,10 @@ async function startNativeEngine() {
     const vk = native.engine.gpuList().filter((g) => g.backend === 'vulkan' && g.pci);
     native.engine.setSensors({ ...(process.platform === 'linux' ? readHwmonSensors({ devices: vk }) : {}), ...s });
     applyGuard();
+    applySmooth();
   });
+  // Smooth mode starts each GPU at the load its last benchmark could keep (same GPU index and name)
+  bench.seedFromSaved();
   pollSensors(); setInterval(pollSensors, 3000).unref();
   pollSchedule(); setInterval(pollSchedule, 5000).unref();
   native.runner = new KangarooRunner({ pool: native.engine, dir: path.join(app.getPath('userData'), 'kangaroo'), log: (l) => console.log(redact(l)) });
@@ -642,6 +648,19 @@ function pollSchedule() {
   if (when === 'hours') applyGuard();
   else if (when === 'away') readIdleSeconds({ electronIdle: () => powerMonitor.getSystemIdleTime() }).then((s) => { idleSeconds = s; applyGuard(); });
 }
+// Smooth mode (electron/smooth.js): every sensor reading (3 s), ease each searching GPU's load to hold the target
+// temperature. Not during a benchmark: that runs its own workers and its own smoother.
+const smoother = createSmoother({ target: cfg.smoothTarget });
+function applySmooth() {
+  if (!native.engine || bench.running()) return;
+  const gpus = Object.fromEntries(native.engine.gpuList().map((g) => [g.index, { tempC: g.sensors && typeof g.sensors.tempC === 'number' ? g.sensors.tempC : null, running: g.running }]));
+  if (native.engine.setSmooth(smoother.step(gpus))) refresh();
+}
+
+// ---------------------------------------------------------------- benchmark (Options > Benchmark): electron/benchmark.js
+const bench = createBenchControl({ useNative, engine: () => native.engine, claimsBusy: () => !!(claims && claims.busy()), smoother,
+  getCfg: () => cfg, save: () => save(), refresh: () => refresh(), log: (l) => console.log(l) });
+
 function applyGuard() {
   if (!native.engine) return;
   const temps = Object.fromEntries(native.engine.gpuList().map((g) => [g.index, g.sensors && typeof g.sensors.tempC === 'number' ? g.sensors.tempC : null]));
@@ -676,6 +695,7 @@ function settingsState() {
     pauseOnBattery: guard.settings().pauseOnBattery, tempLimit: guard.settings().tempLimit, tempLimits: TEMP_LIMITS,
     searchWhen: guard.settings().searchWhen, awayMinutes: guard.settings().awayMinutes, awayChoices: AWAY_MINUTES,
     hoursFrom: hhmm(guard.settings().hoursFrom), hoursTo: hhmm(guard.settings().hoursTo),
+    smoothTarget: smoother.target(), smoothTargets: SMOOTH_TARGETS, bench: useNative ? bench.state() : null,
     guardAvailable: useNative, onBattery, guardNote: useNative ? guardText() : null,
     gpuLoad: cfg.throttle, gpuLoads: GPU_LOADS, gpuLoadLive: useNative,
     engine: savedEngine(), engineRunning: useNative ? 'native' : 'webgpu', engineFixed: !!process.env.PUZZLEBOX_ENGINE,
@@ -718,6 +738,11 @@ async function changeSetting(key, value) {
       cfg.hoursFrom = g.hoursFrom; cfg.hoursTo = g.hoursTo; save(); applyGuard();
       break;
     }
+    case 'smoothTarget':
+      if (!(value === 0 || SMOOTH_TARGETS.includes(value))) throw new Error('smoothTarget: not one of the offered values');
+      cfg.smoothTarget = smoother.setTarget(value); save();
+      if (!cfg.smoothTarget && native.engine) native.engine.setSmooth(Object.fromEntries(native.engine.gpuList().map((g) => [g.index, null])));
+      break;
     case 'gpuLoad':
       if (!GPU_LOADS.includes(value)) throw new Error('gpuLoad: not one of the offered values');
       cfg.throttle = value; save();
@@ -746,6 +771,8 @@ function startSettings() {
   const handle = (ch, fn) => ipcMain.handle(ch, async (e, ...a) => { if (!trusted(e)) throw new Error('untrusted sender'); return fn(...a); });
   handle('settings:get', () => settingsState());
   handle('settings:set', (key, value) => changeSetting(String(key), value));
+  handle('settings:bench-start', () => { bench.start(); return settingsState(); });
+  handle('settings:bench-cancel', () => { bench.cancel(); return settingsState(); });
   handle('app:gpu-diagnostics', () => { if (useNative) throw new Error('GPU diagnostics is for the WebGPU engine'); openGpuDiagnostics(); return true; });
 }
 
@@ -840,7 +867,7 @@ app.on('window-all-closed', () => { /* keep running in the tray */ });
 app.on('will-quit', (e) => {
   if (native.engine && !native.down) {
     e.preventDefault(); native.down = true;
-    native.engine.shutdown().finally(() => app.quit());
+    Promise.all([native.engine.shutdown(), bench.cancel('the app is quitting')]).finally(() => app.quit());
   }
 });
 

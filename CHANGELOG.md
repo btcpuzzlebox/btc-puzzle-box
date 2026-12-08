@@ -6,6 +6,19 @@ the version number.
 
 ## Unreleased
 
+- **Smooth mode** (Options, native engine), **on by default at 78 °C**: a GPU no longer heats up to the temperature
+  limit, pauses, cools and starts again. The app eases each GPU's load to hold it near the target, so it can search
+  for hours or days at a steady temperature. Choose 70, 75, 78, 80 or 85 °C, or Off. The GPU list shows the load it
+  holds, such as "Searching · smooth 82%". **If you are updating:** a GPU that ran above 78 °C before now searches at a
+  lower load, and so a little slower, but without the pauses. Set Smooth mode to Off in Options to keep the old
+  behaviour. The temperature limit stays as the safety stop. Smooth mode needs a temperature reading (NVIDIA, or AMD
+  on Linux); a GPU without one is not eased.
+- **Benchmark** (Options, native engine): about five minutes on all your GPUs at once. It shows each GPU's speed cold
+  and once warm, the load Smooth mode settled on and its temperatures, and warns if a GPU cannot hold the target.
+  The next search starts at the load it found. It never counts toward your search record and cannot find a key.
+- **Achievements** tab, between Vanity and Options: 15 milestones, from your first search to a hundred quadrillion
+  keys checked, a 24-hour session or a passed claim drill. A short note says when you earn one. They are kept on this
+  computer only, and never slow the search.
 - **Practice puzzle #39**, first in *Puzzle to search*: already solved, and the page says so for as long as it is
   chosen. It is searched like any other puzzle (payout address, search record, odds, key found and saved), but
   **claiming is disabled**: nothing is signed or sent. A search takes minutes to find the key (about 13 on a laptop

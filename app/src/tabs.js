@@ -1,8 +1,8 @@
-// Tabs at the top of the window: Puzzle, Vanity, Options, About. One page, four panels; the URL hash names the open
-// panel (#puzzle, #vanity, #options, #about) so the tray can open a tab by setting it. Switching never stops a search: each keeps
+// Tabs at the top of the window: Puzzle, Vanity, Achievements, Options, About. One page, five panels; the URL hash names the open
+// panel (#puzzle, #vanity, #achievements, #options, #about) so the tray can open a tab by setting it. Switching never stops a search: each keeps
 // running, and a dot on its tab says so (data-running, set by markRunning).
 
-export const TABS = ["puzzle", "vanity", "options", "about"];
+export const TABS = ["puzzle", "vanity", "achievements", "options", "about"];
 const DEFAULT = "puzzle";
 
 const tabEl = (name) => document.getElementById(`tab-${name}`);

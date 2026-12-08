@@ -172,7 +172,7 @@ class EnginePool extends EventEmitter {
       const s = settings[key] || {};
       return { ...d, key, enabled: typeof s.enabled === 'boolean' ? s.enabled : d.defaultEnabled !== false, duty: Number.isInteger(s.duty) ? clampDuty(s.duty) : null,
                engine: null, state: 'off', error: null, rate: 0, total: 0n, last: 0n, running: false, sensors: null,
-               hold: null, paused: false };   // hold: 'battery' | 'hours' | 'active' | 'heat' | null, held off by the power guard (setHolds); paused: a kangaroo held in place
+               hold: null, paused: false, smooth: null };   // hold: 'battery' | 'hours' | 'active' | 'heat' | null, held off by the power guard (setHolds); paused: a kangaroo held in place; smooth: Smooth mode's load cap (setSmooth), null = none
     });
     this.kind = null;          // 'puzzle' | 'vanity' | null, like NativeEngine
     this.session = null;       // { kind, params } of the running search
@@ -229,9 +229,9 @@ class EnginePool extends EventEmitter {
 
   // ---------------------------------------------------------------- per-GPU settings
   gpuList() {
-    return this.gpus.map((g) => ({ index: g.index, name: g.name, memMB: g.memMB, pci: g.pci, enabled: g.enabled, backend: g.backend || 'cuda', integrated: !!g.integrated, vanity: canVanity(g),
+    return this.gpus.map((g) => ({ index: g.index, key: g.key, name: g.name, memMB: g.memMB, pci: g.pci, enabled: g.enabled, backend: g.backend || 'cuda', integrated: !!g.integrated, vanity: canVanity(g),
       sitsOut: !!(this.session && this.session.kind === 'vanity' && !canVanity(g)),   // idle: the vanity search is CUDA only
-      duty: g.duty === null ? this.globalDuty : g.duty, dutyOwn: g.duty !== null, defaultDuty: this.globalDuty, state: g.enabled ? g.state : 'disabled', error: g.error,
+      duty: g.duty === null ? this.globalDuty : g.duty, dutyOwn: g.duty !== null, load: this._duty(g), smooth: g.smooth, defaultDuty: this.globalDuty, state: g.enabled ? g.state : 'disabled', error: g.error,
       rate: g.running && !g.paused ? g.rate : 0, total: g.total.toString(), running: g.running && !g.paused, paused: !!g.paused, sensors: g.sensors, hold: g.hold,
       slow: g.running && !g.paused ? explainSlowdown(g.sensors) : [] }));
   }
@@ -262,11 +262,33 @@ class EnginePool extends EventEmitter {
   }
   settings() { const s = {}; for (const g of this.gpus) s[g.key] = { enabled: g.enabled, ...(g.duty === null ? {} : { duty: g.duty }) }; return s; }
 
-  _duty(g) { return g.duty === null ? this.globalDuty : g.duty; }
+  // the load a GPU runs at: its own setting (or the global one), under Smooth mode's cap
+  _duty(g) { const d = g.duty === null ? this.globalDuty : g.duty; return g.smooth ? Math.min(d, g.smooth) : d; }
+  // Smooth mode (electron/smooth.js): caps = { [gpu index]: 1..100 | null }; a GPU not named keeps its cap. Applied at
+  // once to a running GPU, like a change of its load. True when something changed.
+  setSmooth(caps = {}) {
+    let changed = false;
+    for (const g of this.gpus) {
+      if (!(g.index in caps)) continue;
+      const c = Number.isInteger(caps[g.index]) && caps[g.index] >= 1 && caps[g.index] < 100 ? caps[g.index] : null;
+      if (c === g.smooth) continue;
+      const before = this._duty(g);
+      g.smooth = c; changed = true;
+      if (g.engine && g.state !== 'failed' && this._duty(g) !== before) g.engine.setThrottle(this._duty(g));
+    }
+    if (changed) this._emitStats(true);
+    return changed;
+  }
+  // a separate worker on the GPU with this index, for the benchmark (electron/benchmark.js); the caller shuts it down
+  benchEngine(index) {
+    const g = this.gpus.find((x) => x.index === index);
+    if (!g) throw new Error(`no GPU ${index}`);
+    return this.makeEngine(g);
+  }
   setThrottle(n) {
     if (!(Number.isInteger(n) && n >= 1 && n <= 100)) return;
     this.globalDuty = n;
-    for (const g of this.gpus) if (g.engine && g.duty === null && g.state !== 'failed') g.engine.setThrottle(n);
+    for (const g of this.gpus) if (g.engine && g.duty === null && g.state !== 'failed') g.engine.setThrottle(this._duty(g));
     this._emitStats(true);
   }
 

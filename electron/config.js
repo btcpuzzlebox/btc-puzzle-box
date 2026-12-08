@@ -14,6 +14,8 @@ const DEFAULTS = {
   awayMinutes: 5,         // 2 | 5 | 15 | 30
   hoursFrom: 1380,        // search window, minutes after midnight, local time (23:00 to 07:00)
   hoursTo: 420,
+  smoothTarget: 78,       // Smooth mode: hold each GPU near this many °C by easing its load; 0 = off
+  bench: null,            // the last benchmark: { at, target, results: { [GPU key]: { name, coldRate, sustainedRate, load, ... } } }
   port: 0,                // preferred local port (keeps the app's localStorage origin stable)
   trayHintShown: false,
   engine: 'auto',         // 'auto' | 'native' | 'webgpu'

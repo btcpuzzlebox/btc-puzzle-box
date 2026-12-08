@@ -89,8 +89,8 @@ Windows, in `~/.config/BTC Puzzle Box/` on Ubuntu.
    tooltip shows the current rate.
 
 Options tab (the tray's "Options…" opens it): start the search automatically, start hidden in the tray, start at
-login, keep the computer awake while searching, pause on battery and a temperature limit (native engine), default GPU
-load (10 to 100 %), engine, and with the WebGPU engine the GPU mode and `chrome://gpu`. Changes are saved at once; engine and GPU mode apply after "Restart to apply".
+login, keep the computer awake while searching, pause on battery, a temperature limit and Smooth mode (native
+engine), the benchmark (native engine), default GPU load (10 to 100 %), engine, and with the WebGPU engine the GPU mode and `chrome://gpu`. Changes are saved at once; engine and GPU mode apply after "Restart to apply".
 Tray menu: show/hide, status, vanity search, claim drill and claim key, Options…, quit.
 
 - **Auto-start on launch** needs a saved valid payout address. The app re-syncs it from
@@ -101,6 +101,19 @@ Tray menu: show/hide, status, vanity search, claim drill and claim key, Options�
   temperature limit (75, 80, 85 or 90 °C; 85 by default) pauses until it is 10 °C cooler. The search itself goes on,
   so nothing is lost: a kangaroo search is held in place, its kangaroos waiting in GPU memory, and carries on from
   where it was; the GPU list says "Paused: on battery" or "Cooling down", and so does the tray.
+- **Smooth mode** (native engine, Options, on by default at 78 °C): instead of heating up to the limit, pausing and
+  starting again, each GPU's load is eased down when it runs hotter than the target and crept back up when it cools,
+  so it can search for days at a steady temperature. Pick 70, 75, 78, 80 or 85 °C, or Off. The GPU list shows the load
+  it holds ("Searching · smooth 82%"); the temperature limit above stays as the safety stop. It needs a temperature
+  reading: nvidia-smi for NVIDIA, amdgpu on Linux. A GPU with no reading (AMD on Windows for now) is never eased.
+- **Benchmark** (native engine, Options): about five minutes on every enabled GPU at once, on a search that cannot
+  find a key and is not counted in the search record. Per GPU: its speed cold, its sustained speed once warm under
+  Smooth mode, the load it settled on, and the end and peak temperatures. It warns about a GPU that cannot hold the
+  target even at a low load. The next search starts each GPU at the load it found. It does not run during a search or
+  a prize claim, and a search started meanwhile ends it.
+- **Achievements** tab: 15 milestones of your searching (keys checked, a millionth of the range, 24 hours in one go,
+  a week and a month in all, three puzzles, a kangaroo search, a passed claim drill, a benchmark, a vanity address...).
+  Kept on this computer only; key counts are scan searches (kangaroo jumps are not keys checked).
 - **When to search** (native engine, Options): *Always* (the default), *When I'm away* (every GPU waits while the
   computer is in use and searches after 2, 5, 15 or 30 minutes with no keyboard or mouse input; on Ubuntu the idle time
   comes from GNOME's idle monitor as well as Electron's), or *Set hours* (one daily window, such as 23:00 to 07:00).
