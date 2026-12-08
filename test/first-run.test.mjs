@@ -48,7 +48,7 @@ test("the GPU engine did not start: its own card and a restart button (never bro
   assert.match(read("app/src/gpu-status.js"), /export const GPU_STATUS_NATIVE_FAILED = \{\s*title: "The GPU engine didn't start"/);
   assert.match(page, /if \(desktop && \(NATIVE_ENGINE \|\| nativeFailedEarlier\)\)/);
   assert.match(html, /<button id="gpu-retry" type="button"[^>]*hidden>Restart the app and try again<\/button>/);
-  assert.match(pre, /contextBridge\.exposeInMainWorld\('puzzleboxApp', \{\s*restart: \(\) => ipcRenderer\.invoke\('app:restart'\),\s*\}\)/);
+  assert.match(pre, /contextBridge\.exposeInMainWorld\('puzzleboxApp', \{\s*restart: \(\) => ipcRenderer\.invoke\('app:restart'\),(\s*\/\/[^\n]*)?\s*claimSealed: \(priv\) => ipcRenderer\.invoke\('app:claim-sealed', String\(priv\)\),\s*\}\)/);
   const h = main.slice(main.indexOf("ipcMain.handle('app:restart'"), main.indexOf("ipcMain.handle('app:restart'") + 400);
   assert.match(h, /sameOrigin\(/, "only the app's page"); assert.match(h, /relaunch\(\)/, "the same relaunch that waits for a claim in progress");
   assert.match(main, /if \(fallbackNow\) q\.set\('native', 'failed'\)/);

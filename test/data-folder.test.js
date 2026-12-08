@@ -49,3 +49,14 @@ test('both hold data: the new one wins and the old one is left alone; a failed m
   assert.equal(resolveDataFolder(b, { fs: failing }), path.join(b, 'Krackpot'));
   assert.ok(fs.existsSync(path.join(b, 'Krackpot', 'claim-key', 'claim-key.json')));
 });
+
+test('move: false (--show-found-key beside a running app) never moves anything: the folder with the data is used', () => {
+  const a = appData(), old = path.join(a, 'Krackpot');
+  put(path.join(old, 'claims', 'claim-0000000000000001.json'), '{}');
+  assert.equal(resolveDataFolder(a, { move: false }), old);
+  assert.ok(fs.existsSync(path.join(old, 'claims', 'claim-0000000000000001.json')), 'still where it was');
+  assert.ok(!fs.existsSync(path.join(a, 'BTC Puzzle Box')));
+  const b = appData();
+  put(path.join(b, 'BTC Puzzle Box', 'config.json'), '{}');
+  assert.equal(resolveDataFolder(b, { move: false }), path.join(b, 'BTC Puzzle Box'), 'nothing old: the new folder');
+});

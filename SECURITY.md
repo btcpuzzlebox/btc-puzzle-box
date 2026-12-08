@@ -57,8 +57,10 @@ Check the fingerprint `gpg` prints against the one above, which is also on the p
 
 Deliberate or still open, so nobody reports them as new:
 
-- **A key found is kept unencrypted** in the app's local storage (`~/.config/BTC Puzzle Box/`), so it can never be
-  lost. The page says where it is.
+- **On Linux without a login keyring (and in the browser) a key found is kept unencrypted** in the app's local storage
+  (`~/.config/BTC Puzzle Box/`), so it can never be lost. With a keyring (libsecret or KWallet) the app seals it, and the
+  claim key, with that keyring, after checking that the sealed copy opens again. On Windows a found key is still kept
+  unencrypted (only the claim key is sealed there). The page says where it is.
 - **Two private pools only** (Rebar Shield and MARA Slipstream). While a claim waits unmined, the pools' operators
   know the public key; the app retries until a pool accepts it and warns after 3, 6 and 12 blocks. A third private
   route is still open.

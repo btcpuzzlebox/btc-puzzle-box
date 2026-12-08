@@ -136,3 +136,22 @@ test('a disk error on one claim neither stops the others nor throws out of the t
   assert.doesNotThrow(() => x.sup.tick());
   assert.deepEqual(x.sent.map((r) => r.id), [b.id], 'the other claim still ran');
 });
+
+test('a sealed record the keyring cannot open is never submitted or touched, and is reported once', () => {
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'kp-sup-')), 'claims');
+  const seal = { seal: (t) => `S:${t}`, open: (b) => b.slice(2) };
+  const first = createClaimStore({ dir, sealer: seal });
+  const r0 = first.begin({ priv: '4c5ce114686a1336e07', puzzle: 71, address: T71, payout: PAY, source: 'scan' });
+  const file = path.join(dir, `claim-${r0.id}.json`), before = fs.readFileSync(file, 'utf8');
+  const x = rig(dir);   // the same folder, no sealer: the record cannot open
+  const store = createClaimStore({ dir, now: () => x.clock.t });
+  const sent = [], notes = []; let changes = 0;
+  const sup = createClaimSupervisor({ store, now: () => x.clock.t, setTimer: () => null, sendToPage: (r) => { sent.push(r); return true; },
+    notify: (t) => notes.push(t), onChange: () => changes++ });
+  sup.start(); sup.ready(); x.clock.t += 3600e3; sup.tick(); sup.tick();
+  assert.equal(sent.length, 0, 'never submitted'); assert.equal(notes.length, 1, 'reported once'); assert.equal(changes, 1);
+  assert.equal(sup.busy(), false); assert.equal(sup.summary()[0].sealedUnopened, true);
+  assert.equal(fs.readFileSync(file, 'utf8'), before); assert.deepEqual(fs.readdirSync(dir).filter((n) => /corrupt/.test(n)), []);
+  assert.throws(() => sup.giveUp(r0.id), /sealed|no such claim/);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+});

@@ -3,18 +3,88 @@
 // last-resort copy of any key the worker reports. Pure Node (ipcMain etc. are injected) so it is testable.
 const fs = require('node:fs');
 const path = require('node:path');
+const { sealChecked } = require('./key-sealer');
 
 // If the renderer crashes or is reloaded at the wrong moment, the page never gets to store the key. The
 // worker has already verified it on the CPU, so persist it (0600, never overwritten) before anything else.
-function saveFoundKey(dir, privHex, now = new Date()) {
+// With a sealer (the Linux login keyring) the file is written plain first, as ever; then the key is sealed, opened again
+// and compared, and only if it matches the file is rewritten (temp file, rename, 0600) with the sealed key line. If any
+// step fails it stays plain, and says so in the log.
+const SEALED_LINE = 'private key (sealed with your login keyring): ';
+const PLAIN_LINE = 'private key (hex): ';
+const foundKeyText = (line, now) => `BTC Puzzle Box found a key that matches the target address.\n${line}\nfound: ${now.toISOString()}\n` +
+  'Keep this file private. The app also keeps the key in its own storage and uses it to build the claim.\n';
+const SEALED_HELP = 'The key is sealed with your login keyring: this file alone does not open it. To see it, use the tray menu\'s "Show found key…" ' +
+  'or run: btc-puzzle-box --show-found-key\n';
+function saveFoundKey(dir, privHex, now = new Date(), sealer = null, log = () => {}) {
   if (!/^[0-9a-f]{1,64}$/i.test(privHex)) return null;
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `FOUND-KEY-${now.toISOString().replace(/[:.]/g, '-')}.txt`);
-  fs.writeFileSync(file,
-    `BTC Puzzle Box found a key that matches the target address.\nprivate key (hex): ${privHex}\nfound: ${now.toISOString()}\n` +
-    'Keep this file private. The app also keeps the key in its own storage and uses it to build the claim.\n',
-    { mode: 0o600, flag: 'wx' });
+  fs.writeFileSync(file, foundKeyText(PLAIN_LINE + privHex, now), { mode: 0o600, flag: 'wx' });
+  if (sealer) {
+    const sealed = sealChecked(sealer, privHex);
+    if (!sealed) log('found-key file: the keyring seal did not check out; the key stays in the plain 0600 file');
+    else {
+      const tmp = `${file}.tmp`;
+      try {
+        try { fs.unlinkSync(tmp); } catch { /* none */ }
+        const fd = fs.openSync(tmp, 'wx', 0o600);
+        try { fs.writeSync(fd, foundKeyText(SEALED_LINE + sealed, now) + SEALED_HELP); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+        fs.renameSync(tmp, file);
+      } catch (e) { try { fs.unlinkSync(tmp); } catch { /* none */ } log(`found-key file: could not rewrite it sealed (${e.message}); it stays plain`); }
+    }
+  }
   return file;
+}
+
+// The FOUND-KEY files in dir, for the tray and `--show-found-key`: [{ file, key, ok, sealed }]. A plain file gives its key;
+// a sealed one is opened with the sealer, and one that will not open (a locked keyring) has ok false and no key. Nothing is changed.
+function listFoundKeys(dir, sealer = null) {
+  let names = [];
+  try { names = fs.readdirSync(dir).filter((n) => /^FOUND-KEY-.*\.txt$/.test(n)).sort(); } catch { return []; }
+  const out = [];
+  for (const n of names) {
+    const file = path.join(dir, n);
+    let text = '';
+    try { text = fs.readFileSync(file, 'utf8'); } catch { out.push({ file, key: null, ok: false, sealed: false }); continue; }
+    const plain = /^private key \(hex\): ([0-9a-f]{1,64})\s*$/im.exec(text);
+    const sealedM = /^private key \(sealed with your login keyring\): ([A-Za-z0-9+/=]+)\s*$/m.exec(text);
+    if (plain) out.push({ file, key: plain[1].toLowerCase(), ok: true, sealed: false });
+    else if (sealedM) {
+      let key = null;
+      try { const k = sealer ? sealer.open(sealedM[1]) : null; if (typeof k === 'string' && /^[0-9a-f]{1,64}$/i.test(k)) key = k.toLowerCase(); } catch { /* locked or reset */ }
+      out.push({ file, key, ok: !!key, sealed: true });
+    } else out.push({ file, key: null, ok: false, sealed: false });
+  }
+  return out;
+}
+
+// Every found key the user can ask to see: the FOUND-KEY files, and the claim records sealed with the keyring (opened or
+// not), each with its puzzle and address when a claim record knows them. -> [{ key|null, ok, file, puzzle, address, sealed }]
+function gatherFoundKeys({ dir, sealer = null, store = null }) {
+  let records = [], receipts = [];
+  try { if (store) { records = store.active(); receipts = store.receipts(); } } catch { /* the files alone */ }
+  const fp = (k) => (store ? store.fingerprint(k) : null);
+  const about = (key) => {
+    const f = key && fp(key);
+    const r = f && (records.find((x) => (x.privFp || (x.priv && fp(x.priv))) === f) || receipts.find((x) => x.privFp === f));
+    return r ? { puzzle: r.puzzle, address: r.address } : {};
+  };
+  const files = listFoundKeys(dir, sealer).map((e) => ({ ...e, ...about(e.key) }));
+  const shown = new Set(files.filter((e) => e.ok).map((e) => fp(e.key)));
+  const fromClaims = records.filter((r) => (r.sealed || r.sealedUnopened) && !shown.has(r.privFp || fp(r.priv)))
+    .map((r) => ({ file: store.fileOf(r.id), key: r.priv || null, ok: !!r.priv, sealed: true, puzzle: r.puzzle, address: r.address }));
+  return [...files, ...fromClaims];
+}
+
+// what `--show-found-key` prints: plain keys for the ones that open, file paths for the ones that do not
+function formatFoundKeys(list) {
+  if (!list.length) return 'No found key on this computer.\n';
+  return list.map((e) => {
+    const head = `${e.puzzle ? `puzzle #${e.puzzle}` : 'found key'}${e.address ? `, address ${e.address}` : ''}`;
+    return e.ok ? `${head}\nprivate key (hex): ${e.key}\nfile: ${e.file}\n`
+      : `${head}\nThe key is in this file, but the login keyring could not open it here: ${e.file}\nNothing was changed.\n`;
+  }).join('\n');
 }
 
 // claims (electron/claim-supervisor.js): with it, a search needs the puzzle and a valid payout address at Start. They are
@@ -22,7 +92,7 @@ function saveFoundKey(dir, privHex, now = new Date()) {
 // key found becomes a claim record with that context at once, before the page hears of it. A later edit of the payout
 // field changes nothing; a hit just after a Stop still has its context.
 function setupNative({ ipcMain, engine, getWebContents, isTrustedUrl, userDataDir, runner = null, kangarooTarget = null, onHit = () => {}, log = () => {},
-                       claims = null, puzzleAddress = async () => null, isValidAddress = () => false, practiceTarget = async () => null }) {
+                       claims = null, sealer = null, puzzleAddress = async () => null, isValidAddress = () => false, practiceTarget = async () => null }) {
   let context = null;   // { puzzle, address, payout } of the last search started
   // The practice puzzle (already solved) is searched like any other, but never claimed. Its target and range come from the
   // main process's own table, and a search is only practice if it searches exactly those. A key found is told apart by
@@ -61,7 +131,7 @@ function setupNative({ ipcMain, engine, getWebContents, isTrustedUrl, userDataDi
         try { const r = claims.onHit(String(m.priv), { ...context, source: m.kind === 'kangaroo' ? 'kangaroo' : 'scan' }); log(`claim in progress: ${r.id}`); }
         catch (e) { log(`could not write the claim record: ${e.message}`); }
       } else if (claims) log('a key was found with no search context; the page will start its claim');
-      try { const f = saveFoundKey(userDataDir, String(m.priv)); log(`key safety copy written: ${f}`); }
+      try { const f = saveFoundKey(userDataDir, String(m.priv), new Date(), sealer, log); log(`key safety copy written: ${f}`); }
       catch (e) { log(`could not write key safety copy: ${e.message}`); }
       try { onHit(); } catch { /* UI only */ }
     }
@@ -108,5 +178,5 @@ function setupNative({ ipcMain, engine, getWebContents, isTrustedUrl, userDataDi
   }));
 }
 
-module.exports = { setupNative, saveFoundKey };
+module.exports = { setupNative, saveFoundKey, listFoundKeys, gatherFoundKeys, formatFoundKeys };
 

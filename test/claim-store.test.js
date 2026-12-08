@@ -76,3 +76,77 @@ test('atomic writes: a crash mid-write leaves the old record whole; a damaged re
   assert.ok(fs.readdirSync(dir).some((f) => f.startsWith('claim-00000000000000ff.json.corrupt-')));
   assert.match(logs[0], /could not be read/);
 });
+
+// ---- sealed with the login keyring (electron/key-sealer.js): a fake sealer stands in for it
+const KEY = '4c5ce114686a1336e07';
+const fakeSealer = (o = {}) => ({ seal: (t) => `S:${Buffer.from(t).toString('base64')}`, open: (b) => { if (!String(b).startsWith('S:')) throw new Error('not mine'); return Buffer.from(b.slice(2), 'base64').toString(); }, ...o });
+const readJson = (dir, id) => JSON.parse(fs.readFileSync(path.join(dir, `claim-${id}.json`), 'utf8'));
+
+test('with a sealer a new record is on disk with privSealed and privFp, no priv; in memory it is open', () => {
+  const dir = tmp(), s = createClaimStore({ dir, sealer: fakeSealer(), randomId: ids() });
+  const r = s.begin(hit());
+  assert.equal(r.priv, KEY); assert.equal(r.sealed, true);
+  const j = readJson(dir, r.id);
+  assert.equal(j.priv, undefined); assert.ok(j.privSealed); assert.equal(j.privFp, fingerprint(KEY)); assert.equal(j.sealed, undefined);
+  assert.ok(!fs.readFileSync(path.join(dir, `claim-${r.id}.json`), 'utf8').includes(KEY));
+  assert.equal(fs.statSync(path.join(dir, `claim-${r.id}.json`)).mode & 0o777, 0o600);
+  // a later state write seals again; a fresh store (a restart) opens it
+  s.patch(r.id, { verified: true });
+  assert.equal(readJson(dir, r.id).priv, undefined); assert.equal(readJson(dir, r.id).state, 'found');
+  const again = createClaimStore({ dir, sealer: fakeSealer() }).get(r.id);
+  assert.equal(again.priv, KEY); assert.equal(again.state, 'found');
+});
+
+test('a failed check keeps the record plain, and the key is never lost', () => {
+  const dir = tmp(), logs = [];
+  const s = createClaimStore({ dir, sealer: fakeSealer({ open: () => 'wrong' }), randomId: ids(), log: (l) => logs.push(l) });
+  const r = s.begin(hit());
+  const j = readJson(dir, r.id);
+  assert.equal(j.priv, KEY); assert.equal(j.privSealed, undefined); assert.equal(r.sealed, undefined);
+  assert.ok(logs.some((l) => /kept plain/.test(l)));
+  assert.equal(s.patch(r.id, { verified: true }).state, 'found'); assert.equal(readJson(dir, r.id).priv, KEY);
+});
+
+test('a record that will not open is kept as it is: never .corrupt, never changed, never ended; listed as sealedUnopened', () => {
+  const dir = tmp(), s = createClaimStore({ dir, sealer: fakeSealer(), randomId: ids() });
+  const r = s.begin(hit());
+  const file = path.join(dir, `claim-${r.id}.json`), before = fs.readFileSync(file, 'utf8');
+  for (const sealer of [fakeSealer({ open: () => { throw new Error('keyring locked'); } }), null]) {
+    const t = createClaimStore({ dir, sealer });
+    const [u] = t.active();
+    assert.equal(u.id, r.id); assert.equal(u.priv, null); assert.equal(u.sealedUnopened, true); assert.equal(u.state, 'unverified');
+    assert.throws(() => t.patch(r.id, { verified: true }), /sealed and cannot be opened/);
+    assert.throws(() => t.dismiss(r.id, 'x', { any: true }), /kept/);
+    assert.equal(fs.readFileSync(file, 'utf8'), before, 'untouched');
+    assert.deepEqual(fs.readdirSync(dir).filter((n) => /corrupt/.test(n)), []);
+    assert.equal(fs.existsSync(path.join(dir, 'done', `claim-${r.id}.json`)), false);
+  }
+});
+
+test('an old plain record loads and stays plain, even with a sealer', () => {
+  const dir = tmp(), plain = createClaimStore({ dir, randomId: ids() });
+  const r = plain.begin(hit());
+  const s = createClaimStore({ dir, sealer: fakeSealer() });
+  const loaded = s.get(r.id);
+  assert.equal(loaded.priv, KEY); assert.equal(loaded.sealed, undefined);
+  s.patch(r.id, { verified: true });
+  const j = readJson(dir, r.id);
+  assert.equal(j.priv, KEY); assert.equal(j.privSealed, undefined); assert.equal(j.state, 'found');
+});
+
+test('the duplicate check works with a sealed record, opened or not; a receipt keeps only the fingerprint', () => {
+  const dir = tmp(), s = createClaimStore({ dir, sealer: fakeSealer(), randomId: ids(), now: () => 7 });
+  const r = s.begin(hit());
+  assert.equal(s.begin(hit({ priv: '0x04C5CE114686A1336E07' })).id, r.id);
+  const locked = createClaimStore({ dir, sealer: fakeSealer({ open: () => { throw new Error('locked'); } }), randomId: ids() });
+  assert.equal(locked.begin(hit()).id, r.id, 'the same key is found again while the record is unopened: still the same claim');
+  assert.equal(locked.active().length, 1);
+  const other = s.begin(hit({ priv: '1234' })); assert.notEqual(other.id, r.id);
+  s.patch(r.id, { verified: true });
+  const rec = s.accept(r.id, { shield: { txid: 'a'.repeat(64) } });
+  assert.equal(rec.priv, undefined); assert.equal(rec.privSealed, undefined); assert.equal(rec.sealed, undefined);
+  assert.equal(rec.privFp, fingerprint(KEY));
+  const text = fs.readFileSync(path.join(dir, 'done', `claim-${r.id}.json`), 'utf8');
+  assert.ok(!text.includes(KEY)); assert.ok(!text.includes('privSealed'));
+  assert.equal(s.begin(hit()).state, 'accepted');
+});

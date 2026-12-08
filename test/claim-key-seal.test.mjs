@@ -61,3 +61,61 @@ test("the saved copy is plain (opens on another computer); a restored copy is se
     assert.ok(ck.isSealed(restored)); assert.equal(ck.parseKey(restored).npub, r.npub);
   } finally { ck.setKeySealer(null); }
 });
+
+// ---- Linux: the keyring sealer (electron/key-sealer.js) is checked by opening the seal again before it replaces the plain key
+const { makeSealer } = createRequire(import.meta.url)("../electron/key-sealer.js");
+const keyring = () => makeSealer({ platform: "linux", safeStorage: {
+  isEncryptionAvailable: () => true, getSelectedStorageBackend: () => "gnome_libsecret",
+  encryptString: (t) => Buffer.from("K:" + t), decryptString: (b) => b.toString().slice(2) } });
+
+test("a Linux keyring sealer seals an existing plain key in place, same key", async () => {
+  const d = tmp(); const r = await ck.ensureKey(d);   // plain
+  assert.match(fs.readFileSync(r.file, "utf8"), /"nsec": "nsec1/);
+  ck.setKeySealer(keyring());
+  try {
+    const again = await ck.ensureKey(d);
+    assert.equal(again.npub, r.npub); assert.equal(again.created, false);
+    const text = fs.readFileSync(r.file, "utf8");
+    assert.ok(ck.isSealed(text)); assert.doesNotMatch(text, /nsec1/); assert.equal(ck.parseKey(text).npub, r.npub);
+    assert.equal(fs.statSync(r.file).mode & 0o777, 0o600);
+  } finally { ck.setKeySealer(null); }
+});
+
+test("a seal that does not open again leaves the key plain", async () => {
+  const d = tmp(); const r = await ck.ensureKey(d);
+  const bad = { seal: (t) => "X" + t, open: () => "something else" };
+  ck.setKeySealer(bad);
+  const err = console.error; console.error = () => {};
+  try {
+    const again = await ck.ensureKey(d);
+    assert.equal(again.npub, r.npub);
+    const text = fs.readFileSync(r.file, "utf8");
+    assert.equal(ck.isSealed(text), false); assert.match(JSON.parse(text).nsec, /^nsec1/);
+    assert.match(ck.keyText({ npub: "npub1x", nsec: "nsec1x" }), /nsec1x/, "keyText falls back to plain too");
+  } finally { console.error = err; ck.setKeySealer(null); }
+});
+
+test("with a keyring sealer a new key ends sealed, and a saved copy is still unsealed", async () => {
+  ck.setKeySealer(keyring());
+  try {
+    const d = tmp(), out = tmp(); const r = await ck.ensureKey(d);
+    assert.ok(ck.isSealed(fs.readFileSync(r.file, "utf8")));
+    const rec = saveKeyCopy({ keyFile: r.file, dest: path.join(out, "copy.json"), ...io });
+    const copy = JSON.parse(fs.readFileSync(rec.savedTo, "utf8"));
+    assert.match(copy.nsec, /^nsec1/); assert.equal(copy.nsecSealed, undefined);
+  } finally { ck.setKeySealer(null); }
+});
+
+test("from a terminal a sealed key does not open, the error points to the saved copy, and check opens that copy", async () => {
+  const d = tmp(); ck.setKeySealer(fake);
+  let file, copy;
+  try {
+    file = (await ck.ensureKey(d)).file;
+    copy = path.join(tmp(), "copy.json");
+    fs.writeFileSync(copy, ck.keyText(ck.parseKey(fs.readFileSync(file, "utf8")), { seal: false }), { mode: 0o600 });
+  } finally { ck.setKeySealer(null); }
+  assert.throws(() => ck.parseKey(fs.readFileSync(file, "utf8")), /saved copy/);
+  const out = [];
+  assert.equal(await ck.cmdCheck((l) => out.push(l), { file: copy }), true);
+  assert.match(out.join("\n"), /works/);
+});

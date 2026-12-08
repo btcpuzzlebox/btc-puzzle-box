@@ -8,9 +8,10 @@
 //   node scripts/claim-key.mjs new      make a dedicated key pair (once), stored 0600 in ~/.config/BTC Puzzle Box/claim-key/;
 //                                       proves it works (encrypts a test copy to the npub, decrypts it with the nsec),
 //                                       prints the npub only
-//   node scripts/claim-key.mjs check    does the stored key pair work (and print its npub)?
-//   node scripts/claim-key.mjs read     fetch the copies sent to your key from the claim relays and decrypt them
+//   node scripts/claim-key.mjs check [key file]   does the stored key pair work (and print its npub)?
+//   node scripts/claim-key.mjs read [key file]    fetch the copies sent to your key from the claim relays and decrypt them
 //                                       (network: connects to CLAIM_RELAYS)
+//   A key the app sealed (Windows, Linux with a login keyring) does not open here: give the path of your saved copy.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -27,25 +28,35 @@ export const DEFAULT_KEY_FILE = path.join(DIR, "claim-key.json");
 export const keyFile = (dir = DIR) => path.join(dir, "claim-key.json");
 
 
-// Sealing the private part at rest. On Windows the app sets a sealer (electron/main.js: DPAPI through Electron's
-// safeStorage), so the file holds nsecSealed, which only this Windows user on this computer can open, instead of nsec.
-// Elsewhere (Linux: the 0600 file), and in this script run from a terminal, there is none and the file holds nsec.
-// A copy the user saves is always written unsealed (keyText(k, { seal: false })): it must open on another computer.
+// Sealing the private part at rest. On Windows, and on Linux with a login keyring (libsecret or KWallet), the app sets a
+// sealer (electron/main.js: Electron's safeStorage), so the file holds nsecSealed, which only this user on this computer
+// can open, instead of nsec. Without a keyring (Linux: the 0600 file), and in this script run from a terminal, there is
+// none and the file holds nsec. A sealed value is opened again and compared before it replaces the plain one; if that
+// fails the key stays plain. A copy the user saves is always written unsealed (keyText(k, { seal: false })): it must
+// open on another computer.
 let sealer = null;
 export const setKeySealer = (s) => { sealer = s && typeof s.seal === "function" && typeof s.open === "function" ? s : null; };
 export const isSealed = (text) => { try { return typeof JSON.parse(text).nsecSealed === "string"; } catch { return false; } };
 export const parseKey = (text) => {
   const k = JSON.parse(text);
   if (typeof k.nsecSealed === "string") {
-    if (!sealer) throw new Error("the claim key is sealed to a Windows account; it opens only in the app, for the user who made it");
+    if (!sealer) throw new Error("the claim key is sealed to a Windows account or a Linux login keyring; it opens only in the app, for the user who made it. " +
+      "From a terminal, give the path of your saved copy (Save a copy…): claim-key.mjs check <copy> or claim-key.mjs read <copy>");
     k.nsec = sealer.open(k.nsecSealed); delete k.nsecSealed;
   }
   if (!/^npub1/.test(k.npub) || !/^nsec1/.test(k.nsec)) throw new Error("not a claim key file");
   return k;
 };
+// the sealed form of text, only if it opens again to exactly text; otherwise null
+const sealChecked = (text) => {
+  try { const s = sealer.seal(text); return typeof s === "string" && s && sealer.open(s) === text ? s : null; } catch { return null; }
+};
 export const keyText = (k, { seal = true } = {}) => {
   const o = { ...k }; delete o.nsecSealed;
-  if (seal && sealer) { o.nsecSealed = sealer.seal(o.nsec); delete o.nsec; }
+  if (seal && sealer) {
+    const s = sealChecked(o.nsec);
+    if (s) { o.nsecSealed = s; delete o.nsec; } else console.error("[claim key] the keyring seal did not check out; the key stays in its plain 0600 file");
+  }
   return JSON.stringify(o, null, 1) + "\n";
 };
 const load = (file = FILE) => parseKey(fs.readFileSync(file, "utf8"));
@@ -83,7 +94,7 @@ export async function ensureKey(dir = DIR) {
       if (sealer && !isSealed(text)) writeAtomic(file, keyText(k));   // a key from before sealing: sealed now, in place
       return { npub: k.npub, file, created: false, damaged: null };
     } catch (e) {
-      // a sealed key that does not open here (another Windows user or computer) is not damaged: never set it aside
+      // a sealed key that does not open here (another Windows user or computer, a locked or reset keyring) is not damaged: never set it aside
       if (isSealed(text)) throw new Error(`the claim key could not be opened (${e.message}); it was left as it is`);
       damaged = `${file}.damaged-${new Date().toISOString().replace(/[:.]/g, "-")}`;
       fs.renameSync(file, damaged);
@@ -94,10 +105,12 @@ export async function ensureKey(dir = DIR) {
   const k = { npub: nip19.npubEncode(getPublicKey(sk)), nsec: nip19.nsecEncode(sk), pubkeyHex: getPublicKey(sk), created: new Date().toISOString(),
               note: "BTC Puzzle Box claim key. The nsec decrypts the backup copy of a claim. Keep a copy offline; never paste it anywhere." };
   if (!(await selfTest(k.npub, k.nsec))) throw new Error("a new claim key failed its own test; it was not kept");
+  // plain first, so the key is on disk before anything else can fail; then sealed in place (checked) where there is a sealer
   const tmp = `${file}.tmp-${process.pid}`;
   const fd = fs.openSync(tmp, "wx", 0o600);
-  try { fs.writeSync(fd, keyText(k)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  try { fs.writeSync(fd, keyText(k, { seal: false })); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
   try { fs.linkSync(tmp, file); } finally { fs.unlinkSync(tmp); }   // EEXIST if another start made one meanwhile: kept
+  if (sealer) writeAtomic(file, keyText(k));
   return { npub: k.npub, file, created: true, damaged };
 }
 
@@ -111,10 +124,10 @@ export async function cmdNew(out = console.log) {
   return k;
 }
 
-export async function cmdCheck(out = console.log) {
-  const k = load();
+export async function cmdCheck(out = console.log, { file = FILE } = {}) {
+  const k = load(file);
   const ok = await selfTest(k.npub, k.nsec);
-  out(`This install's claim key: ${k.npub} (${FILE})`);
+  out(`This install's claim key: ${k.npub} (${file})`);
   out(ok ? "The key pair works (test copy encrypted and decrypted)." : "The key pair FAILED its test.");
   return ok;
 }
@@ -167,16 +180,18 @@ export const copiesReport = (copies, { npub = "", relays = [] } = {}) => {
   return L.join("\n");
 };
 
-export async function cmdRead(out = console.log, { relays = CLAIM_RELAYS, timeoutMs = 10000 } = {}) {
-  const copies = await readCopies({ relays, timeoutMs, onRelay: (url, r) => { if (r !== "ok") out(`${url}: ${r}`); } });
-  out(copiesReport(copies, { npub: load().npub, relays }));
+export async function cmdRead(out = console.log, { file = FILE, relays = CLAIM_RELAYS, timeoutMs = 10000 } = {}) {
+  const copies = await readCopies({ file, relays, timeoutMs, onRelay: (url, r) => { if (r !== "ok") out(`${url}: ${r}`); } });
+  out(copiesReport(copies, { npub: load(file).npub, relays }));
   return copies.length;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const cmd = process.argv[2];
   const run = cmd === "new" ? cmdNew : cmd === "check" ? cmdCheck : cmd === "read" ? cmdRead : null;
-  if (!run) { console.error("usage: claim-key.mjs new | check | read"); process.exit(2); }
-  run().then(() => process.exit(0), (e) => { console.error(e.message); process.exit(1); });
+  if (!run) { console.error("usage: claim-key.mjs new | check [key file] | read [key file]"); process.exit(2); }
+  // check and read take an optional key file: a saved copy, when the app sealed this install's key (Windows, Linux keyring)
+  const file = process.argv[3] ? path.resolve(process.argv[3]) : FILE;
+  (cmd === "new" ? run() : run(console.log, { file })).then(() => process.exit(0), (e) => { console.error(e.message); process.exit(1); });
 }
 

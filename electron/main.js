@@ -1,6 +1,6 @@
 'use strict';
 const {
-  app, BrowserWindow, Tray, Menu, nativeImage, Notification, powerSaveBlocker, dialog, shell, session, ipcMain, powerMonitor, safeStorage, utilityProcess,
+  app, BrowserWindow, Tray, Menu, nativeImage, Notification, powerSaveBlocker, dialog, shell, session, ipcMain, powerMonitor, safeStorage, utilityProcess, clipboard,
 } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -22,15 +22,20 @@ const { createClaimSupervisor } = require('./claim-supervisor');
 const { createExplorerNet, EXPLORER_HOSTS } = require('./explorer-net');
 const { saveKeyCopy, backupState, restoreKey } = require('./claim-key-backup');
 const { pathToFileURL } = require('node:url');
-const { setupNative } = require('./native-glue');
+const { setupNative, gatherFoundKeys, formatFoundKeys } = require('./native-glue');
+const { makeSealer } = require('./key-sealer');
 const { setupVanity, unpackedDir } = require('./vanity');
 const { resolveDataFolder } = require('./data-folder');
 
+// `btc-puzzle-box --show-found-key` prints the found keys and quits: no window, no search, and it must not hand over to a
+// running instance, so it does not take the single-instance lock. It may run beside the app, so it never moves the data folder.
+const SHOW_FOUND_KEY = process.argv.includes('--show-found-key');
+
 // The data folder: ~/.config/BTC Puzzle Box. A folder from before the rename is moved there once (electron/data-folder.js),
 // so the claim key, claims in progress and saved keys come along; if it cannot be moved, it keeps being used.
-app.setPath('userData', resolveDataFolder(app.getPath('appData'), { log: (l) => console.log(`[PuzzleBox] ${l}`) }));
+app.setPath('userData', resolveDataFolder(app.getPath('appData'), { move: !SHOW_FOUND_KEY, log: (l) => console.log(`[PuzzleBox] ${l}`) }));
 
-if (!app.requestSingleInstanceLock()) { app.exit(0); return; }
+if (!SHOW_FOUND_KEY && !app.requestSingleInstanceLock()) { app.exit(0); return; }
 
 const ROOT = path.join(__dirname, '..');
 const WEB_ROOT = path.join(ROOT, 'app');
@@ -108,6 +113,9 @@ if (process.env.PUZZLEBOX_EXTRA_FLAGS) {
 // ---------------------------------------------------------------- state
 let win = null, tray = null, web = null, quitting = false, blockerId = null;
 let claims = null;   // claims in progress (electron/claim-supervisor.js), with the native engine
+// Linux with a login keyring: found keys and the claim key are sealed with it (electron/key-sealer.js). Built once the app is ready.
+let keySealer = null;
+let claimStore = null;
 let status = initialStatus();
 let gpuFatalShown = false;
 const startHidden = process.argv.includes('--hidden') || cfg.startHidden;
@@ -406,8 +414,9 @@ async function startNativeEngine() {
     getWebContents: () => (win && !win.isDestroyed() ? win.webContents : null),
     isTrustedUrl: (u) => u.startsWith(`${web.origin}/`),
     userDataDir: app.getPath('userData'),
-    claims, puzzleAddress, practiceTarget, isValidAddress: isValidBitcoinAddress,
+    claims, sealer: keySealer, puzzleAddress, practiceTarget, isValidAddress: isValidBitcoinAddress,
     onHit: () => {
+      foundKeysChanged();
       showWindow();
       notify('BTC Puzzle Box: puzzle key found!', 'Open the window now. A private copy of the key was also saved in the app data folder.', 'critical');
     },
@@ -541,12 +550,51 @@ function readClaimCopiesFromTray() {
     .catch((e) => dialog.showErrorBox('BTC Puzzle Box: backup copies', e.message));
 }
 
+// ---------------------------------------------------------------- found keys (sealed with the keyring on Linux)
+const foundKeysOf = (store) => gatherFoundKeys({ dir: app.getPath('userData'), sealer: keySealer, store });
+// the tray item shows only while a FOUND-KEY file or a sealed claim record exists. Worked out again only when the claims
+// change or a key is found (foundKeysChanged), not on every tray refresh: it reads and opens every claim record.
+let foundKeysKnown = null;
+const foundKeysChanged = () => { foundKeysKnown = null; };
+function hasFoundKeys() {
+  if (foundKeysKnown !== null) return foundKeysKnown;
+  let any = false;
+  try { any = fs.readdirSync(app.getPath('userData')).some((n) => /^FOUND-KEY-.*\.txt$/.test(n)); } catch { /* none */ }
+  if (!any) try { any = !!(claims && claims.summary().some((c) => c.sealed || c.sealedUnopened)); } catch { any = false; }
+  return (foundKeysKnown = any);
+}
+// Show found key…: asks first, then each key in its own dialog with puzzle, address and file, and a Copy button. A key that
+// will not open says so and shows its file. Nothing is changed.
+async function showFoundKeys() {
+  const parent = win && !win.isDestroyed() ? win : undefined;
+  let list;
+  try { list = foundKeysOf(claimStore); } catch (e) { dialog.showErrorBox('BTC Puzzle Box: found key', e.message); return; }
+  if (!list.length) { await dialog.showMessageBox(parent, { type: 'info', message: 'No found key on this computer.' }); return; }
+  const ask = await dialog.showMessageBox(parent, { type: 'warning', buttons: ['Cancel', 'Show'], defaultId: 0, cancelId: 0,
+    message: 'Show the private key on screen?', detail: 'Anyone who sees it can spend the coins. Make sure nobody is looking and nothing is recording your screen.' });
+  if (ask.response !== 1) return;
+  for (const e of list) {
+    const about = `${e.puzzle ? `Puzzle #${e.puzzle}\n` : ''}${e.address ? `Address: ${e.address}\n` : ''}File: ${e.file}`;
+    if (!e.ok) { await dialog.showMessageBox(parent, { type: 'warning', message: "The login keyring couldn't open this key", detail: `${about}\n\nThe key is in that file. Unlock or restore the keyring and try again. Nothing was changed.` }); continue; }
+    const r = await dialog.showMessageBox(parent, { type: 'info', buttons: ['Close', 'Copy'], defaultId: 0, cancelId: 0, message: 'Found key', detail: `${about}\nPrivate key (hex): ${e.key}` });
+    if (r.response === 1) clipboard.writeText(e.key);
+  }
+}
+// `--show-found-key`: prints the same to stdout and quits; no window and no search
+function showFoundKeyCli() {
+  try {
+    const store = createClaimStore({ dir: path.join(app.getPath('userData'), 'claims'), sealer: keySealer, isValidAddress: isValidBitcoinAddress });
+    process.stdout.write(formatFoundKeys(foundKeysOf(store)));
+    app.exit(0);
+  } catch (e) { process.stderr.write(`could not list the found keys: ${e.message}\n`); app.exit(1); }
+}
+
 // ---------------------------------------------------------------- claims in progress
 // The only way a claim in progress ends without a pool accepting it: the user says so, twice. The key stays in its
 // FOUND-KEY file and the receipt says why.
 function giveUpClaims() {
   if (!claims) return;
-  const list = claims.summary();
+  const list = claims.summary().filter((c) => !c.sealedUnopened);   // a sealed key the keyring cannot open is never given up
   if (!list.length) return;
   const a = dialog.showMessageBoxSync({ type: 'warning', buttons: ['Keep trying', 'Stop retrying'], defaultId: 0, cancelId: 0,
     message: 'Stop retrying the prize claim?',
@@ -588,7 +636,7 @@ function startClaims() {
     relaunch();
     return deferred ? 'deferred' : 'restarting';
   });
-  const store = createClaimStore({ dir: path.join(app.getPath('userData'), 'claims'), isValidAddress: isValidBitcoinAddress, log: (l) => console.log(`[PuzzleBox] ${l}`) });
+  const store = claimStore = createClaimStore({ dir: path.join(app.getPath('userData'), 'claims'), sealer: keySealer, isValidAddress: isValidBitcoinAddress, log: (l) => console.log(`[PuzzleBox] ${l}`) });
   const pageWc = () => (win && !win.isDestroyed() && !win.webContents.isDestroyed() ? win.webContents : null);
   claims = createClaimSupervisor({
     store, log: (l) => console.log(`[PuzzleBox] ${l}`), notify: (t, b) => notify(t, b, 'critical'),
@@ -596,6 +644,7 @@ function startClaims() {
     // the first window is made by the app's own start (after the engine): before that there is nothing to bring back
     ensurePage: () => { if (!win) return; if (win.isDestroyed()) createWindow(); else if (win.webContents.isCrashed()) win.loadURL(pageUrl()); },
     onChange: () => {
+      foundKeysChanged();
       if (relaunchPending && !claims.busy()) { relaunchPending = false; relaunch(); return; }
       refresh();
     },
@@ -608,7 +657,7 @@ function startClaims() {
   const trusted = (e) => !!(e && e.senderFrame && String(e.senderFrame.url || '').startsWith(`${web.origin}/`));
   const handle = (ch, fn) => ipcMain.handle(ch, async (e, ...a) => { if (!trusted(e)) throw new Error('untrusted sender'); return fn(...a); });
   handle('claim:ready', () => { claims.ready(); return true; });
-  handle('claim:list', () => claims.active());
+  handle('claim:list', () => claims.active().map((r) => (r.sealedUnopened ? { ...r, file: store.fileOf(r.id) } : r)));
   handle('claim:begin', async (o) => {
     if (!o || !/^[0-9a-f]{1,64}$/i.test(String(o.priv).replace(/^0x/i, ''))) throw new Error('claim: bad private key');
     if (!Number.isInteger(o.puzzle)) throw new Error('claim: bad puzzle');
@@ -806,7 +855,8 @@ function claimText() {
   let list = [];
   try { list = claims.summary(); } catch { return null; }
   if (!list.length) return null;
-  const c = list[0];
+  const c = list.find((x) => !x.sealedUnopened);
+  if (!c) return 'KEY FOUND: sealed, the keyring could not open it (see the tray)';
   return c.running ? 'KEY FOUND: claim being submitted…' : c.attempts ? `KEY FOUND: claim not accepted yet, retrying (${c.attempts})` : 'KEY FOUND: claim in progress';
 }
 function statusText() {
@@ -838,6 +888,7 @@ function refresh() {
     ...(status.claim && status.claim.level !== 'info' ? [{ label: `Claim: ${status.claim.msg.slice(0, 70)}`, enabled: false }] : []),
     ...(status.gpu ? [{ label: `GPU: ${status.gpu.slice(0, 60)}`, enabled: false }] : []),
     { label: `Engine: ${useNative ? `native (${[cudaBin && 'CUDA', vulkanBin && 'Vulkan'].filter(Boolean).join(' + ')})` : 'WebGPU (browser)'}`, enabled: false },
+    ...(hasFoundKeys() ? [{ label: 'Show found key…', click: () => showFoundKeys().catch((e) => dialog.showErrorBox('BTC Puzzle Box: found key', e.message)) }] : []),
     { label: 'Vanity address search…', click: () => showVanityTab() },
     { label: drillRunning ? 'Claim drill: running…' : 'Run claim drill (offline check of the claim)', enabled: !drillRunning, click: () => startClaimDrill('tray') },
     { label: claimKey ? `Claim key: ${claimKey.npub.slice(0, 12)}…${claimKey.npub.slice(-6)}${backupState(claimKey.file, keyIo()) ? ' (copy saved)' : ' (NO COPY SAVED YET)'}` : 'Claim key: none (no backup copy)', enabled: false },
@@ -893,6 +944,9 @@ app.on('will-quit', (e) => {
 });
 
 app.whenReady().then(async () => {
+  // safeStorage works only once the app is ready. Linux: a sealer only with a real login keyring; Windows keeps DPAPI for the claim key only.
+  keySealer = makeSealer({ safeStorage, platform: process.platform });
+  if (SHOW_FOUND_KEY) { showFoundKeyCli(); return; }
   migrateAutostart();
   // Desktop app: no analytics beacon, no permission prompts, no external navigation.
   session.defaultSession.webRequest.onBeforeRequest(
@@ -904,16 +958,16 @@ app.whenReady().then(async () => {
   try {
     claimKeyMod = await import(pathToFileURL(path.join(unpackedDir(ROOT), 'scripts', 'claim-key.mjs')).href);
     // Windows: file permissions do not keep other programs out of the key file, so its private part is sealed with
-    // DPAPI: only this Windows user on this computer can open it. (Linux keeps the 0600 file.)
+    // DPAPI: only this Windows user on this computer can open it. (Linux with a login keyring seals it too; without one it keeps the 0600 file.)
     if (process.platform === 'win32' && safeStorage.isEncryptionAvailable()) {
       claimKeyMod.setKeySealer({ seal: (t) => safeStorage.encryptString(t).toString('base64'), open: (b) => safeStorage.decryptString(Buffer.from(b, 'base64')) });
-    }
+    } else if (keySealer) claimKeyMod.setKeySealer(keySealer);   // Linux with a login keyring: the same, checked by opening it again
     claimKey = await claimKeyMod.ensureKey(path.join(app.getPath('userData'), 'claim-key'));
     console.log(`[PuzzleBox] claim key: ${claimKey.npub}${claimKey.created ? ' (new)' : ''}`);
     if (claimKey.damaged) notify('BTC Puzzle Box: the claim key file was damaged', `It was set aside as ${path.basename(claimKey.damaged)} and a new claim key was made. Save a copy of the new one.`, 'critical');
   } catch (e) { claimKey = null; console.error('[PuzzleBox] no claim key (the backup copy of a claim is off):', e.message); }
   const keySealed = () => { try { return !!(claimKey && claimKeyMod && claimKeyMod.isSealed(fs.readFileSync(claimKey.file, 'utf8'))); } catch { return false; } };
-  const install = () => ({ version: app.getVersion(), claimNpub: claimKey ? claimKey.npub : null, claimKeyFile: claimKey ? claimKey.file : null, claimKeySealed: keySealed(), claimKeyCopy: claimKey ? backupState(claimKey.file, keyIo()) : null,
+  const install = () => ({ version: app.getVersion(), claimNpub: claimKey ? claimKey.npub : null, claimKeyFile: claimKey ? claimKey.file : null, claimKeySealed: keySealed(), claimKeyStorage: keySealed() ? (process.platform === 'win32' ? 'windows' : 'keyring') : 'file', claimKeyCopy: claimKey ? backupState(claimKey.file, keyIo()) : null,
     lastDrill: cfg.lastDrill ? { at: cfg.lastDrill.at, ok: !!cfg.lastDrill.ok } : null });
   try {
     web = await startServer({ root: WEB_ROOT, port: cfg.port, onLog: onLogLine, install });
@@ -923,6 +977,15 @@ app.whenReady().then(async () => {
   if (cfg.port !== web.port) { cfg.port = web.port; save(); }
   console.log(`[PuzzleBox] app served at ${web.origin} (GPU profile: ${profile}${profileLocked ? ', locked' : ''})`);
 
+  // does a sealed claim record hold this key? The page then keeps only its fingerprint, not the key (recoveredKeys)
+  ipcMain.handle('app:claim-sealed', (e, priv) => {
+    if (!e || !e.senderFrame || !String(e.senderFrame.url || '').startsWith(`${web.origin}/`)) throw new Error('untrusted sender');
+    const hex = String(priv).replace(/^0x/i, '');
+    if (!/^[0-9a-f]{1,64}$/i.test(hex) || !claimStore) return { sealed: false };
+    const fp = claimStore.fingerprint(hex);
+    const r = claimStore.active().find((x) => (x.privFp || (x.priv && claimStore.fingerprint(x.priv))) === fp);
+    return r && (r.sealed || r.sealedUnopened) ? { sealed: true, privFp: fp } : { sealed: false };
+  });
   ipcMain.handle('app:claim-drill', (e) => {
     if (!e || !e.senderFrame || !String(e.senderFrame.url || '').startsWith(`${web.origin}/`)) throw new Error('untrusted sender');
     return startClaimDrill('page').then((r) => ({ ok: r.ok, summary: r.summary, failed: r.failed || [], dest: r.dest, at: r.at, error: r.error || null, reportFile: r.reportFile || null }));

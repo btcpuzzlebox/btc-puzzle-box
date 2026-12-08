@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
-const { setupNative, saveFoundKey } = require('../electron/native-glue');
+const { setupNative, saveFoundKey, listFoundKeys, gatherFoundKeys, formatFoundKeys } = require('../electron/native-glue');
 const { NativeEngine } = require('../electron/native');
 
 const setup = () => {
@@ -58,6 +58,66 @@ test('safety copy never overwrites and rejects non-hex input', () => {
   assert.ok(saveFoundKey(dir, 'abc123', when));
   assert.throws(() => saveFoundKey(dir, 'def456', when), /EEXIST/);
   assert.equal(saveFoundKey(dir, 'not hex; rm -rf /'), null);
+});
+
+// ---- sealed with the login keyring: a fake sealer stands in for it
+const kr = (o = {}) => ({ seal: (t) => Buffer.from(t).toString('base64'), open: (b) => Buffer.from(b, 'base64').toString(), ...o });
+const when = new Date('2026-01-01T00:00:00Z');
+const tmpDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'kp-'));
+
+test('saveFoundKey with a sealer: the file ends sealed (0600), with the help line and no plain key', () => {
+  const dir = tmpDir();
+  const f = saveFoundKey(dir, 'abc123', when, kr());
+  const t = fs.readFileSync(f, 'utf8');
+  assert.match(t, /^private key \(sealed with your login keyring\): YWJjMTIz$/m);
+  assert.ok(!/private key \(hex\)/.test(t)); assert.ok(!t.includes('abc123'));
+  assert.match(t, /Show found key/); assert.match(t, /--show-found-key/);
+  assert.equal(fs.statSync(f).mode & 0o777, 0o600);
+  assert.deepEqual(fs.readdirSync(dir), [path.basename(f)], 'no temp file left');
+});
+
+test('saveFoundKey with a failing sealer stays plain and says so; with none it behaves as before', () => {
+  const logs = [];
+  const f = saveFoundKey(tmpDir(), 'abc123', when, kr({ open: () => 'nope' }), (l) => logs.push(l));
+  assert.match(fs.readFileSync(f, 'utf8'), /^private key \(hex\): abc123$/m); assert.equal(logs.length, 1);
+  const g = saveFoundKey(tmpDir(), 'abc123', when, kr({ seal: () => { throw new Error('locked'); } }));
+  assert.match(fs.readFileSync(g, 'utf8'), /^private key \(hex\): abc123$/m);
+  const h = saveFoundKey(tmpDir(), 'abc123', when);
+  assert.match(fs.readFileSync(h, 'utf8'), /^private key \(hex\): abc123$/m);
+  assert.ok(!/Show found key/.test(fs.readFileSync(h, 'utf8')));
+  assert.equal(fs.statSync(h).mode & 0o777, 0o600);
+});
+
+test('listFoundKeys reads plain and sealed files, and marks one that will not open; nothing is changed', () => {
+  const dir = tmpDir();
+  const a = saveFoundKey(dir, 'aaa111', new Date('2026-01-01T00:00:00Z'));
+  const b = saveFoundKey(dir, 'bbb222', new Date('2026-01-02T00:00:00Z'), kr());
+  const before = fs.readFileSync(b, 'utf8');
+  const l = listFoundKeys(dir, kr());
+  assert.deepEqual(l.map((e) => [e.file, e.key, e.ok, e.sealed]), [[a, 'aaa111', true, false], [b, 'bbb222', true, true]]);
+  const locked = listFoundKeys(dir, kr({ open: () => { throw new Error('locked'); } }));
+  assert.deepEqual(locked.map((e) => [e.key, e.ok]), [['aaa111', true], [null, false]]);
+  assert.deepEqual(listFoundKeys(dir, null).map((e) => e.ok), [true, false]);
+  assert.equal(fs.readFileSync(b, 'utf8'), before);
+  assert.deepEqual(listFoundKeys(path.join(dir, 'missing'), null), []);
+  assert.match(formatFoundKeys(locked), /private key \(hex\): aaa111/); assert.match(formatFoundKeys(locked), /could not open it here/);
+  assert.ok(!formatFoundKeys(locked).includes('bbb222'));
+});
+
+test('gatherFoundKeys adds sealed claim records (opened or not) with their puzzle and address', () => {
+  const dir = tmpDir(), cdir = path.join(dir, 'claims');
+  const T71 = '1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU', PAY = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
+  const store = createClaimStore({ dir: cdir, sealer: kr() });
+  const r = store.begin({ priv: '4c5ce114686a1336e07', puzzle: 71, address: T71, payout: PAY, source: 'page' });
+  saveFoundKey(dir, '4c5ce114686a1336e07', when, kr());
+  const l = gatherFoundKeys({ dir, sealer: kr(), store });
+  assert.equal(l.length, 1, 'the file and the record are one key');
+  assert.deepEqual([l[0].key, l[0].puzzle, l[0].address], ['4c5ce114686a1336e07', 71, T71]);
+  const locked = kr({ open: () => { throw new Error('locked'); } });
+  const lockedStore = createClaimStore({ dir: cdir, sealer: locked });
+  const l2 = gatherFoundKeys({ dir, sealer: locked, store: lockedStore });
+  assert.ok(l2.every((e) => !e.ok)); assert.ok(l2.some((e) => e.file === store.fileOf(r.id) || e.file.includes('FOUND-KEY')));
+  assert.ok(formatFoundKeys(l2).includes(path.basename(store.fileOf(r.id))) || formatFoundKeys(l2).includes('FOUND-KEY'));
 });
 
 test('live throttle change is remembered for a post-crash resume', () => {

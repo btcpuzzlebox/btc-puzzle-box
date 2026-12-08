@@ -59,3 +59,32 @@ test('the app\'s local server delivers vendored files byte for byte, and answers
   const mf = await get('/vendor/MANIFEST.json'); assert.equal(mf.code, 200); assert.match(mf.type, /json/);
   await srv.close();
 });
+
+// ---- the page's recoveredKeys copy (app/src/claim-queue.js): the fingerprint only when the main process says it is sealed
+const mem = () => { const m = new Map(); globalThis.localStorage = { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) }; return m; };
+const saved = (m) => JSON.parse(m.get('puzzlecrack.recoveredKeys') || '[]');
+
+test('recoveredKeys: sealed in the app -> only the fingerprint; no answer, an error, or no bridge -> the full entry', async () => {
+  const { saveRecoveredKeyOrSealed } = await import('../app/src/claim-queue.js');
+  const entry = { privHex: 'ab'.repeat(32), address: '1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU' };
+  let m = mem();
+  assert.equal(await saveRecoveredKeyOrSealed(entry, { puzzle: 71, claimSealed: async () => ({ sealed: true, privFp: '0123abcd' }) }), 'sealed');
+  let [e] = saved(m);
+  assert.deepEqual(Object.keys(e).sort(), ['address', 'privFp', 'puzzle', 'savedAt', 'sealedInApp']);
+  assert.equal(e.sealedInApp, true); assert.equal(e.privFp, '0123abcd'); assert.ok(!m.get('puzzlecrack.recoveredKeys').includes(entry.privHex));
+  for (const claimSealed of [async () => ({ sealed: false }), async () => { throw new Error('ipc'); }, () => new Promise(() => {}), undefined, async () => ({ sealed: true, privFp: 'nonsense' })]) {
+    m = mem();
+    assert.equal(await saveRecoveredKeyOrSealed(entry, { puzzle: 71, claimSealed, timeoutMs: 20 }), 'full');
+    [e] = saved(m);
+    assert.equal(e.privHex, entry.privHex); assert.equal(e.privFp, undefined); assert.equal(e.sealedInApp, undefined);
+  }
+});
+
+test('the preload exposes app:claim-sealed and main.js checks the sender and answers only for sealed records', () => {
+  const root = path.join(__dirname, '..', 'electron');
+  assert.match(fs.readFileSync(path.join(root, 'preload.js'), 'utf8'), /claimSealed: \(priv\) => ipcRenderer\.invoke\('app:claim-sealed'/);
+  const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
+  const h = main.slice(main.indexOf("ipcMain.handle('app:claim-sealed'"), main.indexOf("ipcMain.handle('app:claim-drill'"));
+  assert.match(h, /untrusted sender/); assert.match(h, /r\.sealed \|\| r\.sealedUnopened/);
+  assert.match(main, /process\.argv\.includes\('--show-found-key'\)/);
+});

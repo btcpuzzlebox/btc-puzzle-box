@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('puzzleboxClaims', {
 // The desktop app itself (every engine mode): a restart, e.g. after installing a GPU driver. It waits for a claim in progress.
 contextBridge.exposeInMainWorld('puzzleboxApp', {
   restart: () => ipcRenderer.invoke('app:restart'),
+  // does a claim record sealed with the login keyring hold this key? (Linux; the page then keeps only its fingerprint)
+  claimSealed: (priv) => ipcRenderer.invoke('app:claim-sealed', String(priv)),
 });
 
 // Block explorer GETs (app/src/explorer-fetch.js), in every engine mode: made by the main process, which drops a stalled

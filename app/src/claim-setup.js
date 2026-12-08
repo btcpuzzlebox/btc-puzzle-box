@@ -43,8 +43,19 @@ export const initClaimSetup = async ({ storage = window.localStorage, fetchFn = 
     const safe = !!copy || get(ACK_KEY) === npub;
     $("ckey-setup").hidden = !npub || off || safe;
     if (info.claimKeyFile) $("ckey-file").textContent = info.claimKeyFile;
-    // Windows: the file is sealed to this Windows user, so a copy made by hand opens nowhere else: only Save a copy…
-    if ($("ckey-sealed")) $("ckey-sealed").hidden = !info.claimKeySealed;
+    // How the key is kept, said plainly next to where it is (Linux: the keyring, or the 0600 file when there is none)
+    const store = info.claimKeyStorage;
+    if ($("ckey-storage")) {
+      $("ckey-storage").hidden = !store || store === "windows";
+      $("ckey-storage").textContent = store === "keyring" ? "Kept sealed with your login keyring." : "Kept as a 0600 file (no keyring found).";
+    }
+    // Sealed (Windows account or Linux keyring): a copy made by hand opens nowhere else: only Save a copy…
+    if ($("ckey-sealed")) {
+      $("ckey-sealed").hidden = !info.claimKeySealed;
+      $("ckey-sealed").textContent = store === "keyring"
+        ? "This file is sealed with your login keyring, so a copy of the file itself opens nowhere else. Use Save a copy…: it writes a copy you can restore on any computer."
+        : "On Windows this file is locked to your Windows account, so a copy of the file itself opens nowhere else. Use Save a copy…: it writes a copy you can restore on any computer.";
+    }
     if ($("ckey-ack")) $("ckey-ack").hidden = !!info.claimKeySealed && canSave;
     if ($("ckey-save")) $("ckey-save").hidden = !canSave;
     if ($("ckey-tools")) $("ckey-tools").hidden = !npub || !(bridge && typeof bridge.readClaimCopies === "function");

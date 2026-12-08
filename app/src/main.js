@@ -8,7 +8,7 @@ import { runAllTests, isCompileFailure } from "./tests.js";
 import { SearchCoordinator } from "./coordinator.js";
 import { NativeCoordinator } from "./native-engine.js";
 import { PUZZLE_UTXOS } from "./puzzle-utxos.js";
-import { enqueue as enqueueClaim, wireAutoDrain, saveRecoveredKey, submitHexToPools } from "./claim-queue.js";
+import { enqueue as enqueueClaim, wireAutoDrain, saveRecoveredKey, saveRecoveredKeyOrSealed, submitHexToPools } from "./claim-queue.js";
 import { claimLibsPreflight } from "./claim-libs.js";
 import { createClaimWatch } from "./claim-watch.js";
 import { createFeeTracker, decideClaimFee } from "./claim-fee.js";
@@ -491,8 +491,11 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) =
   // below (missing snapshot, build error, offline, submit failure) can lose the
   // tx and still be recovered from the key alone, so the key must outlive them.
   console.log("private key (hex): 0x" + hex);
-  const keySaved = saveRecoveredKey({ privHex: hex, address: addr });
-  const keyNote = keySaved
+  const keySaved = await saveRecoveredKeyOrSealed({ privHex: hex, address: addr }, { puzzle: PUZZLE_NUMBER });
+  // the note follows what was actually kept: only the fingerprint when the sealed claim record holds the key
+  const keyNote = keySaved === "sealed"
+    ? `The key is sealed with your login keyring in the app's claim record; open it with the tray's "Show found key…" (or run btc-puzzle-box --show-found-key).`
+    : keySaved
     ? `The key is saved in this browser (localStorage "puzzlecrack.recoveredKeys") — copy it somewhere safe now.`
     : `WARNING: could not save the key to this browser. COPY IT NOW, it exists nowhere else.`;
 
@@ -769,6 +772,11 @@ const runRecordClaim = (record) => {
   return run;
 };
 if (claimApi) claimApi.onClaimRun((r) => { runRecordClaim(r); });
+// a key sealed with the login keyring that the keyring cannot open here: said once, with where it is (it is never run)
+if (claimApi) claimApi.claimList().then((list) => {
+  const stuck = list.filter((r) => r.sealedUnopened).map((r) => `puzzle #${r.puzzle} in ${r.file || "claims/claim-" + r.id + ".json"}`);
+  if (stuck.length) setBanner(`${stuck.length === 1 ? "A found key is" : `${stuck.length} found keys are`} kept sealed in the app's folder (${stuck.join("; ")}), but your login keyring could not open ${stuck.length === 1 ? "it" : "them"}. Nothing was changed or deleted. Unlock the keyring and restart the app; the tray's "Show found key…" shows the ${stuck.length === 1 ? "file" : "files"}.`, true);
+}).catch(() => {});
 
 // Run the capability check (WGSL self-tests). The #tests section stays hidden
 // while the run is in progress; it's only revealed if something fails. The
@@ -1120,7 +1128,7 @@ const wireSearch = () => {
             setBanner(`A key reported by the GPU failed the independent check (priv=0x${priv.toString(16)}); ignored, the search goes on.`, true);
             if (claimApi) {
               // the worker's record of it is set aside (only an unchecked key can be)
-              try { const want = priv.toString(16); for (const r of await claimApi.claimList()) if (r.state === "unverified" && r.priv.replace(/^0+/, "") === want) await claimApi.claimDismiss(r.id, "failed the independent check"); }
+              try { const want = priv.toString(16); for (const r of await claimApi.claimList()) if (r.state === "unverified" && r.priv && r.priv.replace(/^0+/, "") === want) await claimApi.claimDismiss(r.id, "failed the independent check"); }
               catch (e) { console.warn("could not dismiss the claim record:", e); }
             }
             return;

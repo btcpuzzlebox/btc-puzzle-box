@@ -228,7 +228,7 @@
         <!-- The claim key's setup note: outside Manage, because Start brings it back to the user's attention (remind()). -->
         <div id="ckey-setup" class="ckey-setup" hidden>
           <p><strong>Save a copy of your claim key.</strong> If a key is found, an encrypted copy of the claim (never the key) goes to it, so the claim survives this computer failing. Without the key file nobody can read that copy, you included.</p>
-          <details class="ckey-where"><summary>Where is the key file?</summary><code id="ckey-file"></code><p>Copy it somewhere offline, such as a USB stick or a password manager.</p></details>
+          <details class="ckey-where"><summary>Where is the key file?</summary><code id="ckey-file"></code><p id="ckey-storage" hidden></p><p>Copy it somewhere offline, such as a USB stick or a password manager.</p></details>
           <p id="ckey-sealed" hidden>On Windows this file is locked to your Windows account, so a copy of the file itself opens nowhere else. Use <strong>Save a copy…</strong>: it writes a copy you can restore on any computer.</p>
           <button id="ckey-save" class="btn-ghost drill-btn" type="button" hidden>Save a copy…</button>
           <button id="ckey-ack" class="linklike" type="button">I've copied it myself</button>

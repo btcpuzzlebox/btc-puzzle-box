@@ -9,6 +9,9 @@
 //     failed attempt;
 //   * the clock decides, not a long timer, so after sleep every overdue claim runs on the next tick (and on 'resume').
 //
+// A record sealed with the login keyring that will not open here (a locked or reset keyring) is never run, retried,
+// ended or touched: it is reported once (changed and notify) and kept as it is until the keyring opens it again.
+//
 // When a claim is due and the page is not there (loading, crashed, window gone) it asks for the page (ensurePage) and
 // waits; after a minute it says so once. Pure Node: store, clock, timers and the page are injected.
 const BACKOFF_MS = [30e3, 60e3, 120e3, 300e3, 600e3, 900e3];
@@ -49,6 +52,7 @@ function createClaimSupervisor({
   tickMs = 15e3, leaseMs = 180e3, pageWaitMs = 60e3,
 } = {}) {
   let pageReady = false, timer = null, waitingSince = null, waitNoticeSent = false;
+  const unopenedSeen = new Set();
   const changed = () => { try { onChange(); } catch (e) { log(`claim onChange: ${e.message}`); } };
 
   const fail = (r, error, offline) => {
@@ -64,6 +68,15 @@ function createClaimSupervisor({
     try { list = store.active(); } catch (e) { log(`claim store: ${e.message}`); return; }
     let wanted = false;
     for (let r of list) {
+      if (r.sealedUnopened) {
+        if (!unopenedSeen.has(r.id)) {
+          unopenedSeen.add(r.id);
+          log(`claim ${r.id}: sealed, cannot open here; not claimable until the keyring opens it`);
+          try { notify('A found key is sealed and cannot be opened', `The key for puzzle #${r.puzzle} is in the file claims/claim-${r.id}.json in the app's folder, but the login keyring could not open it. Unlock the keyring and restart the app. Nothing was changed.`); } catch { /* UI only */ }
+          changed();
+        }
+        continue;
+      }
       try {   // one claim's disk error (full, read-only) must not stop the others or throw out of the timer
       if (r.inFlightSince) {
         if (now() - r.inFlightSince < leaseMs) continue;
@@ -98,7 +111,7 @@ function createClaimSupervisor({
   return {
     start() {
       // a new start of the app runs nothing yet: a lease left by the previous run (it crashed or quit mid-attempt) is void
-      try { for (const r of store.active()) if (r.inFlightSince) store.patch(r.id, { inFlightSince: null }); } catch (e) { log(`claim store: ${e.message}`); }
+      try { for (const r of store.active()) if (r.inFlightSince && !r.sealedUnopened) store.patch(r.id, { inFlightSince: null }); } catch (e) { log(`claim store: ${e.message}`); }
       if (!timer) { timer = setTimer(tick, tickMs); timer && timer.unref && timer.unref(); }
       tick();
     },
@@ -135,11 +148,12 @@ function createClaimSupervisor({
     // the user stops retrying (tray, with a confirmation): the receipt keeps why, the FOUND-KEY file keeps the key
     giveUp(id) { leased(id); const rec = store.dismiss(id, 'stopped by the user (the key stays in its FOUND-KEY file)', { any: true }); changed(); return rec; },
     active: () => store.active(),
-    busy: () => { try { return store.active().length > 0; } catch { return false; } },
+    busy: () => { try { return store.active().some((r) => !r.sealedUnopened); } catch { return false; } },
     // public view for the tray and the page: no key
     summary() {
       return store.active().map((r) => ({ id: r.id, state: r.state, puzzle: r.puzzle, payout: r.payout, attempts: r.attempts,
-        nextAttemptAt: r.nextAttemptAt, lastError: r.lastError, running: !!r.inFlightSince }));
+        nextAttemptAt: r.nextAttemptAt, lastError: r.lastError, running: !!r.inFlightSince,
+        sealed: !!r.sealed, sealedUnopened: !!r.sealedUnopened }));
     },
   };
 }
