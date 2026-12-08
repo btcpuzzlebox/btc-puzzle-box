@@ -78,6 +78,11 @@ function renderBench(b) {
   $("bench-start").hidden = b.running;
   $("bench-start").disabled = busy || state?.searching || state?.claimBusy;
   $("bench-cancel").hidden = !b.running;
+  const idle = !b.running && !state?.searching;
+  const canApply = idle && b.at && b.target && !b.applied && (state?.smoothTarget === b.target || !state?.smoothTarget);
+  $("bench-apply").hidden = !canApply;
+  $("bench-apply").disabled = busy;
+  $("bench-apply").textContent = b.suggestTarget && b.suggestTarget !== b.target ? `Apply: Smooth mode at ${b.suggestTarget} °C` : "Apply to Smooth mode";
   const rows = b.running ? b.live.map((g) => [g.name, fmtKeys(g.rate), "…", `${g.load}%`, g.tempC != null ? `${g.tempC} °C` : "—"])
     : b.results.map((r) => [r.name, fmtKeys(r.coldRate), fmtKeys(r.sustainedRate), `${r.load}%`,
       r.tempEnd != null ? `${r.tempEnd} °C${r.tempMax != null && r.tempMax > r.tempEnd ? ` (peak ${r.tempMax})` : ""}` : "—"]);
@@ -90,7 +95,7 @@ function renderBench(b) {
   $("bench-table").hidden = !rows.length;
   $("bench-now").textContent = b.running ? (b.elapsedMs ? `Running: ${fmtClock(b.elapsedMs)} of ${fmtClock(b.durationMs)}` : "Starting the GPUs…")
     : b.stopped ? `The last benchmark stopped early: ${b.stopped}.`
-    : state?.searching ? "Stop the search to run it." : b.at ? `Last run ${new Date(b.at).toLocaleString()}.` : "";
+    : state?.searching ? "Stop the search to run it." : b.at ? `Last run ${new Date(b.at).toLocaleString()}${b.applied ? ", applied to Smooth mode" : ""}.` : "";
   const unsettled = !b.running && b.results.filter((r) => b.target && !r.settled);
   $("bench-note").hidden = !(unsettled && unsettled.length);
   if (unsettled && unsettled.length) $("bench-note").textContent = `${unsettled.map((r) => r.name).join(", ")} did not settle at ${b.target} °C even at a low load: more airflow, or a higher Smooth mode temperature, helps.`;
@@ -226,6 +231,7 @@ function init() {
   }
   $("opt-gpuMode").addEventListener("change", (e) => change("gpuMode", e.target.value));
   $("bench-start").addEventListener("click", () => bench("benchStart"));
+  $("bench-apply").addEventListener("click", () => bench("benchApply"));
   $("bench-cancel").addEventListener("click", () => bench("benchCancel"));
   $("opt-gpuDiagnostics").addEventListener("click", () => api.gpuDiagnostics().catch((e) => message(String(e && e.message || e))));
   $("opt-go-payout").addEventListener("click", () => {

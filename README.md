@@ -109,7 +109,9 @@ Tray menu: show/hide, status, vanity search, claim drill and claim key, Optionsâ
 - **Benchmark** (native engine, Options): about five minutes on every enabled GPU at once, on a search that cannot
   find a key and is not counted in the search record. Per GPU: its speed cold, its sustained speed once warm under
   Smooth mode, the load it settled on, and the end and peak temperatures. It warns about a GPU that cannot hold the
-  target even at a low load. The next search starts each GPU at the load it found. It does not run during a search or
+  target even at a low load. **Apply** puts each GPU's load into Smooth mode, so the next search starts there; if a GPU
+  did not settle, it also moves Smooth mode to the next higher temperature (and turns Smooth mode back on if it was
+  Off). Nothing changes until you press it. It does not run during a search or
   a prize claim, and a search started meanwhile ends it.
 - **Achievements** tab: 15 milestones of your searching (keys checked, a millionth of the range, 24 hours in one go,
   a week and a month in all, three puzzles, a kangaroo search, a passed claim drill, a benchmark, a vanity address...).

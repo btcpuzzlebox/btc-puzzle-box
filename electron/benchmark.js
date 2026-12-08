@@ -7,9 +7,10 @@
 // It runs five minutes: a laptop GPU can take two to reach the target, and the last minute has to show where it settled.
 // The answer, per GPU: coldRate (keys/s over seconds 10-40, at full load), sustainedRate and load (over the last
 // minute, under Smooth mode), tempMax and tempEnd, and settled (the last minute stayed within 3 °C of the target, or cooler at full load).
-// The sustained load seeds Smooth mode, so the next search starts at a load the GPU can keep.
+// The run only reports. Its sustained loads reach Smooth mode when the user presses Apply (createBenchControl), so the
+// next search starts at a load the GPU can keep; a GPU that did not settle also gets the next higher temperature.
 
-const { createSmoother } = require('./smooth');
+const { createSmoother, TARGETS } = require('./smooth');
 
 const BENCH_RANGE = { rangeStart: '400000000000000000', rangeEnd: '7fffffffffffffffff' };   // puzzle #71's range
 const NO_TARGET = '0'.repeat(40);
@@ -106,9 +107,28 @@ function runBenchmark({ gpus, makeEngine, readTemp, target, abort = () => null, 
   };
 }
 
+// The loads Smooth mode starts at: cfg.benchSeed, { [GPU key]: { name, load, target } }, or a run saved before Apply
+// existed (no `applied` field), which counted as applied. null: none.
+function appliedLoads(cfg) {
+  if (cfg.benchSeed) return cfg.benchSeed;
+  const saved = cfg.bench;
+  if (!saved || saved.applied === false || !saved.results) return null;
+  return Object.fromEntries(Object.entries(saved.results).map(([k, r]) => [k, { name: r.name, load: r.load, target: saved.target }]));
+}
+
+// The Smooth mode temperature Apply suggests: the next higher one when a GPU in the run did not settle, else the run's own.
+function suggestTarget(saved) {
+  if (!saved || !saved.target) return null;
+  const unsettled = Object.values(saved.results || {}).some((r) => !r.settled);
+  const higher = TARGETS.find((t) => t > saved.target);
+  return unsettled && higher ? higher : saved.target;
+}
+
 // The main process's side (Options > Benchmark): one run at a time, native engine only, never during a search or a
 // prize claim; a search that starts meanwhile ends it. A finished run is kept in the config (cfg.bench: { at, target,
-// results: { [GPU key]: ... } }) and seeds Smooth mode. engine() -> the engine pool (or null); claimsBusy() -> bool;
+// results: { [GPU key]: ... }, applied: false }). It reaches Smooth mode only through apply(), which seeds each GPU with
+// the run's load, keeps those loads as cfg.benchSeed (what startup seeds from) and marks the run applied. A run saved
+// before Apply existed has no `applied` field and counts as applied. engine() -> the engine pool (or null); claimsBusy() -> bool;
 // getCfg()/save() the config; refresh() after any change; run defaults to runBenchmark (a test passes its own options).
 function createBenchControl({ useNative, engine, claimsBusy = () => false, smoother, getCfg, save = () => {}, refresh = () => {},
   log = () => {}, now = Date.now, run = runBenchmark, runOptions = {} }) {
@@ -134,8 +154,11 @@ function createBenchControl({ useNative, engine, claimsBusy = () => false, smoot
     b.done.then(({ results, cancelled, reason }) => {
       if (!cancelled) {
         const keyed = {};
-        for (const [i, r] of Object.entries(results)) { const g = byIndex.get(Number(i)); if (g) { keyed[g.key] = r; smoother.seed(g.index, r.load); } }
-        getCfg().bench = { at: now(), target, results: keyed }; save();
+        for (const [i, r] of Object.entries(results)) { const g = byIndex.get(Number(i)); if (g) keyed[g.key] = r; }
+        const cfg = getCfg();
+        // a run saved before Apply existed holds the applied loads itself: keep them before the new run replaces it
+        if (!cfg.benchSeed) { const old = appliedLoads(cfg); if (old) cfg.benchSeed = old; }
+        cfg.bench = { at: now(), target, results: keyed, applied: false }; save();
       } else log(`[PuzzleBox] benchmark stopped: ${reason}`);
       last = { cancelled, reason };
       bench = null; refresh();
@@ -144,8 +167,30 @@ function createBenchControl({ useNative, engine, claimsBusy = () => false, smoot
     return true;
   }
 
+  // Apply the saved run to Smooth mode: the suggested temperature, and each GPU (same key and name) at the load it kept
+  function apply() {
+    const pool = engine(), saved = getCfg().bench;
+    if (bench) throw new Error('A benchmark is running: apply it when it is done.');
+    if (!pool) throw new Error('The GPU engine is not running.');
+    if (pool.kind) throw new Error('Stop the search first: Smooth mode changes once it is stopped.');
+    if (!saved || !saved.results) throw new Error('There is no benchmark to apply.');
+    if (saved.applied !== false) throw new Error('This benchmark is already applied.');
+    if (!saved.target) throw new Error('That benchmark ran with Smooth mode off, so it found no load to apply.');
+    const cfg = getCfg(), seed = {};
+    cfg.smoothTarget = smoother.setTarget(suggestTarget(saved));
+    for (const g of pool.gpuList()) {
+      const r = saved.results[g.key];
+      if (r && r.name === g.name) { smoother.seed(g.index, r.load); seed[g.key] = { name: r.name, load: r.load, target: cfg.smoothTarget }; }
+    }
+    cfg.benchSeed = seed;
+    saved.applied = true;
+    save(); refresh();
+    return true;
+  }
+
   return {
     start,
+    apply,
     running: () => !!bench,
     // cancel the run going now (no-op without one); answers its done promise, or null
     cancel(reason) { if (!bench) return null; const b = bench; b.cancel(reason); return b.done; },
@@ -156,15 +201,20 @@ function createBenchControl({ useNative, engine, claimsBusy = () => false, smoot
         at: saved ? saved.at : null, target: saved ? saved.target : null,
         results: saved ? Object.values(saved.results || {}) : [],
         stopped: last && last.cancelled ? last.reason : null,
+        applied: !!saved && saved.applied !== false, suggestTarget: suggestTarget(saved),
       };
     },
-    // at startup: each GPU starts Smooth mode at the load its last benchmark could keep (same GPU key and name)
+    // at startup: each GPU starts Smooth mode at the load that was applied (same GPU key and name, and the same Smooth
+    // mode temperature it was applied at: a load kept at 85 °C would overshoot at 70). A run not applied yet seeds nothing.
     seedFromSaved() {
-      const pool = engine(), saved = getCfg().bench;
-      if (!pool || !saved || !saved.results) return;
-      for (const g of pool.gpuList()) { const r = saved.results[g.key]; if (r && r.name === g.name) smoother.seed(g.index, r.load); }
+      const pool = engine(), from = appliedLoads(getCfg());
+      if (!pool || !from) return;
+      for (const g of pool.gpuList()) {
+        const r = from[g.key];
+        if (r && r.name === g.name && (!r.target || r.target === smoother.target())) smoother.seed(g.index, r.load);
+      }
     },
   };
 }
 
-module.exports = { runBenchmark, createBenchControl, BENCH_RANGE, NO_TARGET };
+module.exports = { runBenchmark, createBenchControl, suggestTarget, BENCH_RANGE, NO_TARGET };

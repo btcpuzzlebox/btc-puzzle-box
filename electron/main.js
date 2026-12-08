@@ -376,7 +376,7 @@ async function startNativeEngine() {
     applyGuard();
     applySmooth();
   });
-  // Smooth mode starts each GPU at the load its last benchmark could keep (same GPU index and name)
+  // Smooth mode starts each GPU at the load of the benchmark the user applied (same GPU key and name); an unapplied run seeds nothing
   bench.seedFromSaved();
   applyGuard();   // at once, before the window can start a search: battery, set hours, and "away" holding until it has a reading
   pollSensors(); setInterval(pollSensors, 3000).unref();
@@ -658,7 +658,7 @@ function pollSchedule() {
   }
 }
 // Smooth mode (electron/smooth.js): every sensor reading (3 s), ease each searching GPU's load to hold the target
-// temperature. Not during a benchmark: that runs its own workers and its own smoother.
+// temperature. Not during a benchmark: that runs its own workers and its own smoother (its loads reach this one through Apply).
 const smoother = createSmoother({ target: cfg.smoothTarget });
 function applySmooth() {
   if (!native.engine || bench.running()) return;
@@ -782,6 +782,7 @@ function startSettings() {
   handle('settings:get', () => settingsState());
   handle('settings:set', (key, value) => changeSetting(String(key), value));
   handle('settings:bench-start', () => { bench.start(); return settingsState(); });
+  handle('settings:bench-apply', () => { bench.apply(); return settingsState(); });
   handle('settings:bench-cancel', () => { bench.cancel(); return settingsState(); });
   handle('app:gpu-diagnostics', () => { if (useNative) throw new Error('GPU diagnostics is for the WebGPU engine'); openGpuDiagnostics(); return true; });
 }

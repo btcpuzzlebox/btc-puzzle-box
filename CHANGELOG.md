@@ -15,7 +15,8 @@ the version number.
   on Linux); a GPU without one is not eased.
 - **Benchmark** (Options, native engine): about five minutes on all your GPUs at once. It shows each GPU's speed cold
   and once warm, the load Smooth mode settled on and its temperatures, and warns if a GPU cannot hold the target.
-  The next search starts at the load it found. It never counts toward your search record and cannot find a key.
+  An **Apply** button puts the loads it found into Smooth mode (and, if a GPU could not hold the target, moves Smooth
+  mode to the next higher temperature); nothing changes until you press it. It never counts toward your search record and cannot find a key.
 - **Achievements** tab, between Vanity and Options: 15 milestones, from your first search to a hundred quadrillion
   keys checked, a 24-hour session or a passed claim drill. A short note says when you earn one. They are kept on this
   computer only, and never slow the search.

@@ -3,7 +3,7 @@
 // starts mid-run, saving the result and seeding Smooth mode, cancel on quit).
 const test = require('node:test');
 const assert = require('node:assert');
-const { createBenchControl } = require('../electron/benchmark');
+const { createBenchControl, suggestTarget } = require('../electron/benchmark');
 const { createSmoother } = require('../electron/smooth');
 
 // a fake pool, and a fake runner whose run the test ends by hand
@@ -75,28 +75,99 @@ test('a search that starts mid-run ends it: abort() reports it, and nothing is s
   assert.equal(st.running, false); assert.equal(st.stopped, 'a search started'); assert.deepEqual(st.results, []);
 });
 
-test('a finished run is saved by GPU key and seeds Smooth mode; state shows it; startup seeds from it', async () => {
+const finished = async (s, results = { 0: { name: 'GPU A', load: 62, coldRate: 3e8, sustainedRate: 2e8, settled: true } }) => {
+  s.c.start(); s.runs[s.runs.length - 1].finish(results); await tick();
+};
+const dropTo = (sm) => sm.step({ 0: { tempC: 80, running: true } })[0];
+
+test('a finished run is saved unapplied by GPU key and seeds nothing; state shows it', async () => {
   const s = setup();
   s.c.start();
   assert.equal(s.c.state().running, true);
   assert.equal(s.c.state().elapsedMs, 4000);
   s.runs[0].finish({ 0: { name: 'GPU A', load: 62, coldRate: 3e8, sustainedRate: 2e8, settled: true } });
   await tick();
-  assert.deepEqual(s.cfg.bench, { at: 5000, target: 78, results: { k0: { name: 'GPU A', load: 62, coldRate: 3e8, sustainedRate: 2e8, settled: true } } });
+  assert.deepEqual(s.cfg.bench, { at: 5000, target: 78, results: { k0: { name: 'GPU A', load: 62, coldRate: 3e8, sustainedRate: 2e8, settled: true } }, applied: false });
   assert.equal(s.saves(), 1);
   const st = s.c.state();
   assert.equal(st.running, false); assert.equal(st.stopped, null); assert.equal(st.at, 5000); assert.equal(st.results[0].load, 62);
-  // the smoother starts GPU 0 at 62%: hot, it drops from there rather than from 100
-  assert.equal(s.smoother.step({ 0: { tempC: 80, running: true } })[0], 62 - 6);
+  assert.equal(st.applied, false); assert.equal(st.suggestTarget, 78);
+  assert.equal(dropTo(s.smoother), 94, 'not seeded: drops from 100');
+});
 
-  // the next app start: the same GPU (key and name) gets its saved load; a different card does not
+test('apply seeds matching GPUs, saves benchSeed, marks the run applied; startup then seeds from it', async () => {
+  const pool = mkPool([{ index: 0, key: 'k0', name: 'GPU A', enabled: true, state: 'ready' }, { index: 1, key: 'k1', name: 'GPU B', enabled: true, state: 'ready' }]);
+  const s = setup({ pool });
+  await finished(s, { 0: { name: 'GPU A', load: 62, settled: true }, 1: { name: 'GPU B', load: 50, settled: true } });
+  pool.gpus[1].name = 'GPU C';   // changed card: skipped
+  const before = s.saves();
+  assert.equal(s.c.apply(), true);
+  assert.equal(s.saves(), before + 1);
+  assert.deepEqual(s.cfg.benchSeed, { k0: { name: 'GPU A', load: 62, target: 78 } });
+  assert.equal(s.cfg.bench.applied, true); assert.equal(s.cfg.smoothTarget, 78);
+  assert.equal(s.c.state().applied, true);
+  assert.equal(dropTo(s.smoother), 56);
+  assert.equal(s.smoother.step({ 1: { tempC: 80, running: true } })[1], 94);
+
   const fresh = createSmoother({ target: 78 });
-  const again = createBenchControl({ useNative: true, engine: () => mkPool(), smoother: fresh, getCfg: () => s.cfg });
-  again.seedFromSaved();
-  assert.equal(fresh.step({ 0: { tempC: 80, running: true } })[0], 56);
+  createBenchControl({ useNative: true, engine: () => mkPool(), smoother: fresh, getCfg: () => s.cfg }).seedFromSaved();
+  assert.equal(dropTo(fresh), 56);
   const other = createSmoother({ target: 78 });
   createBenchControl({ useNative: true, engine: () => mkPool([{ index: 0, key: 'k0', name: 'GPU Z', enabled: true, state: 'ready' }]), smoother: other, getCfg: () => s.cfg }).seedFromSaved();
-  assert.equal(other.step({ 0: { tempC: 80, running: true } })[0], 94, 'not seeded: drops from 100');
+  assert.equal(dropTo(other), 94);
+});
+
+test('apply with a GPU that did not settle moves Smooth mode up one step; at the top it stays', async () => {
+  const bad = { 0: { name: 'GPU A', load: 40, settled: false } };
+  const s = setup();
+  await finished(s, bad);
+  assert.equal(s.c.state().suggestTarget, 80);
+  s.c.apply();
+  assert.equal(s.smoother.target(), 80); assert.equal(s.cfg.smoothTarget, 80);
+  const top = setup({ smoother: createSmoother({ target: 85 }) });
+  await finished(top, bad);
+  top.c.apply();
+  assert.equal(top.cfg.smoothTarget, 85);
+  assert.equal(suggestTarget({ target: 78, results: bad }), 80);
+  assert.equal(suggestTarget({ target: 85, results: bad }), 85);
+  assert.equal(suggestTarget({ target: 78, results: { a: { settled: true } } }), 78);
+  assert.equal(suggestTarget({ target: 0, results: bad }), null);
+});
+
+test('apply with Smooth mode Off now turns it back on at the run\'s target', async () => {
+  const s = setup();
+  await finished(s);
+  s.smoother.setTarget(0);
+  s.c.apply();
+  assert.equal(s.smoother.target(), 78); assert.equal(s.cfg.smoothTarget, 78);
+});
+
+test('apply refuses: no run, already applied, no target, benchmark running, search running', async () => {
+  const noPool = createBenchControl({ useNative: true, engine: () => null, smoother: createSmoother({ target: 78 }), getCfg: () => ({ bench: { at: 1, target: 78, results: {}, applied: false } }) });
+  assert.throws(() => noPool.apply(), /not running/);
+  const s = setup();
+  assert.throws(() => s.c.apply(), /no benchmark/);
+  await finished(s);
+  s.pool.kind = 'search';
+  assert.throws(() => s.c.apply(), /Stop the search/);
+  s.pool.kind = null;
+  s.c.apply();
+  assert.throws(() => s.c.apply(), /already applied/);
+  s.c.start();
+  assert.throws(() => s.c.apply(), /running/);
+  const n = setup({ smoother: createSmoother({ target: 0 }) });
+  await finished(n);
+  assert.throws(() => n.c.apply(), /off/);
+});
+
+test('seedFromSaved: benchSeed wins; an unapplied run seeds nothing; a run saved before Apply existed seeds and reads as applied', () => {
+  const seeded = (cfg) => { const sm = createSmoother({ target: 78 }); createBenchControl({ useNative: true, engine: () => mkPool(), smoother: sm, getCfg: () => cfg }).seedFromSaved(); return dropTo(sm); };
+  const run = (load, extra = {}) => ({ at: 1, target: 78, results: { k0: { name: 'GPU A', load } }, ...extra });
+  assert.equal(seeded({ benchSeed: { k0: { name: 'GPU A', load: 62 } }, bench: run(40, { applied: false }) }), 56);
+  assert.equal(seeded({ bench: run(40, { applied: false }) }), 94);
+  assert.equal(seeded({ bench: run(70) }), 64);
+  const old = setup(); old.cfg.bench = run(70);
+  assert.equal(old.c.state().applied, true);
 });
 
 test('cancel (the button, quitting, restarting) answers the run\'s end; with no run it does nothing', async () => {
@@ -108,4 +179,24 @@ test('cancel (the button, quitting, restarting) answers the run\'s end; with no 
   await tick();
   assert.equal(s.c.running(), false);
   assert.equal(s.c.state().stopped, 'the app is quitting');
+});
+
+test('a new run keeps the applied loads until it is applied, also those of a run saved before Apply existed', async () => {
+  const seeded = (cfg) => { const sm = createSmoother({ target: 78 }); createBenchControl({ useNative: true, engine: () => mkPool(), smoother: sm, getCfg: () => cfg }).seedFromSaved(); return dropTo(sm); };
+  const s = setup();
+  await finished(s);   // load 62
+  s.c.apply();
+  await finished(s, { 0: { name: 'GPU A', load: 40, settled: true } });
+  assert.equal(s.cfg.bench.applied, false);
+  assert.equal(seeded(s.cfg), 56, 'still the applied 62%');
+  const old = setup(); old.cfg.bench = { at: 1, target: 78, results: { k0: { name: 'GPU A', load: 70 } } };
+  await finished(old, { 0: { name: 'GPU A', load: 40, settled: true } });
+  assert.deepEqual(old.cfg.benchSeed, { k0: { name: 'GPU A', load: 70, target: 78 } });
+  assert.equal(seeded(old.cfg), 64);
+});
+
+test('seedFromSaved skips loads applied at another Smooth mode temperature', () => {
+  const sm = createSmoother({ target: 78 });
+  createBenchControl({ useNative: true, engine: () => mkPool(), smoother: sm, getCfg: () => ({ benchSeed: { k0: { name: 'GPU A', load: 62, target: 85 } } }) }).seedFromSaved();
+  assert.equal(dropTo(sm), 94, 'not seeded: drops from 100');
 });

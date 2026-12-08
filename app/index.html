@@ -551,17 +551,6 @@
           <label for="opt-pauseOnBattery">Pause on battery</label>
           <p class="opt-help" id="opt-pauseOnBattery-help">Carries on when the charger is back.</p>
         </div>
-        <fieldset class="opt-choice" id="opt-guard-heat" aria-describedby="opt-tempLimit-help" hidden>
-          <legend>Temperature limit</legend>
-          <div class="seg" id="opt-tempLimit"></div>
-          <p class="opt-help" id="opt-tempLimit-help">A GPU this hot pauses until it is 10 °C cooler.</p>
-        </fieldset>
-        <fieldset class="opt-choice" id="opt-guard-smooth" aria-describedby="opt-smoothTarget-help" hidden>
-          <legend>Smooth mode: hold the GPU at</legend>
-          <div class="seg" id="opt-smoothTarget"></div>
-          <p class="opt-help" id="opt-smoothTarget-help">Eases each GPU's load to keep it near this temperature, so it can search for days without
-            heating up, pausing and starting again. The temperature limit above stays as the safety stop.</p>
-        </fieldset>
         <fieldset class="opt-choice" id="opt-guard-when" aria-describedby="opt-searchWhen-help" hidden>
           <legend>When to search</legend>
           <div class="seg" id="opt-searchWhen">
@@ -587,16 +576,30 @@
           <p class="opt-help" id="opt-gpuLoad-help">Lower is cooler and quieter. Each GPU can differ, on the Search tab.
             <span id="opt-gpuLoad-later" hidden>With the WebGPU engine a new load applies after a restart.</span></p>
         </fieldset>
+        <!-- Power guard (electron/power-guard.js), native engine only: options.js shows these when the app reports it. -->
+        <fieldset class="opt-choice" id="opt-guard-heat" aria-describedby="opt-tempLimit-help" hidden>
+          <legend>Temperature limit</legend>
+          <div class="seg" id="opt-tempLimit"></div>
+          <p class="opt-help" id="opt-tempLimit-help">A GPU this hot pauses until it is 10 °C cooler.</p>
+        </fieldset>
+        <fieldset class="opt-choice" id="opt-guard-smooth" aria-describedby="opt-smoothTarget-help" hidden>
+          <legend>Smooth mode: hold the GPU at</legend>
+          <div class="seg" id="opt-smoothTarget"></div>
+          <p class="opt-help" id="opt-smoothTarget-help">Eases each GPU's load to keep it near this temperature, so it can search for days without
+            heating up, pausing and starting again. The temperature limit above stays as the safety stop.</p>
+        </fieldset>
       </section>
 
       <!-- Benchmark (electron/benchmark.js), native engine only: options.js shows it when the app reports it. -->
       <section class="opts-group" id="opts-bench" aria-labelledby="opts-bench-h" hidden>
         <h3 id="opts-bench-h">Benchmark</h3>
         <p class="opt-help bench-lede">Five minutes on every GPU: how fast it searches cold, and how fast it keeps going once it is warm, held at the
-          Smooth mode temperature. The next search starts at the load it found, so it runs smoothly from the start. Nothing is counted in your search record.</p>
+          Smooth mode temperature. Apply puts the load it found into Smooth mode, so the next search runs smoothly from the start
+          (and, for a GPU that did not settle, moves Smooth mode to the next higher temperature). Nothing is counted in your search record.</p>
         <div class="bench-actions">
           <button id="bench-start" type="button" class="btn-ghost drill-btn">Run benchmark</button>
           <button id="bench-cancel" type="button" class="btn-ghost drill-btn" hidden>Cancel</button>
+          <button id="bench-apply" type="button" class="btn-ghost drill-btn" hidden>Apply to Smooth mode</button>
           <span class="opt-now bench-now" id="bench-now" aria-live="polite"></span>
         </div>
         <table class="bench-table" id="bench-table" hidden>
