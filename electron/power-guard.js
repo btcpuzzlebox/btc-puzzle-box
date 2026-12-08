@@ -12,6 +12,8 @@
 //   window, hoursFrom to hoursTo in minutes after midnight (local time), which may run past midnight (23:00 to 07:00).
 // Without a temperature reading (no nvidia-smi for an NVIDIA GPU, no amdgpu sensor for another) a GPU is never held for heat.
 // Without an idle reading (idleSeconds null) 'away' searches: an app that cannot tell must not hold the search forever.
+// Before the first reading has come back (idlePending) 'away' holds: a search must not start on a computer in use only
+// because the answer is still on its way.
 
 const TEMP_LIMITS = [75, 80, 85, 90];   // and 0: off
 const COOL_GAP = 10;
@@ -37,8 +39,11 @@ function createPowerGuard({ pauseOnBattery = true, tempLimit = DEFAULT_LIMIT, se
     awayMinutes: validAway(awayMinutes), hoursFrom: h.from, hoursTo: h.to };
   const hot = new Set();   // GPUs held for heat, until they are COOL_GAP °C below the limit
   // the hold When to search puts on every GPU right now: 'hours' | 'active' | null
-  const scheduleHold = ({ idleSeconds = null, minuteOfDay = null } = {}) => {
-    if (settings.searchWhen === 'away') return typeof idleSeconds === 'number' && idleSeconds < settings.awayMinutes * 60 ? 'active' : null;
+  const scheduleHold = ({ idleSeconds = null, idlePending = false, minuteOfDay = null } = {}) => {
+    if (settings.searchWhen === 'away') {
+      if (idlePending) return 'active';
+      return typeof idleSeconds === 'number' && idleSeconds < settings.awayMinutes * 60 ? 'active' : null;
+    }
     if (settings.searchWhen === 'hours') return isMinute(minuteOfDay) && !inWindow(minuteOfDay, settings.hoursFrom, settings.hoursTo) ? 'hours' : null;
     return null;
   };
@@ -58,11 +63,12 @@ function createPowerGuard({ pauseOnBattery = true, tempLimit = DEFAULT_LIMIT, se
     },
     scheduleHold,
     // temps: { [gpu index]: °C or null }; idleSeconds: seconds without keyboard or mouse input (null: unknown);
+    // idlePending: no idle reading has come back yet;
     // minuteOfDay: local minutes after midnight
-    decide({ onBattery = false, temps = {}, idleSeconds = null, minuteOfDay = null } = {}) {
+    decide({ onBattery = false, temps = {}, idleSeconds = null, idlePending = false, minuteOfDay = null } = {}) {
       const out = {};
       const limit = settings.tempLimit;
-      const schedule = scheduleHold({ idleSeconds, minuteOfDay });
+      const schedule = scheduleHold({ idleSeconds, idlePending, minuteOfDay });
       for (const [k, t] of Object.entries(temps)) {
         const i = Number(k);
         if (!limit || typeof t !== 'number' || !Number.isFinite(t)) hot.delete(i);

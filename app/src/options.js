@@ -16,6 +16,7 @@ const ENGINE_NAMES = { native: "native", webgpu: "WebGPU" };
 
 let state = null;
 let busy = false;
+let pending = null;   // [key, value]: the latest change made while another was being saved, sent once it is done
 
 function message(text) {
   const m = $("opts-msg");
@@ -142,7 +143,11 @@ async function render(s) {
   for (const r of document.querySelectorAll('input[name="awayMinutes"]')) { r.checked = Number(r.value) === s.awayMinutes; r.disabled = busy; }
   $("opt-away").hidden = s.searchWhen !== "away";
   $("opt-hours").hidden = $("opt-hours-help").hidden = s.searchWhen !== "hours";
-  for (const k of ["hoursFrom", "hoursTo"]) { $(`opt-${k}`).value = s[k] || ""; $(`opt-${k}`).disabled = busy; }
+  for (const k of ["hoursFrom", "hoursTo"]) {
+    const f = $(`opt-${k}`);
+    if (document.activeElement !== f) f.value = s[k] || "";   // never under the user's typing
+    f.disabled = busy;
+  }
   $("opt-guard-now").hidden = !(s.guardAvailable && s.guardNote);
   $("opt-guard-now").textContent = s.guardNote ? `Right now: ${s.guardNote}.` : "";
 
@@ -181,7 +186,8 @@ async function render(s) {
 }
 
 async function change(key, value) {
-  if (!api || busy) return;
+  if (!api) return;
+  if (busy) { pending = [key, value]; return; }
   busy = true;
   message("");
   try {
@@ -194,6 +200,7 @@ async function change(key, value) {
     message(`Not saved: ${String(e && e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "")}`);
     await refresh();
   }
+  if (pending) { const [k, v] = pending; pending = null; await change(k, v); }
 }
 
 async function refresh() {
@@ -210,8 +217,13 @@ function init() {
   for (const k of CHECKS) $(`opt-${k}`).addEventListener("change", (e) => change(k, e.target.checked));
   for (const r of document.querySelectorAll('input[name="engine"]')) r.addEventListener("change", () => { if (r.checked) change("engine", r.value); });
   for (const r of document.querySelectorAll('input[name="searchWhen"]')) r.addEventListener("change", () => { if (r.checked) change("searchWhen", r.value); });
-  // a time field changes on every typed digit: save it once it is left, and only a complete time
-  for (const k of ["hoursFrom", "hoursTo"]) $(`opt-${k}`).addEventListener("change", (e) => { if (/^\d\d:\d\d$/.test(e.target.value) && e.target.value !== state?.[k]) change(k, e.target.value); });
+  // a time field fires "change" on every typed digit (Chromium), so it is saved only once it is left or Enter is
+  // pressed, and only a complete time: "07" typed over 23:00 must not save 00:00 on the way
+  const saveTime = (k) => { const v = $(`opt-${k}`).value; if (/^\d\d:\d\d$/.test(v) && v !== state?.[k]) change(k, v); };
+  for (const k of ["hoursFrom", "hoursTo"]) {
+    $(`opt-${k}`).addEventListener("blur", () => saveTime(k));
+    $(`opt-${k}`).addEventListener("keydown", (e) => { if (e.key === "Enter") saveTime(k); });
+  }
   $("opt-gpuMode").addEventListener("change", (e) => change("gpuMode", e.target.value));
   $("bench-start").addEventListener("click", () => bench("benchStart"));
   $("bench-cancel").addEventListener("click", () => bench("benchCancel"));

@@ -378,6 +378,7 @@ async function startNativeEngine() {
   });
   // Smooth mode starts each GPU at the load its last benchmark could keep (same GPU index and name)
   bench.seedFromSaved();
+  applyGuard();   // at once, before the window can start a search: battery, set hours, and "away" holding until it has a reading
   pollSensors(); setInterval(pollSensors, 3000).unref();
   pollSchedule(); setInterval(pollSchedule, 5000).unref();
   native.runner = new KangarooRunner({ pool: native.engine, dir: path.join(app.getPath('userData'), 'kangaroo'), log: (l) => console.log(redact(l)) });
@@ -639,6 +640,8 @@ const guard = createPowerGuard({ pauseOnBattery: cfg.pauseOnBattery, tempLimit: 
   awayMinutes: cfg.awayMinutes, hoursFrom: cfg.hoursFrom, hoursTo: cfg.hoursTo });
 let onBattery = false;
 let idleSeconds = null;   // seconds without keyboard or mouse input (electron/idle.js), read only for "away"
+let idlePending = true;   // no idle reading since "away" was chosen (or the app started): "away" holds until one comes
+let idleGen = 0;          // bumped on a change of When to search, so a reading asked for before it does not count
 const minuteOfDay = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
 const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const batteryPause = () => useNative && cfg.pauseOnBattery && onBattery;
@@ -646,7 +649,13 @@ const batteryPause = () => useNative && cfg.pauseOnBattery && onBattery;
 function pollSchedule() {
   const when = guard.settings().searchWhen;
   if (when === 'hours') applyGuard();
-  else if (when === 'away') readIdleSeconds({ electronIdle: () => powerMonitor.getSystemIdleTime() }).then((s) => { idleSeconds = s; applyGuard(); });
+  else if (when === 'away') {
+    const gen = idleGen;
+    readIdleSeconds({ electronIdle: () => powerMonitor.getSystemIdleTime() }).then((s) => {
+      if (gen !== idleGen) return;
+      idleSeconds = s; idlePending = false; applyGuard();
+    });
+  }
 }
 // Smooth mode (electron/smooth.js): every sensor reading (3 s), ease each searching GPU's load to hold the target
 // temperature. Not during a benchmark: that runs its own workers and its own smoother.
@@ -664,7 +673,7 @@ const bench = createBenchControl({ useNative, engine: () => native.engine, claim
 function applyGuard() {
   if (!native.engine) return;
   const temps = Object.fromEntries(native.engine.gpuList().map((g) => [g.index, g.sensors && typeof g.sensors.tempC === 'number' ? g.sensors.tempC : null]));
-  if (native.engine.setHolds(guard.decide({ onBattery, temps, idleSeconds, minuteOfDay: minuteOfDay() }))) refresh();
+  if (native.engine.setHolds(guard.decide({ onBattery, temps, idleSeconds, idlePending, minuteOfDay: minuteOfDay() }))) refresh();
 }
 // what the tray says while the guard holds GPUs back (null: nothing held)
 function guardText() {
@@ -721,8 +730,9 @@ async function changeSetting(key, value) {
     case 'searchWhen':
       if (!SEARCH_WHEN.includes(value)) throw new Error('searchWhen: not one of the offered values');
       cfg.searchWhen = guard.configure({ searchWhen: value }).searchWhen; save();
-      idleSeconds = null;
-      if (cfg.searchWhen === 'away') pollSchedule(); else applyGuard();   // "away" judges on a fresh idle reading, not on none
+      idleSeconds = null; idlePending = true; idleGen++;
+      applyGuard();   // "away" holds until a fresh idle reading comes back, then judges on it
+      if (cfg.searchWhen === 'away') pollSchedule();
       break;
     case 'awayMinutes':
       if (!AWAY_MINUTES.includes(value)) throw new Error('awayMinutes: not one of the offered values');

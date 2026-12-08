@@ -61,6 +61,8 @@ test('when to search: "away" holds every GPU while the computer is in use, and s
   assert.equal(g.decide({ temps: { 0: 60 }, idleSeconds: 5 * 60 })[0], null, 'idle long enough');
   assert.equal(g.decide({ temps: { 0: 60 }, idleSeconds: 3 })[0], 'active', 'input again: held at once');
   assert.equal(g.decide({ temps: { 0: 60 }, idleSeconds: null })[0], null, 'no idle reading: never held forever');
+  assert.equal(g.decide({ temps: { 0: 60 }, idleSeconds: null, idlePending: true })[0], 'active', 'the first reading not back yet: held');
+  assert.equal(g.decide({ temps: { 0: 60 }, idleSeconds: 3600, idlePending: true })[0], 'active');
   g.configure({ awayMinutes: 2 });
   assert.equal(g.decide({ temps: { 0: 60 }, idleSeconds: 120 })[0], null);
   g.configure({ awayMinutes: 7 });
@@ -91,11 +93,12 @@ test('when to search: battery comes first, then the schedule, then heat; heat is
   assert.equal(g.decide({ temps: { 0: 80 }, idleSeconds: 3600 })[0], 'heat', 'still within the gap after the schedule hold');
 });
 
-test('idle time: the larger of Electron\'s and GNOME\'s readings; either may be missing', async () => {
+test('idle time: GNOME\'s reading when it answers, else Electron\'s; either may be missing', async () => {
   assert.equal(parseMutter('(uint64 125430,)\n'), 125);
   assert.equal(parseMutter('garbage'), null);
   const mutter = (out, err) => (bin, args, opts, cb) => { assert.equal(bin, 'gdbus'); cb(err || null, out); };
   assert.equal(await readIdleSeconds({ electronIdle: () => 0, execFileFn: mutter('(uint64 400000,)'), platform: 'linux' }), 400, 'Wayland: Electron sees no idle time');
+  assert.equal(await readIdleSeconds({ electronIdle: () => 600, execFileFn: mutter('(uint64 2000,)'), platform: 'linux' }), 2, 'Wayland: Electron\'s idle time grows while someone types');
   assert.equal(await readIdleSeconds({ electronIdle: () => 30, execFileFn: mutter('', new Error('no gdbus')), platform: 'linux' }), 30);
   assert.equal(await readIdleSeconds({ electronIdle: () => { throw new Error('x'); }, execFileFn: mutter('', new Error('x')), platform: 'linux' }), null);
   assert.equal(await readIdleSeconds({ electronIdle: () => 12, execFileFn: () => { throw new Error('not asked'); }, platform: 'win32' }), 12, 'GNOME is asked on Linux only');

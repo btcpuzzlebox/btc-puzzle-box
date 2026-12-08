@@ -1,8 +1,9 @@
 'use strict';
 // How long the computer has had no keyboard or mouse input, for When to search: "Only when I'm away"
 // (electron/power-guard.js). Electron's own reading (powerMonitor.getSystemIdleTime) comes from X11, and under a
-// Wayland session it may not see the input at all; on GNOME (Ubuntu's desktop) Mutter's idle monitor knows, so it is
-// asked too, and the larger of the two answers wins. Never throws: no reading at all is null.
+// Wayland session it may not see the input at all (input to Wayland windows never reaches XWayland, so its idle time
+// can stand still or keep growing while someone types). On GNOME (Ubuntu's desktop) Mutter's idle monitor sees all
+// input, so when it answers, its answer is the one used; Electron's is the fallback. Never throws: no reading at all is null.
 
 const { execFile } = require('node:child_process');
 
@@ -24,8 +25,7 @@ async function readIdleSeconds({ electronIdle, execFileFn = execFile, platform =
   let own = null;
   try { const s = electronIdle && electronIdle(); own = Number.isFinite(s) && s >= 0 ? s : null; } catch { own = null; }
   const gnome = platform === 'linux' ? await mutterIdle(execFileFn) : null;
-  if (own === null) return gnome;
-  return gnome === null ? own : Math.max(own, gnome);
+  return gnome !== null ? gnome : own;
 }
 
 module.exports = { readIdleSeconds, parseMutter };
