@@ -262,7 +262,7 @@ showCoverage(true);
     btn.textContent = note.hidden ? "How to read this" : "Hide";
   });
 }
-// Public-key puzzles run Pollard's kangaroo: its own panel instead of the search record (jumps are not keys checked).
+// Public-key puzzles run Pollard's kangaroo: its own panel instead of the search record (jumps are not keys checked; they count only toward the achievement milestones).
 const KANGAROO = SEARCH_METHOD === "kangaroo";
 const kangarooPanel = KANGAROO ? initKangarooPanel({ puzzle: PUZZLE_NUMBER, rangeStart: RANGE_START, rangeEnd: RANGE_END }) : null;
 // A kangaroo search counts jumps, not keys checked, and has no chunks, dispatch size or range-scan time: its own labels,
@@ -437,6 +437,7 @@ if (NATIVE_ENGINE && typeof window.puzzleboxNative.claimDrill === "function") {
   rep?.addEventListener("click", () => { if (report) window.puzzleboxNative.openDrillReport(report).catch(() => {}); });
 }
 let coordinator = null;
+let kangarooRunId = 0;   // changes with every search start, so the achievements count each run's jumps once
 
 // On a verified hit: build the tx variants and submit PRIVATELY (three tiers),
 // never to the public mempool (that exposes the pubkey and gets it front-run).
@@ -1063,6 +1064,7 @@ const wireSearch = () => {
     if (THROTTLE_PCT < 100) terminalLog(`Throttle: GPU duty cycle ${THROTTLE_PCT}%`);
     const startTs = performance.now();
     let achNotedAt = 0;
+    kangarooRunId++;
     terminalLog(`SEARCH START range=0x${rangeStart.toString(16)}..0x${rangeEnd.toString(16)} target=${targetAddress}`);
     liveRung.resume();
     lifetime.startSession();
@@ -1072,7 +1074,13 @@ const wireSearch = () => {
     try {
       await coordinator.start({
         rangeStart, rangeEnd, targetAddress, puzzle: PUZZLE_NUMBER, payout: searchPayout,
-        ...(KANGAROO ? { kangarooPuzzle: PUZZLE_NUMBER, onKangaroo: (st) => { kangarooPanel?.update(st); } } : {}),
+        ...(KANGAROO ? { kangarooPuzzle: PUZZLE_NUMBER, onKangaroo: (st) => {
+          kangarooPanel?.update(st);
+          if (performance.now() - achNotedAt >= 1000) {
+            achNotedAt = performance.now();
+            noteFact({ searching: true, puzzle: PUZZLE_NUMBER, method: "kangaroo", kangarooRun: kangarooRunId, jumpsSession: st.jumpsSession });
+          }
+        } } : {}),
         onProgress: ({ totalChecked, rate, dispatchKeys, chunkPriv, chunkSpan }) => {
           // rate is null until the first dispatch lands in the rolling window.
           $("m-rate").textContent = rate === null ? "—" : fmtBig(Math.floor(rate));
@@ -1083,7 +1091,7 @@ const wireSearch = () => {
             coverage.observe({ sessionTotal: totalChecked, chunkStart: chunkPriv }); showCoverage();
           }
           // Achievements, once a second at most: the practice range is too small for its share to mean anything, and
-          // kangaroo jumps are not keys checked
+          // kangaroo jumps are not keys checked (onKangaroo reports them, for the milestones only)
           if (performance.now() - achNotedAt >= 1000) {
             achNotedAt = performance.now();
             noteFact({ searching: true, puzzle: PUZZLE_NUMBER, method: KANGAROO ? "kangaroo" : "scan",

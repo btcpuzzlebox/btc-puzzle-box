@@ -134,7 +134,8 @@
           "to": "native",
           "filter": [
             "puzzlebox-cuda.exe",
-            "puzzlebox-vulkan.exe"
+            "puzzlebox-vulkan.exe",
+            "puzzlebox-amdsensors.exe"
           ]
         }
       ]

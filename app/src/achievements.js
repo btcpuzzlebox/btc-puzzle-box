@@ -4,7 +4,9 @@
 // never throws, because it is called from the search's progress handler.
 //
 // facts (any subset): { searching: bool, puzzle, method: "scan" | "kangaroo", lifetimeKeys: bigint | number,
-//   share: the searched share of the puzzle's range, drillOk, vanityFound: count, benchmarked }
+//   share: the searched share of the puzzle's range, drillOk, vanityFound: count, benchmarked,
+//   kangarooRun: an id that changes with every search start, jumpsSession: the kangaroo jumps of that run (bigint string) }
+// A kangaroo jump counts like a key checked toward the four key milestones, and only there (lifetimeKeys stays scan-only).
 
 const STORE_KEY = "puzzlebox.achievements";
 const GAP_MS = 60_000;      // a progress gap longer than this ends a session (sleep, a stop the page missed)
@@ -12,16 +14,17 @@ const SAVE_EVERY_MS = 15_000;
 const DAY = 86400;
 
 const big = (v) => { try { return BigInt(v); } catch { return 0n; } };
-const keysAt = (n) => ({ need: (f) => big(f.lifetimeKeys) >= n, progress: (f) => Math.min(1, Number(big(f.lifetimeKeys)) / Number(n)) });
+const keysSum = (f) => big(f.lifetimeKeys) + big(f.jumps);
+const keysAt = (n) => ({ need: (f) => keysSum(f) >= n, progress: (f) => Math.min(1, Number(keysSum(f)) / Number(n)) });
 const secondsAt = (field, n) => ({ need: (f) => (f[field] || 0) >= n, progress: (f) => Math.min(1, (f[field] || 0) / n) });
 
 // mark: the short text on the badge
 export const ACHIEVEMENTS = [
   { id: "first-search", mark: "GO", title: "First light", how: "Start your first search.", need: (f) => !!f.searching },
-  { id: "keys-1e9", mark: "1B", title: "Billion", how: "Check a billion keys, across all your searches.", ...keysAt(10n ** 9n) },
-  { id: "keys-1e12", mark: "1T", title: "Trillion", how: "Check a trillion keys.", ...keysAt(10n ** 12n) },
-  { id: "keys-1e15", mark: "1Q", title: "Quadrillion", how: "Check a quadrillion keys: about five weeks on a laptop GPU.", ...keysAt(10n ** 15n) },
-  { id: "keys-1e17", mark: "100Q", title: "Deep space", how: "Check a hundred quadrillion keys: years of searching.", ...keysAt(10n ** 17n) },
+  { id: "keys-1e9", mark: "1B", title: "Billion", how: "Check a billion keys, or make a billion kangaroo jumps, across all your searches.", ...keysAt(10n ** 9n) },
+  { id: "keys-1e12", mark: "1T", title: "Trillion", how: "Check a trillion keys, or make a trillion kangaroo jumps.", ...keysAt(10n ** 12n) },
+  { id: "keys-1e15", mark: "1Q", title: "Quadrillion", how: "Check a quadrillion keys, or make a quadrillion kangaroo jumps: about five weeks on a laptop GPU.", ...keysAt(10n ** 15n) },
+  { id: "keys-1e17", mark: "100Q", title: "Deep space", how: "Check a hundred quadrillion keys, or make as many kangaroo jumps: years of searching.", ...keysAt(10n ** 17n) },
   { id: "one-in-a-million", mark: "1:1M", title: "One in a million", how: "Search a millionth of the puzzle's range: your odds reach 1 in a million.",
     need: (f) => (f.share || 0) >= 1e-6, progress: (f) => Math.min(1, (f.share || 0) / 1e-6) },
   { id: "marathon", mark: "24h", title: "Marathon", how: "Search for 24 hours without stopping.", ...secondsAt("longestSession", DAY) },
@@ -37,9 +40,9 @@ export const ACHIEVEMENTS = [
   { id: "vanity", mark: "V", title: "Vanity", how: "Find a vanity address.", need: (f) => (f.vanityFound || 0) >= 1 },
 ];
 
-// The store, pure enough to test: { unlocked: { [id]: ms }, totalSeconds, longestSession, puzzles: [n], lifetimeKeys, share }
+// The store, pure enough to test: { unlocked: { [id]: ms }, totalSeconds, longestSession, puzzles: [n], lifetimeKeys, share, jumps }
 export function createAchievements({ storage = globalThis.localStorage, now = () => Date.now(), hour = () => new Date().getHours() } = {}) {
-  let st = { unlocked: {}, totalSeconds: 0, longestSession: 0, puzzles: [], lifetimeKeys: "0", share: 0 };
+  let st = { unlocked: {}, totalSeconds: 0, longestSession: 0, puzzles: [], lifetimeKeys: "0", share: 0, jumps: "0" };
   try {
     // each field only if it has the right shape, so one bad field does not cost the rest
     const s = JSON.parse(storage.getItem(STORE_KEY) || "null");
@@ -49,9 +52,10 @@ export function createAchievements({ storage = globalThis.localStorage, now = ()
       st.totalSeconds = num(s.totalSeconds); st.longestSession = num(s.longestSession); st.share = num(s.share);
       if (Array.isArray(s.puzzles)) st.puzzles = s.puzzles.filter(Number.isInteger);
       if (big(s.lifetimeKeys) > 0n) st.lifetimeKeys = String(big(s.lifetimeKeys));
+      if (big(s.jumps) > 0n) st.jumps = String(big(s.jumps));
     }
   } catch { /* storage off or corrupt: start afresh */ }
-  let lastSeen = 0, session = 0, savedAt = 0, latest = {};
+  let lastSeen = 0, session = 0, savedAt = 0, latest = {}, lastRun, lastJumps = 0n;
 
   const save = (force) => {
     if (!force && now() - savedAt < SAVE_EVERY_MS) return;
@@ -71,6 +75,13 @@ export function createAchievements({ storage = globalThis.localStorage, now = ()
         if (Number.isInteger(facts.puzzle) && !st.puzzles.includes(facts.puzzle)) st.puzzles.push(facts.puzzle);
       } else if (facts.searching === false) { lastSeen = 0; session = 0; }
       if (facts.lifetimeKeys !== undefined && big(facts.lifetimeKeys) > big(st.lifetimeKeys)) st.lifetimeKeys = String(big(facts.lifetimeKeys));
+      if (facts.kangarooRun !== undefined && facts.jumpsSession !== undefined) {
+        // each run's jumps once: only what grew since the last note (a lower number means the runner restarted its counter)
+        if (facts.kangarooRun !== lastRun) { lastRun = facts.kangarooRun; lastJumps = 0n; }
+        const j = big(facts.jumpsSession);
+        st.jumps = String(big(st.jumps) + (j >= lastJumps ? j - lastJumps : j));
+        lastJumps = j;
+      }
       if (typeof facts.share === "number" && facts.share > (st.share || 0)) st.share = facts.share;
       latest = { ...latest, ...facts };
       const f = { ...latest, ...st, hour: hour() };

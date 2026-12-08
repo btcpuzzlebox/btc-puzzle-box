@@ -115,3 +115,60 @@ test("corrupt or unavailable storage: starts afresh and never throws", () => {
   assert.equal(b.list().find((x) => x.id === "drill").at, null, "a non-number date is not an unlock");
   assert.equal(b.list().find((x) => x.id === "explorer").progress, 1 / 3);
 });
+
+// ---------------------------------------------------------------- kangaroo jumps count toward the key milestones
+test("kangaroo jumps alone unlock Billion", () => {
+  const { a } = rig();
+  const got = ids(a.note({ searching: true, puzzle: 135, method: "kangaroo", kangarooRun: 1, jumpsSession: String(10n ** 9n) }));
+  assert.ok(got.includes("keys-1e9"));
+});
+
+test("keys and jumps add up across the threshold, and progress uses the sum", () => {
+  const { a, tick } = rig();
+  a.note({ searching: true, puzzle: 71, lifetimeKeys: 6n * 10n ** 8n });
+  tick(1000);
+  assert.ok(!ids(a.note({ searching: true, puzzle: 71, lifetimeKeys: 6n * 10n ** 8n })).includes("keys-1e9"));
+  assert.equal(a.list().find((x) => x.id === "keys-1e9").progress, 0.6);
+  tick(1000);
+  a.note({ searching: true, puzzle: 135, kangarooRun: 1, jumpsSession: String(2n * 10n ** 8n) });
+  assert.ok(Math.abs(a.list().find((x) => x.id === "keys-1e9").progress - 0.8) < 1e-9);
+  tick(1000);
+  assert.ok(ids(a.note({ searching: true, puzzle: 135, kangarooRun: 1, jumpsSession: String(4n * 10n ** 8n) })).includes("keys-1e9"));
+});
+
+const jumpsOf = (storage) => JSON.parse(storage.raw.get("puzzlebox.achievements")).jumps;
+
+test("one run's growing jumpsSession adds only the deltas; a new run counts its own jumps once", () => {
+  const { a, storage } = rig();
+  a.note({ kangarooRun: 1, jumpsSession: "100" });
+  a.note({ kangarooRun: 1, jumpsSession: "250" });
+  a.note({ kangarooRun: 1, jumpsSession: "250" });
+  a.flush(); assert.equal(jumpsOf(storage), "250");
+  // a new run starting at a lower number: no subtraction, no double count
+  a.note({ kangarooRun: 2, jumpsSession: "40" });
+  a.note({ kangarooRun: 2, jumpsSession: "90" });
+  a.flush(); assert.equal(jumpsOf(storage), "340");
+});
+
+test("a jumpsSession that goes down within the same run counts as a restart", () => {
+  const { a, storage } = rig();
+  a.note({ kangarooRun: 1, jumpsSession: "500" });
+  a.note({ kangarooRun: 1, jumpsSession: "30" });
+  a.note({ kangarooRun: 1, jumpsSession: "50" });
+  a.flush(); assert.equal(jumpsOf(storage), "550");
+});
+
+test("a broken jumps field loads as 0 and keeps the other fields", () => {
+  const storage = memStorage({ "puzzlebox.achievements": JSON.stringify({ unlocked: { drill: 5 }, totalSeconds: 77, lifetimeKeys: "123", jumps: { x: 1 } }) });
+  const { a } = rig({ storage });
+  a.note({ kangarooRun: 1, jumpsSession: "5" }); a.flush();
+  const s = JSON.parse(storage.raw.get("puzzlebox.achievements"));
+  assert.equal(s.jumps, "5"); assert.equal(s.totalSeconds, 77); assert.equal(s.lifetimeKeys, "123"); assert.equal(s.unlocked.drill, 5);
+});
+
+test("jumps never change share or lifetimeKeys", () => {
+  const { a, storage } = rig();
+  a.note({ searching: true, puzzle: 135, method: "kangaroo", kangarooRun: 1, jumpsSession: "999999" }); a.flush();
+  const s = JSON.parse(storage.raw.get("puzzlebox.achievements"));
+  assert.equal(s.lifetimeKeys, "0"); assert.equal(s.share, 0); assert.equal(s.jumps, "999999");
+});

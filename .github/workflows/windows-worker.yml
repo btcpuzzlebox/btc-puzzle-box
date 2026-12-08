@@ -4,7 +4,7 @@
 # self-tests run on a real Windows PC.
 # The Vulkan shaders are compiled to SPIR-V on Ubuntu (glslang-tools, spirv-tools) and handed to the Windows job as
 # build/vk_spv.h; the Windows build needs only the Khronos Vulkan headers, since the worker loads vulkan-1.dll itself.
-# The .exe files are kept as artifacts: put both in native/build/ before `npm run dist:win:installer` to ship the
+# The .exe files are kept as artifacts (the AMD sensor helper too, native/src/amd_sensors.c): put them in native/build/ before `npm run dist:win:installer` to ship the
 # native engines in the Windows build. No third-party actions: NVIDIA's own installer, Khronos's headers and the
 # runner's Visual Studio.
 name: Windows CUDA worker
@@ -67,6 +67,14 @@ jobs:
           cd native
           cl /nologo /O2 /std:c++17 /EHsc /DPUZZLEBOX_VULKAN /DBATCH_HALF=128 /TP /I build /I ..\vulkan-headers\include src\worker.cu /Fe:build\puzzlebox-vulkan.exe || exit /b 1
           build\puzzlebox-vulkan.exe --list-devices
+      - name: Build the AMD sensor helper (ADL, loaded at run time; no SDK headers)
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VS=%%i
+          call "%VS%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          cd native
+          cl /nologo /O2 /W3 src\amd_sensors.c /Fo:build\ /Fe:build\puzzlebox-amdsensors.exe || exit /b 1
+          build\puzzlebox-amdsensors.exe
       - name: Field math and protocol tests on the MSVC build (CPU worker, Windows 128-bit type)
         shell: cmd
         run: |
@@ -86,4 +94,9 @@ jobs:
         with:
           name: puzzlebox-vulkan-windows
           path: native/build/puzzlebox-vulkan.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v5
+        with:
+          name: puzzlebox-amdsensors-windows
+          path: native/build/puzzlebox-amdsensors.exe
           if-no-files-found: error

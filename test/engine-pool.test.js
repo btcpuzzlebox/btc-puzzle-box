@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
-const { EnginePool, listDevices, discoverDevices, readGpuSensors, readHwmonSensors, pciKey } = require('../electron/engine-pool');
+const { EnginePool, listDevices, discoverDevices, readGpuSensors, readHwmonSensors, parseAdlOutput, readAdlSensors, mergeSensors, pciKey } = require('../electron/engine-pool');
 
 class FakeEngine extends EventEmitter {
   constructor(dev, { fail = false } = {}) { super(); this.dev = dev; this.calls = []; this.fail = fail; this.duty = null; }
@@ -454,4 +454,57 @@ test('Smooth mode caps a GPU\'s load under its own setting, at once, and lifting
   pool.startSearch(P);
   assert.equal(engines[1].calls.filter((c) => c[0] === 'start').at(-1)[1].throttle, 60, 'a new search starts at the cap');
   assert.equal(pool.benchEngine(1).dev.name, 'GPU B', 'a separate worker for the benchmark');
+});
+
+// ---------------------------------------------------------------- AMD on Windows: the ADL helper's output
+test('parseAdlOutput: a normal line, and two adapters', () => {
+  assert.deepEqual(parseAdlOutput('{"pci":"0000:03:00.0","tempC":71,"utilPct":98,"powerW":142.5}\n'), { '0000:03:00.0': { tempC: 71, utilPct: 98, powerW: 142.5 } });
+  const two = parseAdlOutput('{"pci":"0000:03:00.0","tempC":60,"utilPct":1,"powerW":10}\n{"pci":"0000:0a:00.0","tempC":65,"utilPct":2,"powerW":null}\n');
+  assert.deepEqual(Object.keys(two).sort(), ['0000:03:00.0', '0000:0a:00.0']);
+  assert.equal(two['0000:0a:00.0'].powerW, null);
+});
+test('parseAdlOutput: a duplicate PCI address drops both, never matched by order', () => {
+  const o = parseAdlOutput('{"pci":"0000:03:00.0","tempC":60}\n{"pci":"0000:05:00.0","tempC":61}\n{"pci":"0000:03:00.0","tempC":70}\n{"pci":"0000:03:00.0","tempC":80}\n');
+  assert.deepEqual(Object.keys(o), ['0000:05:00.0']);
+  const nullFirst = parseAdlOutput('{"pci":"0000:03:00.0","tempC":null,"utilPct":null,"powerW":null}\n{"pci":"0000:03:00.0","tempC":70}\n');
+  assert.deepEqual(nullFirst, {}, 'a first line with no usable value still makes the address a duplicate');
+});
+test('parseAdlOutput: values out of range become null, the rest of the line is kept', () => {
+  assert.deepEqual(parseAdlOutput('{"pci":"0000:03:00.0","tempC":5,"utilPct":50,"powerW":100}')['0000:03:00.0'], { tempC: null, utilPct: 50, powerW: 100 });
+  assert.equal(parseAdlOutput('{"pci":"0000:03:00.0","tempC":150,"utilPct":50}')['0000:03:00.0'].tempC, null);
+  assert.deepEqual(parseAdlOutput('{"pci":"0000:03:00.0","tempC":20,"utilPct":101,"powerW":1001}')['0000:03:00.0'], { tempC: 20, utilPct: null, powerW: null });
+  assert.deepEqual(parseAdlOutput('{"pci":"0000:03:00.0","tempC":110,"utilPct":0,"powerW":1000}')['0000:03:00.0'], { tempC: 110, utilPct: 0, powerW: 1000 });
+  assert.deepEqual(parseAdlOutput('{"pci":"0000:03:00.0","tempC":"hot","utilPct":-1,"powerW":null}'), {}, 'nothing sane: no reading');
+});
+test('parseAdlOutput: garbage, empty lines and a missing pci are ignored', () => {
+  assert.deepEqual(parseAdlOutput(''), {});
+  assert.deepEqual(parseAdlOutput(undefined), {});
+  assert.deepEqual(parseAdlOutput('not json\n\n{"tempC":70}\n{"pci":5,"tempC":70}\n{"pci":"zz","tempC":70}\n[1]\nnull\n'), {});
+  assert.deepEqual(Object.keys(parseAdlOutput('garbage\n{"pci":"0000:03:00.0","tempC":70}\n')), ['0000:03:00.0']);
+});
+test('parseAdlOutput: the PCI key matches the hwmon and Vulkan form', () => {
+  const o = parseAdlOutput('{"pci":"0000:0A:00.0","tempC":70}\n');
+  assert.deepEqual(Object.keys(o), [pciKey('0000:0a:00.0')]);
+  assert.deepEqual(Object.keys(parseAdlOutput('{"pci":"00000000:0a:00.0","tempC":70}')), [], 'ADL has no domain: only the 4-digit form is read');
+  assert.deepEqual(parseAdlOutput('{"pci":"0001:03:00.0","tempC":70}'), {}, 'another domain is never taken for 0000');
+  assert.deepEqual(Object.keys(parseAdlOutput('{"pci":"03:00.0","tempC":70}')), ['0000:03:00.0'], 'no domain: 0000');
+});
+test('readAdlSensors: an exec error, a timeout and a non-zero exit each give {}', async () => {
+  const line = '{"pci":"0000:03:00.0","tempC":70}\n';
+  assert.deepEqual(await readAdlSensors({ bin: 'x', execFileFn: (b, a, o, cb) => cb(new Error('ENOENT'), '') }), {});
+  assert.deepEqual(await readAdlSensors({ bin: 'x', execFileFn: (b, a, o, cb) => cb(Object.assign(new Error('timed out'), { killed: true, signal: 'SIGTERM' }), line) }), {});
+  assert.deepEqual(await readAdlSensors({ bin: 'x', execFileFn: (b, a, o, cb) => cb(Object.assign(new Error('exit 3'), { code: 3 }), line) }), {});
+  assert.deepEqual(await readAdlSensors({ bin: 'x', execFileFn: () => { throw new Error('boom'); } }), {});
+  assert.deepEqual(await readAdlSensors({ execFileFn: () => assert.fail('no bin') }), {});
+});
+test('readAdlSensors: normal output is parsed, with a 2 s limit', async () => {
+  let opts;
+  const r = await readAdlSensors({ bin: 'h.exe', execFileFn: (b, a, o, cb) => { opts = o; cb(null, '{"pci":"0000:03:00.0","tempC":70,"utilPct":5,"powerW":30}\n'); } });
+  assert.deepEqual(r, { '0000:03:00.0': { tempC: 70, utilPct: 5, powerW: 30 } });
+  assert.equal(opts.timeout, 2000);
+});
+test('mergeSensors: nvidia-smi wins over ADL for the same key', () => {
+  const adl = { '0000:03:00.0': { tempC: 50 }, '0000:04:00.0': { tempC: 55 } };
+  const nv = { '0000:03:00.0': { tempC: 70 } };
+  assert.deepEqual(mergeSensors(adl, {}, nv), { '0000:03:00.0': { tempC: 70 }, '0000:04:00.0': { tempC: 55 } });
 });

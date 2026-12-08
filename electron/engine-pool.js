@@ -133,6 +133,40 @@ function readHwmonSensors({ devices = [], fs = require('node:fs'), root = '/sys/
   }
   return out;
 }
+// AMD GPUs on Windows: native/src/amd_sensors.c (puzzlebox-amdsensors.exe) asks AMD's ADL library and prints one JSON line
+// per GPU, { pci, tempC, utilPct, powerW }. parseAdlOutput keeps only sane values (each outside its range becomes null),
+// drops a PCI address that appears twice (never guess which), and skips every line it cannot read. -> { [pciKey]: sensors }
+const inRange = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
+function parseAdlOutput(text) {
+  const out = {}, seen = new Set(), dup = new Set();
+  for (const line of String(text || '').split('\n')) {
+    let o; try { o = JSON.parse(line.trim()); } catch { continue; }
+    if (!o || typeof o !== 'object' || typeof o.pci !== 'string') continue;
+    // ADL has no PCI domain: only none or 0000 is read, never another domain taken for 0000
+    const m = /^(?:0000:)?([0-9a-f]{2}:[0-9a-f]{2}\.[0-7])$/i.exec(o.pci.trim());
+    if (!m) continue;
+    const key = pciKey(`0000:${m[1]}`);
+    // an address seen twice gets no reading, even if its first line had no usable value
+    if (seen.has(key)) { dup.add(key); delete out[key]; continue; }
+    seen.add(key);
+    const s = { tempC: inRange(o.tempC, 20, 110), utilPct: inRange(o.utilPct, 0, 100), powerW: inRange(o.powerW, 0, 1000) };
+    if (s.tempC !== null || s.utilPct !== null || s.powerW !== null) out[key] = s;
+  }
+  return out;
+}
+// Runs the helper (one run, at most timeoutMs). {} on any failure: no helper, no ADL, a crash, a timeout, garbage.
+function readAdlSensors({ execFileFn = execFile, bin, timeoutMs = 2000 } = {}) {
+  return new Promise((resolve) => {
+    try {
+      if (!bin) return resolve({});
+      execFileFn(bin, [], { timeout: timeoutMs, windowsHide: true }, (err, stdout) => {
+        try { resolve(err ? {} : parseAdlOutput(stdout)); } catch { resolve({}); }
+      });
+    } catch { resolve({}); }
+  });
+}
+// Sensor readings from several sources for the same GPU, later sources winning: the vendor tool (nvidia-smi) over ADL or hwmon.
+const mergeSensors = (...layers) => Object.assign({}, ...layers);
 // PCI addresses as one key: nvidia-smi writes the domain with 8 digits (00000000:01:00.0), Linux and Vulkan with 4
 const pciKey = (p) => String(p || '').toLowerCase().replace(/^0{4}(?=[0-9a-f]{4}:)/, '');
 
@@ -527,4 +561,4 @@ class EnginePool extends EventEmitter {
   }
 }
 
-module.exports = { EnginePool, listDevices, discoverDevices, readGpuSensors, readHwmonSensors, pciKey, explainSlowdown };
+module.exports = { EnginePool, listDevices, discoverDevices, readGpuSensors, readHwmonSensors, parseAdlOutput, readAdlSensors, mergeSensors, pciKey, explainSlowdown };

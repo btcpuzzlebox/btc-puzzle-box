@@ -10,7 +10,7 @@ const { loadConfig } = require('./config');
 const { startServer } = require('./server');
 const { initialStatus, reduceStatus, redact, formatRate, GPU_FAILURE_RE, parseClaimLine, claimNotification } = require('./status');
 const { isValidBitcoinAddress } = require('./address');
-const { EnginePool, discoverDevices, readGpuSensors, readHwmonSensors } = require('./engine-pool');
+const { EnginePool, discoverDevices, readGpuSensors, readHwmonSensors, readAdlSensors, mergeSensors } = require('./engine-pool');
 const { createPowerGuard, TEMP_LIMITS, SEARCH_WHEN, AWAY_MINUTES } = require('./power-guard');
 const { readIdleSeconds } = require('./idle');
 const { createSmoother, TARGETS: SMOOTH_TARGETS } = require('./smooth');
@@ -365,17 +365,27 @@ async function startNativeEngine() {
   });
   native.engine.setThrottle(cfg.throttle);
   // the power guard (electron/power-guard.js) reads the power source and, every 3 s, the temperatures: nvidia-smi for
-  // NVIDIA GPUs, Linux's amdgpu files for the GPUs the Vulkan worker runs (readHwmonSensors)
+  // NVIDIA GPUs, Linux's amdgpu files (readHwmonSensors) and Windows's ADL helper (readAdlSensors) for the GPUs the Vulkan worker runs
   try { onBattery = !!powerMonitor.isOnBatteryPower(); } catch { onBattery = false; }
   powerMonitor.on('on-battery', () => { onBattery = true; applyGuard(); });
   powerMonitor.on('on-ac', () => { onBattery = false; applyGuard(); });
-  const pollSensors = () => readGpuSensors({ ownPids: native.engine ? native.engine.ownPids() : [] }).then((s) => {
-    if (!native.engine) return;
-    const vk = native.engine.gpuList().filter((g) => g.backend === 'vulkan' && g.pci);
-    native.engine.setSensors({ ...(process.platform === 'linux' ? readHwmonSensors({ devices: vk }) : {}), ...s });
-    applyGuard();
-    applySmooth();
-  });
+  // Windows: AMD's ADL library, through a small helper (native/src/amd_sensors.c); nvidia-smi still wins for the same GPU
+  const adlBin = process.platform === 'win32' ? findWorker('puzzlebox-amdsensors') : null;
+  let polling = false;   // a poll never starts while the previous one is still running
+  const pollSensors = async () => {
+    if (polling) return;
+    polling = true;
+    try {
+      const s = await readGpuSensors({ ownPids: native.engine ? native.engine.ownPids() : [] });
+      if (!native.engine) return;
+      const vk = native.engine.gpuList().filter((g) => g.backend === 'vulkan' && g.pci);
+      const adl = adlBin && vk.length ? await readAdlSensors({ bin: adlBin }) : {};
+      if (!native.engine) return;
+      native.engine.setSensors(mergeSensors(adl, process.platform === 'linux' ? readHwmonSensors({ devices: vk }) : {}, s));
+      applyGuard();
+      applySmooth();
+    } finally { polling = false; }
+  };
   // Smooth mode starts each GPU at the load of the benchmark the user applied (same GPU key and name); an unapplied run seeds nothing
   bench.seedFromSaved();
   applyGuard();   // at once, before the window can start a search: battery, set hours, and "away" holding until it has a reading
