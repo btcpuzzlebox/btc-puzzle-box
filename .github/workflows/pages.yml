@@ -1,11 +1,18 @@
 # Publishes site/ (the project's web page) to GitHub Pages whenever it changes on main.
 # One-time setup on GitHub: Settings > Pages > Build and deployment > Source: "GitHub Actions".
 # Only GitHub's own Pages actions; the page is plain HTML, so there is no build step.
+# It also builds the APT repository at /apt from the latest release's .deb (never committed: it lives only in the
+# deployed artifact). Signing needs two repository secrets: APT_GPG_KEY (the armored private key) and
+# APT_GPG_KEY_ID (its id or email); without them /apt is left out and the page deploys as before.
+# Users: curl the key from /apt/btc-puzzle-box.asc to /etc/apt/keyrings/, then
+#   deb [signed-by=/etc/apt/keyrings/btc-puzzle-box.asc] https://<pages domain>/apt ./
 name: Web page
 on:
   push:
     branches: [main]
     paths: ["site/**", ".github/workflows/pages.yml"]
+  release:
+    types: [published]
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,6 +30,24 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: actions/configure-pages@v5
+      - name: APT repository from the latest release's .deb
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APT_GPG_KEY: ${{ secrets.APT_GPG_KEY }}
+          APT_GPG_KEY_ID: ${{ secrets.APT_GPG_KEY_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$APT_GPG_KEY" ] || [ -z "$APT_GPG_KEY_ID" ]; then echo "no signing key: /apt skipped"; exit 0; fi
+          mkdir -p site/apt
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern '*_amd64.deb' --dir site/apt
+          echo "$APT_GPG_KEY" | gpg --batch --import
+          cd site/apt
+          dpkg-scanpackages --multiversion . > Packages
+          gzip -kf Packages
+          apt-ftparchive release . > Release
+          gpg --batch --yes --default-key "$APT_GPG_KEY_ID" -abs -o Release.gpg Release
+          gpg --batch --yes --default-key "$APT_GPG_KEY_ID" --clearsign -o InRelease Release
+          gpg --armor --export "$APT_GPG_KEY_ID" > btc-puzzle-box.asc
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
