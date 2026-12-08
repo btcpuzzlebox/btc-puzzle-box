@@ -200,3 +200,18 @@ test('seedFromSaved skips loads applied at another Smooth mode temperature', () 
   createBenchControl({ useNative: true, engine: () => mkPool(), smoother: sm, getCfg: () => ({ benchSeed: { k0: { name: 'GPU A', load: 62, target: 85 } } }) }).seedFromSaved();
   assert.equal(dropTo(sm), 94, 'not seeded: drops from 100');
 });
+
+test('state names the GPUs the table leaves out: switched off, not ready, or switched on since the run', async () => {
+  const gpus = [
+    { index: 0, key: 'k0', name: 'GPU A', enabled: true, state: 'ready' },
+    { index: 1, key: 'vulkan-0', name: 'AMD iGPU', enabled: false, state: 'disabled' },
+    { index: 2, key: 'k2', name: 'GPU C', enabled: true, state: 'failed' },
+  ];
+  const s = setup({ pool: mkPool(gpus) });
+  assert.deepEqual(s.c.state().skipped, [{ name: 'AMD iGPU', why: 'off' }, { name: 'GPU C', why: 'not-ready' }], 'before any run');
+  await finished(s);
+  assert.deepEqual(s.c.state().skipped, [{ name: 'AMD iGPU', why: 'off' }, { name: 'GPU C', why: 'not-ready' }]);
+  gpus[1].enabled = true; gpus[1].state = 'ready';
+  assert.deepEqual(s.c.state().skipped, [{ name: 'AMD iGPU', why: 'new' }, { name: 'GPU C', why: 'not-ready' }]);
+  assert.deepEqual(setup({ engine: () => null }).c.state().skipped, []);
+});

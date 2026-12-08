@@ -167,6 +167,22 @@ function createBenchControl({ useNative, engine, claimsBusy = () => false, smoot
     return true;
   }
 
+  // The GPUs the table leaves out, so the panel can say why: [{ name, why }], why = 'off' (switched off in the GPU panel,
+  // as an integrated GPU is by default), 'not-ready' (starting or failed), or 'new' (ready now, but not in the saved run).
+  // While a run goes, only the GPUs it is not running on.
+  function skipped(s, saved) {
+    const pool = engine();
+    if (!pool) return [];
+    const inRun = s ? new Set(s.gpus.map((g) => g.index)) : null;
+    const out = [];
+    for (const g of pool.gpuList()) {
+      if (inRun ? inRun.has(g.index) : (saved && saved.results && saved.results[g.key])) continue;
+      const why = !g.enabled ? 'off' : g.state !== 'ready' ? 'not-ready' : saved && saved.results && !inRun ? 'new' : null;
+      if (why) out.push({ name: g.name, why });
+    }
+    return out;
+  }
+
   // Apply the saved run to Smooth mode: the suggested temperature, and each GPU (same key and name) at the load it kept
   function apply() {
     const pool = engine(), saved = getCfg().bench;
@@ -202,6 +218,7 @@ function createBenchControl({ useNative, engine, claimsBusy = () => false, smoot
         results: saved ? Object.values(saved.results || {}) : [],
         stopped: last && last.cancelled ? last.reason : null,
         applied: !!saved && saved.applied !== false, suggestTarget: suggestTarget(saved),
+        skipped: skipped(s, saved),
       };
     },
     // at startup: each GPU starts Smooth mode at the load that was applied (same GPU key and name, and the same Smooth

@@ -99,6 +99,16 @@ function renderBench(b) {
   const unsettled = !b.running && b.results.filter((r) => b.target && !r.settled);
   $("bench-note").hidden = !(unsettled && unsettled.length);
   if (unsettled && unsettled.length) $("bench-note").textContent = `${unsettled.map((r) => r.name).join(", ")} did not settle at ${b.target} °C even at a low load: more airflow, or a higher Smooth mode temperature, helps.`;
+  // GPUs the table leaves out (electron/benchmark.js skipped()): say why, or a switched-off GPU just looks missing
+  const skip = b.skipped || [], names = (why) => skip.filter((g) => g.why === why).map((g) => g.name).join(", ");
+  const off = names("off"), notReady = names("not-ready"), fresh = names("new");
+  const lines = [
+    off && `${off}: switched off in the GPU panel, so the benchmark ${b.running ? "is not running on it" : "leaves it out"}. Switch it on there to include it.`,
+    notReady && `${notReady}: not ready, so the benchmark ${b.running ? "is not running on it" : "leaves it out"}.`,
+    fresh && `${fresh}: not in the last run. Run the benchmark again to include it.`,
+  ].filter(Boolean);
+  $("bench-skip").hidden = !lines.length;
+  $("bench-skip").textContent = lines.join(" ");
   if (b.running && !benchPoll) benchPoll = setInterval(refresh, 2000);
   if (!b.running && benchPoll) { clearInterval(benchPoll); benchPoll = null; }
 }
