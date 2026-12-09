@@ -647,3 +647,6 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 #gpu-note:not(:empty) { margin-top: 12px; }
 #gpu-note:empty { display: none; }
 @media (max-width: 640px) { .live-card { padding: 16px; } .gpu-head { flex-wrap: wrap; } .gpu-label { flex-basis: 100%; } }
+/* the search record sits right above the live figures, not at the top of the page */
+.hero-map { padding-top: 0; padding-bottom: 24px; }
+.body { padding-top: 24px; }

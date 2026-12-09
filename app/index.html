@@ -77,25 +77,6 @@
 
 <div id="panel-puzzle" class="tab-panel" role="tabpanel" aria-labelledby="tab-puzzle">
 
-<!-- Search record for the chosen puzzle (this computer, all sessions): keys checked, the chance it would have turned up,
-     and where in the range the searched chunks landed. -->
-<section id="coverage" class="hero-map" aria-labelledby="coverage-title">
-  <h2 class="telemetry-title cov-head"><span id="coverage-title">Where you have searched</span><span class="cov-side"><span id="coverage-puzzle" class="tt-brand"></span> <button type="button" id="cov-read" class="linklike" aria-expanded="false" aria-controls="cov-note">How to read this</button></span></h2>
-  <!-- before the first search on this puzzle: one line instead of an empty bar and four empty figures (main.js) -->
-  <p id="cov-empty" class="cov-empty-note" hidden>No search yet. Press Start search and your record builds here: the keys checked, and your chance of finding the key at your speed.</p>
-  <div class="cov-card">
-    <div class="cov-stats">
-      <div><span class="label">Keys checked</span><span class="cov-v" id="cov-keys">0</span></div>
-      <div><span class="label">Chance in the next hour, at this speed</span><span class="cov-v" id="cov-chance">—</span></div>
-      <div><span class="label">Chance in the next day, at this speed</span><span class="cov-v" id="cov-day">—</span></div>
-      <div><span class="label">Chance in the next year, at this speed</span><span class="cov-v" id="cov-year">—</span></div>
-    </div>
-    <div id="cov-ladder" class="cov-ladder" role="img" aria-label="Nothing checked yet"></div>
-    <div class="cov-axis"><span id="cov-axis-lo"></span><span class="cov-target">Target address <code id="cov-target"></code></span><span id="cov-axis-hi"></span></div>
-    <p class="field-help" id="cov-note" hidden>Each bar is a smaller slice of the range: a thousandth of the bar above, then a millionth, until the keys checked so far, laid end to end, fill a good part of one. The search picks its chunks at random across the whole range.</p>
-  </div>
-</section>
-
 <div class="body">
 
   <!-- LEFT: prize identity -->
@@ -261,12 +242,31 @@
   </div>
 </div>
 
+<!-- Search record for the chosen puzzle (this computer, all sessions): keys checked, the chance it would have turned up,
+     and where in the range the searched chunks landed. -->
+<section id="coverage" class="hero-map" aria-labelledby="coverage-title">
+  <h2 class="telemetry-title cov-head"><span id="coverage-title">Where you have searched</span><span class="cov-side"><span id="coverage-puzzle" class="tt-brand"></span> <button type="button" id="cov-read" class="linklike" aria-expanded="false" aria-controls="cov-note">How to read this</button></span></h2>
+  <!-- before the first search on this puzzle: one line instead of an empty bar and four empty figures (main.js) -->
+  <p id="cov-empty" class="cov-empty-note" hidden>No search yet. Press Start search and your record builds here: the keys checked, and your chance of finding the key at your speed.</p>
+  <div class="cov-card">
+    <div class="cov-stats">
+      <div><span class="label">Keys checked, all sessions</span><span class="cov-v" id="cov-keys">0</span></div>
+      <div><span class="label">Chance in the next hour, at this speed</span><span class="cov-v" id="cov-chance">—</span></div>
+      <div><span class="label">Chance in the next day, at this speed</span><span class="cov-v" id="cov-day">—</span></div>
+      <div><span class="label">Chance in the next year, at this speed</span><span class="cov-v" id="cov-year">—</span></div>
+    </div>
+    <div id="cov-ladder" class="cov-ladder" role="img" aria-label="Nothing checked yet"></div>
+    <div class="cov-axis"><span id="cov-axis-lo"></span><span class="cov-target">Target address <code id="cov-target"></code></span><span id="cov-axis-hi"></span></div>
+    <p class="field-help" id="cov-note" hidden>Each bar is a smaller slice of the range: a thousandth of the bar above, then a millionth, until the keys checked so far, laid end to end, fill a good part of one. The search picks its chunks at random across the whole range.</p>
+  </div>
+</section>
+
 <!-- Live figures and the GPUs, full width under both columns (hidden with the right column while the GPU check failed). -->
 <div class="live-wide">
   <!-- The live figures in one strip: keys per second and the total, then the engine's working figures (dispatch size, chunk, GPU and browser). -->
   <div id="telemetry" aria-label="Search telemetry">
-    <div class="metric accent"><span class="label" data-kangaroo="Jumps per second">Keys per second</span><span class="val" id="m-rate">—</span></div>
     <div class="metric"><span class="label" data-kangaroo="Jumps this session">Checked this session</span><span class="val" id="m-total">0</span></div>
+    <div class="metric accent"><span class="label" data-kangaroo="Jumps per second">Keys per second</span><span class="val" id="m-rate">—</span></div>
     <div class="metric" data-scan-only><span class="label">Keys per dispatch</span><span class="val" id="m-dispatch">—</span></div>
     <div class="metric data" data-scan-only><span class="label">Current chunk</span><span class="val" id="m-range">—</span></div>
     <div class="metric data metric-gpu" data-scan-only><span class="label" data-desktop="GPU">GPU and browser</span><span class="val" id="m-gpu">—</span></div>
