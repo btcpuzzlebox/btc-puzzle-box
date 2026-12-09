@@ -1095,6 +1095,7 @@ const wireSearch = () => {
     const idleLabel = startBtn.textContent;
     startBtn.textContent = "Searching…";
     startBtn.classList.add("searching");
+    if (document.activeElement === startBtn) stopBtn.focus();   // one button slot: Start gives way to Stop, so keyboard focus follows it
 
     // Successful use: search is running and the user provided a valid payout
     // address. Don't surface the install CTA the instant cracking starts — it
@@ -1256,10 +1257,12 @@ const wireSearch = () => {
       lifetime.flush();
       coverage.flush(); showCoverage(true);
       liveRung.pause();
+      const refocusStart = document.activeElement === stopBtn;
       startBtn.disabled = false;
       stopBtn.disabled  = true;
       startBtn.textContent = idleLabel;
       startBtn.classList.remove("searching");
+      if (refocusStart) startBtn.focus();
       const elapsed = ((performance.now() - startTs) / 1000).toFixed(1);
       console.log(`search loop ended after ${elapsed}s`);
       terminalLog(`search loop ended after ${elapsed}s`);

@@ -499,7 +499,7 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 /* ---- Search tab, desktop review: Start under the payout field, the prize box after it, Live and the GPUs full width ---- */
 /* Live and the GPU list (or the kangaroo panel) side by side under both columns; one column when only Live shows */
 .live-wide {
-  display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px; align-items: start;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: stretch;
   max-width: 1240px; margin: 0 auto; padding: 0 20px 24px;
 }
 .live-wide:not(:has(#gpu-panel:not([hidden]), #kangaroo-panel:not([hidden]))) { grid-template-columns: minmax(0, 1fr); }
@@ -549,8 +549,8 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 /* the puzzle picker and the payout address on one line: labels level, both fields 48px */
 .puzzle-pick { margin-top: 0; }
 #puzzle-select { height: 48px; padding-top: 0; padding-bottom: 0; }
-.pane-right > .input-wrap, .v-input { height: 48px; }
-.pane-right > .input-wrap input[type="text"], .v-input input { height: 100%; padding-top: 0; padding-bottom: 0; }
+.pane-right .input-wrap, .v-input { height: 48px; }
+.pane-right .input-wrap input[type="text"], .v-input input { height: 100%; padding-top: 0; padding-bottom: 0; }
 /* "How it works": the three steps, then the story */
 .explainer .steps { margin: 12px 0 4px; }
 .lede { max-width: 34ch; }
@@ -652,3 +652,27 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .body { padding-top: 24px; }
 /* Closest call: the two notes wrap instead of being cut off (the card is narrow beside Devices) */
 .cc-body .cc-note { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; font-size: 13px; }
+
+/* ---- Improvements round: payout row, Live title, equal cards, device state ---- */
+/* address, Start and Stop on one line; the hint under it */
+.pay-row { display: flex; gap: 12px; align-items: stretch; }
+.pay-row .input-wrap { flex: 1 1 0; min-width: 0; }
+.pay-row .actions { flex: none; margin: 0; display: grid; align-items: stretch; }
+.pay-row .actions > button { grid-area: 1 / 1; }   /* one button slot: Start search while idle, Stop while searching */
+.pay-row #start-search.searching, .pay-row #stop-search:disabled { display: none; }
+.pay-row .btn-primary { flex: none; min-width: 156px; height: 48px; padding: 0 20px; }
+.pay-row .btn-secondary { min-width: 156px; height: 48px; padding: 0 20px; font-size: 16px; font-weight: 700; border-color: var(--text); }
+@media (max-width: 760px) { .pay-row { flex-wrap: wrap; } .pay-row .actions { flex: 1 1 100%; } .pay-row .btn-primary { flex: 1 1 auto; } }
+/* the Live strip gets its own title, so it reads as a different block from the record above it */
+.live-wide > .live-title { grid-column: 1 / -1; margin: 8px 0 -12px; font: 700 16px/1.2 var(--font-body); color: var(--text); }
+/* Closest call and Devices: same height; the notes sit at the bottom of Closest call */
+.live-col > .live-card { height: 100%; }
+.cc-panel { display: flex; flex-direction: column; }
+.cc-panel > .cc-body { flex: 1; display: flex; flex-direction: column; }
+.cc-body > :not(.cc-note) + .cc-note { margin-top: auto; padding-top: 12px; }
+/* a device that is searching reads as working, one that is off as parked */
+.gpu-state[data-state="searching"] { background: rgba(159, 220, 180, 0.14); }
+.gpu-state[data-state="searching"]::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
+.gpu-row:has(.gpu-state[data-state="searching"]) .gpu-rate { font-size: 15px; }
+.gpu-row.is-off { opacity: 0.5; }
+.gpu-row.is-off .gpu-name { font-weight: 600; }

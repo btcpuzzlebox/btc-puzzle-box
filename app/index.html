@@ -150,15 +150,16 @@
     </section>
 
     <label class="field-label" for="user-payout-address">Your payout address</label>
-    <div class="input-wrap">
-      <input id="user-payout-address" type="text" placeholder="bc1q… / 1… / 3…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="payout-help" />
+    <div class="pay-row">
+      <div class="input-wrap">
+        <input id="user-payout-address" type="text" placeholder="bc1q… / 1… / 3…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="payout-help" />
+      </div>
+      <div class="actions">
+        <button id="start-search" class="btn-primary" type="button" aria-describedby="start-hint" disabled>Start search</button>
+        <button id="stop-search" class="btn-secondary" type="button" disabled>Stop</button>
+      </div>
     </div>
     <p id="payout-help" class="field-help" aria-live="polite">No wallet? Any wallet app gives you an address for free.</p>
-
-    <div class="actions">
-      <button id="start-search" class="btn-primary" type="button" aria-describedby="start-hint" disabled>Start search</button>
-      <button id="stop-search" class="btn-secondary" type="button" disabled>Stop</button>
-    </div>
 
     <!-- Capability-check progress (shown only while the check runs) -->
     <div id="tests-progress" hidden>
@@ -264,7 +265,8 @@
 <!-- Live figures and the GPUs, full width under both columns (hidden with the right column while the GPU check failed). -->
 <div class="live-wide">
   <!-- The live figures in one strip: keys per second and the total, then the engine's working figures (dispatch size, chunk, GPU and browser). -->
-  <div id="telemetry" aria-label="Search telemetry">
+  <h2 class="telemetry-title live-title" id="live-title">Live</h2>
+  <div id="telemetry" aria-labelledby="live-title">
     <div class="metric"><span class="label" data-kangaroo="Jumps this session">Checked this session</span><span class="val" id="m-total">0</span></div>
     <div class="metric accent"><span class="label" data-kangaroo="Jumps per second">Keys per second</span><span class="val" id="m-rate">—</span></div>
     <div class="metric" data-scan-only><span class="label">Keys per dispatch</span><span class="val" id="m-dispatch">—</span></div>
