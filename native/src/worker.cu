@@ -1320,10 +1320,10 @@ static int run_cctest(Engine& en) {
     CcRec good{cpu_max, 11, (u64)(plant - chunk_start - (u128)11 * span)};
     u128 key = 0; u32 bits = 0;
     CcRec torn_off = good; torn_off.off += 1; CcRec torn_tid = good; torn_tid.tid = 3;
-    CcRec lie = good; lie.bits = cpu_max + 1; CcRec far = good; far.tid = n; CcRec low = good;
+    CcRec lie = good; lie.bits = cpu_max + 1; CcRec beyond = good; beyond.tid = n; CcRec low = good;
     if (!en.cc_verify(chunk_start, good, 24, 0, target, &key, &bits) || key != plant || bits != cpu_max) { ok = false; why += "simulation: a whole record was refused; "; }
     if (en.cc_verify(chunk_start, torn_off, 24, 0, target, &key, &bits) || en.cc_verify(chunk_start, torn_tid, 24, 0, target, &key, &bits) ||
-        en.cc_verify(chunk_start, lie, 24, 0, target, &key, &bits) || en.cc_verify(chunk_start, far, 24, 0, target, &key, &bits) ||
+        en.cc_verify(chunk_start, lie, 24, 0, target, &key, &bits) || en.cc_verify(chunk_start, beyond, 24, 0, target, &key, &bits) ||
         en.cc_verify(chunk_start, low, 24, cpu_max, target, &key, &bits)) { ok = false; why += "simulation: a torn, inflated or non-improving record was believed; "; }
   }
   emit("{\"ev\":\"cctest\",\"gpu\":\"%s\",\"closest\":%s,\"cpuMax\":%u,\"wholeRecords\":%d,\"trials\":%d,\"ok\":%s,\"why\":\"%s\"}",
