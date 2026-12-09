@@ -678,3 +678,21 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 /* the payout address is locked while a search runs */
 .input-wrap:has(input:disabled) { opacity: 0.6; }
 .input-wrap input:disabled { cursor: not-allowed; }
+
+/* ---- Closest call fills its card better; the prize column ends level with the prize card ---- */
+.live-card .cc-head { font-size: clamp(18px, 5.2cqi, 28px); }
+.live-card .cc-when, .live-card .cc-name { font-size: 13px; }
+.live-card .cc-pace { margin: 4px 0 20px; font-size: clamp(13px, 3.4cqi, 16px); }
+.live-card .cc-rows { gap: 8px 14px; margin-bottom: 16px; }
+.live-card .cc-addr, .live-card .cc-key { font-size: clamp(11px, 2.7cqi, 14px); }
+.pane-left { display: flex; flex-direction: column; }
+.pane-left > .explainer { margin-top: auto; padding-top: 14px; }   /* "How it works" sits at the bottom, level with the prize card */
+.pane-left > .explainer[open] { margin-top: 14px; }
+.body:has(#gpu-status:not([hidden])) .pane-left > .explainer { margin-top: 14px; }   /* beside the tall "can't reach the GPU" card it stays under the text */
+.live-card .cc-body > :not(.cc-note) + .cc-note { border-top: 1px solid var(--border); }   /* the notes read as the card's footer */
+
+/* ---- one split for the whole tab: prize | payout and Closest call | Devices are both 6 | 6, so the gutter runs straight down the page ---- */
+.pane-left, .pane-right { flex: 1 1 380px; }
+/* at half width the address still has to show whole: slimmer button, address a touch smaller */
+.pay-row .btn-primary, .pay-row .btn-secondary { min-width: 132px; padding: 0 16px; }
+.pay-row .input-wrap input[type="text"] { font-size: 13px; }
