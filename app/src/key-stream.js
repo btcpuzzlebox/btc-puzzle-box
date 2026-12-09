@@ -1,4 +1,4 @@
-// The live key stream: a ticker of real keys the GPU has just checked, in the Live panel. About twice a second one key is
+// The key sampler: real keys the GPU has just checked (no longer shown on the page; it feeds the hidden Signature and Boxed achievements). About five times a second one key is
 // drawn at random from the keys a GPU is known to have checked in the chunk it is working on, its P2PKH address derived
 // here with the independent JS reference, and a line (short key, address, the leading characters it shares with the target
 // address) pushed; the last 12 lines stay. It never runs for kangaroo, vanity or WebGPU (main.js only feeds it the native
@@ -9,7 +9,7 @@
 // [chunk + t*S, chunk + t*S + chunkDone), and a sample is drawn uniformly inside that.
 
 const MAX_LINES = 12;
-const SAMPLE_MS = 500;
+const SAMPLE_MS = 200;   // 5 a second: about 4 ms of derivation a second, inside the 5 ms budget, and fast enough not to look like a slow search
 
 // the length of the common prefix of two strings
 export const matchChars = (a, b) => {
@@ -87,20 +87,4 @@ export function createKeyStream({
     get running() { return timer !== null; },
   };
   return api;
-}
-
-const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
-
-// Draw the lines into `el` (a <ol>), newest last; textContent only.
-export function renderStream(el, lines) {
-  if (!el) return;
-  el.replaceChildren(...lines.map((l) => {
-    const li = mk("li", l.closest ? "ks-line ks-closest" : "ks-line");
-    const addr = mk("span", "ks-addr");
-    if (l.matchChars > 0) addr.append(mk("mark", "cc-match", l.address.slice(0, l.matchChars)));
-    addr.append(document.createTextNode(l.address.slice(l.matchChars)));
-    li.append(mk("code", "ks-key", shortKey(l.key)), document.createTextNode(" "), addr);
-    if (l.closest) li.append(document.createTextNode(" "), mk("span", "ks-mark", "closest call"));
-    return li;
-  }));
 }

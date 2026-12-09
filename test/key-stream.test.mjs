@@ -56,10 +56,10 @@ test("keeps the last 12 lines", async () => {
   assert.equal(ks.lines().length, 12);
 });
 
-test("the timer runs every 500 ms and stops while the window is hidden; a hidden tick samples nothing", async () => {
+test("the timer runs every 200 ms and stops while the window is hidden; a hidden tick samples nothing", async () => {
   const { ks, timers, hide, live } = rig();
   ks.observe(LAYOUT);
-  assert.equal(live(), 1); assert.equal(timers[0].ms, 500);
+  assert.equal(live(), 1); assert.equal(timers[0].ms, 200);
   ks.observe(LAYOUT); assert.equal(timers.length, 1, "one timer, however many progress reports");
   hide(true);
   assert.equal(live(), 0);

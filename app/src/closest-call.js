@@ -90,30 +90,58 @@ export function addressNodes(address, target) {
   return out;
 }
 
+// plain words for how the closest call compares with luck
+const verdict = (bits, expected) => {
+  const d = bits - expected;
+  if (d >= 6) return "Well ahead of luck.";
+  if (d >= 2) return "A little ahead of luck.";
+  if (d >= -1) return "About what luck gives.";
+  return "Luck has done better so far.";
+};
+
+const ago = (at, nowMs = Date.now()) => {
+  const s = Math.max(0, Math.round((nowMs - at) / 1000));
+  if (s < 90) return "just now";
+  if (s < 5400) return `${Math.round(s / 60)} minutes ago`;
+  if (s < 129600) return `${Math.round(s / 3600)} hours ago`;
+  return `${Math.round(s / 86400)} days ago`;
+};
+
 export function renderPanel(el, { record, state, keys, targetAddress }) {
   if (!el) return;
   const fmt = (n) => { try { return BigInt(n).toLocaleString(); } catch { return "0"; } };
   const note = (text) => el.replaceChildren(mk("p", "cc-note", text));
   if (state === "webgpu") return note("Closest call needs the native engine");
   if (state === "off") return note("Closest call is switched off in this build of the engine.");
+  const eb = expectedBits(keys);
+  const luck = mk("p", "cc-note", `After ${fmt(keys)} keys, about ${eb} bits is expected.`);
   if (!record) {
-    const none = mk("p", "cc-note", "No closest call yet: a key is shown here once its address matches the target's in 24 leading bits or more.");
-    const exp = mk("p", "cc-note", `After ${fmt(keys)} keys, about ${expectedBits(keys)} bits is expected.`);
-    el.replaceChildren(none, exp);
+    const head = mk("p", "cc-head", "No closest call yet");
+    const none = mk("p", "cc-note", "Keep searching. A key shows up here once its address matches the puzzle's in 24 leading bits or more.");
+    el.replaceChildren(head, none, luck);
     return;
   }
-  const head = mk("p", "cc-head", `Your closest call: ${record.bits} of 160 bits`);
-  const addr = mk("p", "cc-addr"); addr.append(...addressNodes(record.address, targetAddress));
-  const keyRow = mk("p", "cc-keyrow");
-  const key = mk("code", "cc-key", record.key);
-  const copy = mk("button", "linklike cc-copy", "Copy"); copy.type = "button";
+  const head = mk("p", "cc-head", `${record.bits} of 160 bits`);
+  const when = mk("span", "cc-when", `Found ${ago(record.at)}`); when.title = new Date(record.at).toLocaleString();
+  const top = mk("div", "cc-top"); top.append(head, when);
+  const pace = mk("p", "cc-pace", verdict(record.bits, eb));
+  const rows = mk("dl", "cc-rows");
+  const row = (name, ...nodes) => { const d = mk("dd", "cc-addr"); d.append(...nodes); rows.append(mk("dt", "cc-name", name), d); };
+  row("Puzzle", ...addressNodes(targetAddress, record.address));
+  row("Yours", ...addressNodes(record.address, targetAddress));
+  const keyRow = mk("div", "cc-keyrow");
+  const key = mk("code", "cc-key");   // the leading zeros dimmed: the 64 digits are mostly zeros on a small range
+  const lead = record.key.match(/^0*/)[0].length;
+  // the leading zeros are folded to a dim "0…" (the title says how many), so the key fits on one line; Copy takes all 64 digits
+  if (lead > 2) { const z = mk("span", "cc-zeros", "0…"); z.title = `${lead} leading zeros`; key.append(z, document.createTextNode(record.key.slice(lead))); }
+  else key.append(document.createTextNode(record.key));
+  const copy = mk("button", "cc-copy", "Copy key"); copy.type = "button";
   copy.addEventListener("click", async () => {
     try { await navigator.clipboard.writeText(record.key); copy.textContent = "Copied"; } catch { copy.textContent = "Copy failed"; }
-    setTimeout(() => { copy.textContent = "Copy"; }, 2000);
+    setTimeout(() => { copy.textContent = "Copy key"; }, 2000);
   });
-  keyRow.append(key, document.createTextNode(" "), copy);
-  const when = mk("p", "cc-when", `Found ${new Date(record.at).toLocaleString()}`);
+  keyRow.append(key, copy);
   const empty = mk("p", "cc-note", "This key's address is empty: it proves the match, it is worth nothing.");
-  const exp = mk("p", "cc-note", `After ${fmt(keys)} keys, about ${expectedBits(keys)} bits is expected.`);
-  el.replaceChildren(head, addr, keyRow, when, empty, exp);
+  for (const n of [empty, luck]) n.title = n.textContent;   // the full line on hover when a narrow panel cuts it
+  el.replaceChildren(top, pace, rows, keyRow, empty, luck);
 }

@@ -26,7 +26,7 @@ import { searchWGSL }        from "./shaders/search.js";
 import { createLifetimeCounter } from "./lifetime.js";
 import { noteFact } from "./achievements.js";
 import { createClosestCall, expectedBits } from "./closest-call.js";
-import { createKeyStream, renderStream, matchChars } from "./key-stream.js";
+import { createKeyStream, matchChars } from "./key-stream.js";
 import { privToAddressFast } from "./reference/address.js";
 import { initGpuPanel } from "./gpu-panel.js";
 import { initPuzzlePicker } from "./puzzle-picker.js";
@@ -240,7 +240,7 @@ if (closest && closestState === "ok") {
   window.puzzleboxNative.info().then((i) => { if (i && i.closest === false) { closestState = "off"; showClosest(true); } }).catch(() => {});
 }
 const keyStream = !kangarooPuzzle && closestState === "ok"
-  ? createKeyStream({ derive: privToAddressFast, targetAddress: TARGET_ADDRESS, onChange: (lines) => { try { renderStream(document.getElementById("ks-list"), lines); } catch { /* UI only */ } } })
+  ? createKeyStream({ derive: privToAddressFast, targetAddress: TARGET_ADDRESS })
   : null;
 // a sampled address can earn the hidden "Signature" and "Boxed" achievements (not on the practice puzzle)
 keyStream?.onAddress((address) => { if (!PRACTICE) noteFact({ streamAddress: address }); });
@@ -1109,7 +1109,6 @@ const wireSearch = () => {
     kangarooRunId++;
     terminalLog(`SEARCH START range=0x${rangeStart.toString(16)}..0x${rangeEnd.toString(16)} target=${targetAddress}`);
     liveRung.resume();
-    if (keyStream) { const ks = document.getElementById("key-stream"); if (ks) ks.hidden = false; }
     lifetime.startSession();
     coverage.startSession();
     // (fee quotes are for the claim only)
@@ -1253,7 +1252,7 @@ const wireSearch = () => {
     } finally {
       feeTracker.stop();
       noteFact({ searching: false });
-      if (keyStream) { keyStream.stop(); const ks = document.getElementById("key-stream"); if (ks) ks.hidden = true; }
+      keyStream?.stop();
       lifetime.flush();
       coverage.flush(); showCoverage(true);
       liveRung.pause();

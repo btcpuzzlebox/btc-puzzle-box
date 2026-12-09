@@ -96,13 +96,6 @@
   </div>
 </section>
 
-<!-- Closest call (closest-call.js): the checked key whose address came nearest this puzzle's, scan puzzles on the native
-     engine only; main.js shows it and fills it. -->
-<section id="closest-call" class="cc-panel" aria-labelledby="cc-title" hidden>
-  <h2 class="telemetry-title"><span id="cc-title">Closest call</span></h2>
-  <div id="cc-body" class="cc-body"></div>
-</section>
-
 <div class="body">
 
   <!-- LEFT: prize identity -->
@@ -276,11 +269,6 @@
       <div class="metric accent"><span class="label" data-kangaroo="Jumps per second">Keys per second</span><span class="val" id="m-rate">—</span></div>
       <div class="metric"><span class="label" data-kangaroo="Jumps this session">Checked this session</span><span class="val" id="m-total">0</span></div>
     </div>
-    <!-- Live key stream (key-stream.js): real keys the GPU just checked; native scan searches only. -->
-    <section id="key-stream" class="ks-panel" aria-labelledby="ks-title" hidden>
-      <div class="telemetry-title"><span id="ks-title">Keys just checked</span></div>
-      <ol id="ks-list" class="ks-list"></ol>
-    </section>
     <!-- The engine's working figures, for the curious and for bug reports. The GPU tile is hidden while the GPU list shows. -->
     <details class="live-details" data-scan-only>
       <summary>Details</summary>
@@ -289,6 +277,12 @@
         <div class="metric data" data-scan-only><span class="label">Current chunk</span><span class="val" id="m-range">—</span></div>
         <div class="metric data metric-gpu"><span class="label" data-desktop="GPU">GPU and browser</span><span class="val" id="m-gpu">—</span></div>
       </div>
+    </details>
+    <!-- Closest call (closest-call.js): the checked key whose address came nearest this puzzle's, scan puzzles on the native
+         engine only; main.js shows it and fills it. -->
+    <details id="closest-call" class="live-details cc-panel" hidden>
+      <summary>Closest call</summary>
+      <div id="cc-body" class="cc-body"></div>
     </details>
   </div>
   <div class="live-col">
