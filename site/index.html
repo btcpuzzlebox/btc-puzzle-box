@@ -181,7 +181,13 @@ gpg --verify SHA256SUMS.asc SHA256SUMS</code></pre>
         <p class="fp">The project key is <a href="https://github.com/btcpuzzlebox/btc-puzzle-box/blob/main/docs/release-key.asc" data-goatcounter-click="github-repo">docs/release-key.asc</a> (import it once with <code>gpg --import</code>). Its fingerprint must read <code translate="no">A41F A166 837E EEA6 4231 A703 5722 E444 1966 C7D5</code>.</p></li>
       <li><h3>Install and start</h3>
         <pre><code>sudo apt install ./btc-puzzle-box_&lt;version&gt;_amd64.deb</code></pre>
-        <p>Then start BTC Puzzle Box from the app menu, enter your payout address, and save a copy of your claim key to a USB stick or a password manager.</p></li>
+        <p>Then start BTC Puzzle Box from the app menu, enter your payout address, and save a copy of your claim key to a USB stick or a password manager.</p>
+        <details class="apt"><summary>Or with apt, so updates arrive with <code>apt upgrade</code></summary>
+        <pre><code>sudo mkdir -p /etc/apt/keyrings
+sudo curl -fsSL https://btcpuzzlebox.github.io/btc-puzzle-box/apt/btc-puzzle-box.asc -o /etc/apt/keyrings/btc-puzzle-box.asc
+echo "deb [signed-by=/etc/apt/keyrings/btc-puzzle-box.asc] https://btcpuzzlebox.github.io/btc-puzzle-box/apt ./" | sudo tee /etc/apt/sources.list.d/btc-puzzle-box.list
+sudo apt update &amp;&amp; sudo apt install btc-puzzle-box</code></pre>
+        <p class="fp">The repository holds the latest release for 64-bit PCs and is signed with its own key, fingerprint <code>C742 091A F8F5 9972 681E BFF2 B49B 2E48 38D0 8DE8</code>.</p></details></li>
     </ol>
   </div>
 </section>

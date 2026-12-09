@@ -68,6 +68,16 @@ use **Save a copy…**, which writes a copy you can restore on any computer.
    ```
 4. Install it: `sudo apt install ./btc-puzzle-box_<version>_amd64.deb`, then start **BTC Puzzle Box** from the app menu.
 
+**Or with apt, so updates arrive with `apt upgrade`** (64-bit PCs; the repository always holds the latest release's `.deb`, signed with its own key, fingerprint
+`C742 091A F8F5 9972 681E BFF2 B49B 2E48 38D0 8DE8`):
+
+```bash
+sudo mkdir -p /etc/apt/keyrings
+sudo curl -fsSL https://btcpuzzlebox.github.io/btc-puzzle-box/apt/btc-puzzle-box.asc -o /etc/apt/keyrings/btc-puzzle-box.asc
+echo "deb [signed-by=/etc/apt/keyrings/btc-puzzle-box.asc] https://btcpuzzlebox.github.io/btc-puzzle-box/apt ./" | sudo tee /etc/apt/sources.list.d/btc-puzzle-box.list
+sudo apt update && sudo apt install btc-puzzle-box
+```
+
 ## First start
 
 1. Enter your payout address. Start refuses to run without a valid one and says why, right under the field.
