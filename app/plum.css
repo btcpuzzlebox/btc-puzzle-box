@@ -650,3 +650,5 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 /* the search record sits right above the live figures, not at the top of the page */
 .hero-map { padding-top: 0; padding-bottom: 24px; }
 .body { padding-top: 24px; }
+/* Closest call: the two notes wrap instead of being cut off (the card is narrow beside Devices) */
+.cc-body .cc-note { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; font-size: 13px; }
