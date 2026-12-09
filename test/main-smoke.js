@@ -123,13 +123,28 @@ const flatten = (items) => items.flatMap((i) => (i.submenu ? [i, ...flatten(i.su
   assert.match(win.opts.webPreferences.preload, /preload\.js$/);
   assert.deepEqual(st.gpuModes, [], 'no GPU mode with the native engine');
   await assert.rejects(async () => rec.handlers['app:gpu-diagnostics'](okSender), /WebGPU engine/);
-  assert.ok(labels.includes('Engine: native (CUDA)'));
+  assert.ok(labels.includes('Engine: native (CPU)'), 'the CPU worker alone: a computer with no GPU searches natively');
   for (const ch of ['native:info', 'native:start', 'native:stop', 'native:throttle']) assert.ok(rec.handlers[ch], ch);
 
   const good = { senderFrame: { url: `${origin}/?console=1` } };
   await assert.rejects(async () => rec.handlers['native:start']({ senderFrame: { url: 'https://evil.example/' } }, {}), /untrusted/);
   const info = await rec.handlers['native:info'](good);
   assert.match(info.selftest, /known-answer/);
+
+  // the CPU row: the only device here (no GPU worker), so it is on; the panel names it and counts it
+  const rows = await rec.handlers['native:gpus'](good);
+  assert.equal(rows.length, 1); assert.deepEqual([rows[0].index, rows[0].cpu, rows[0].enabled, rows[0].backend], [-1, true, true, 'cpu']);
+  {
+    const mkEl = (tag) => ({ tag, children: [], dataset: {}, options: [], textContent: '', className: '', classList: { toggle() {} }, append(...c) { this.children.push(...c); if (tag === 'select') this.options.push(...c); },
+      addEventListener() {}, setAttribute() {}, querySelector: () => null });
+    const list = mkEl('ul'), count = mkEl('span');
+    globalThis.document = { createElement: mkEl, activeElement: null };
+    const { initGpuPanel } = await import('../app/src/gpu-panel.js');
+    await initGpuPanel({ gpus: async () => rows, on: () => {} }, { hidden: true, querySelector: (q) => ({ '#gpu-list': list, '#gpu-note': mkEl('p'), '#gpu-count': count })[q] });
+    const text = list.children[0].children[0].children[0].children[1].textContent;
+    assert.match(text, new RegExp(`^CPU · .+ · ${rows[0].threads} threads?$`)); assert.equal(count.textContent, 'CPU');
+    delete globalThis.document;
+  }
 
   // claim-watch lines arrive through the page's log bridge: only warn/critical/success may notify, and only a lost race raises the window
   const http = require('node:http');

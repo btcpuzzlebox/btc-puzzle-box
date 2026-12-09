@@ -141,7 +141,7 @@ function createBenchControl({ useNative, engine, claimsBusy = () => false, smoot
     if (bench) throw new Error('A benchmark is already running.');
     if (pool.kind) throw new Error('Stop the search first: the benchmark needs the GPUs to itself.');
     if (claimsBusy()) throw new Error('A prize claim is in progress: the benchmark waits until it is done.');
-    const gpus = pool.gpuList().filter((g) => g.enabled && g.state === 'ready');
+    const gpus = pool.gpuList().filter((g) => g.enabled && g.state === 'ready' && !g.cpu);   // the CPU has no temperature to ease against
     if (!gpus.length) throw new Error('No GPU is ready.');
     const byIndex = new Map(gpus.map((g) => [g.index, g]));
     const target = smoother.target();
@@ -176,6 +176,7 @@ function createBenchControl({ useNative, engine, claimsBusy = () => false, smoot
     const inRun = s ? new Set(s.gpus.map((g) => g.index)) : null;
     const out = [];
     for (const g of pool.gpuList()) {
+      if (g.cpu) continue;
       if (inRun ? inRun.has(g.index) : (saved && saved.results && saved.results[g.key])) continue;
       const why = !g.enabled ? 'off' : g.state !== 'ready' ? 'not-ready' : saved && saved.results && !inRun ? 'new' : null;
       if (why) out.push({ name: g.name, why });

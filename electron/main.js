@@ -54,9 +54,11 @@ const findWorker = (name) => [path.join(process.resourcesPath || '', 'native', e
   .find((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } });
 const onlyBin = process.env.PUZZLEBOX_NATIVE_BIN && (() => { try { return fs.statSync(process.env.PUZZLEBOX_NATIVE_BIN).isFile(); } catch { return false; } })()
   ? process.env.PUZZLEBOX_NATIVE_BIN : null;
-const cudaBin = onlyBin ? (/vulkan/i.test(path.basename(onlyBin)) ? null : onlyBin) : findWorker('puzzlebox-cuda');
+const cudaBin = onlyBin ? (/vulkan|cpu/i.test(path.basename(onlyBin)) ? null : onlyBin) : findWorker('puzzlebox-cuda');
 const vulkanBin = onlyBin ? (/vulkan/i.test(path.basename(onlyBin)) ? onlyBin : null) : findWorker('puzzlebox-vulkan');
-const nativeBin = cudaBin || vulkanBin;
+// puzzlebox-cpu is the processor as a search device (CPU row of the GPU panel); a computer with no GPU worker searches with it alone
+const cpuBin = onlyBin ? (/cpu/i.test(path.basename(onlyBin)) ? onlyBin : null) : findWorker('puzzlebox-cpu');
+const nativeBin = cudaBin || vulkanBin || cpuBin;
 const ENGINES = ['auto', 'native', 'webgpu'];
 const engineCfg = ENGINES.includes(process.env.PUZZLEBOX_ENGINE) ? process.env.PUZZLEBOX_ENGINE
   : (ENGINES.includes(cfg.engine) ? cfg.engine : 'auto');
@@ -367,8 +369,8 @@ function onNativeFatal(msg) {
 async function startNativeEngine() {
   const extra = (process.env.PUZZLEBOX_NATIVE_ARGS || '').split(/\s+/).filter(Boolean);
   // one worker per enabled GPU; with one GPU this is exactly the single engine it always was
-  const devices = await discoverDevices({ cudaBin, vulkanBin });
-  console.log(`[PuzzleBox] GPUs: ${devices.map((d) => `${d.index} ${d.name} (${d.backend}${d.defaultEnabled === false ? ', off by default' : ''})`).join(', ')}`);
+  const devices = await discoverDevices({ cudaBin, vulkanBin, cpuBin, placeholder: engineCfg === 'auto' });   // auto: no GPU found -> the WebGPU fallback; Engine > Native: the CPU alone
+  console.log(`[PuzzleBox] Devices: ${devices.map((d) => `${d.index} ${d.name} (${d.backend}${d.cpu ? `, ${d.threads} threads` : ''}${d.defaultEnabled === false ? ', off by default' : ''})`).join(', ')}`);
   native.engine = new EnginePool({
     bin: nativeBin, args: extra, devices, settings: cfg.gpus || {},
     onSettings: (s) => { cfg.gpus = s; save(); },
@@ -765,7 +767,7 @@ function guardText() {
   if (held.includes('active')) return `Waiting: searches after ${w.awayMinutes} minutes with no keyboard or mouse use`;
   const hot = native.engine ? native.engine.gpuList().filter((g) => g.hold === 'heat') : [];
   if (!hot.length) return null;
-  return `Cooling down: ${hot.map((g) => `GPU ${g.index}${g.sensors && g.sensors.tempC != null ? ` at ${g.sensors.tempC} °C` : ''}`).join(', ')}`;
+  return `Cooling down: ${hot.map((g) => `${g.cpu ? 'CPU' : `GPU ${g.index}`}${g.sensors && g.sensors.tempC != null ? ` at ${g.sensors.tempC} °C` : ''}`).join(', ')}`;
 }
 
 // ---------------------------------------------------------------- settings (the Options tab)
@@ -909,7 +911,7 @@ function refresh() {
     ...(claimBusy ? [{ label: 'Stop retrying the prize claim…', click: giveUpClaims }] : []),
     ...(status.claim && status.claim.level !== 'info' ? [{ label: `Claim: ${status.claim.msg.slice(0, 70)}`, enabled: false }] : []),
     ...(status.gpu ? [{ label: `GPU: ${status.gpu.slice(0, 60)}`, enabled: false }] : []),
-    { label: `Engine: ${useNative ? `native (${[cudaBin && 'CUDA', vulkanBin && 'Vulkan'].filter(Boolean).join(' + ')})` : 'WebGPU (browser)'}`, enabled: false },
+    { label: `Engine: ${useNative ? `native (${[cudaBin && 'CUDA', vulkanBin && 'Vulkan', cpuBin && 'CPU'].filter(Boolean).join(' + ')})` : 'WebGPU (browser)'}`, enabled: false },
     ...(hasFoundKeys() ? [{ label: 'Show found key…', click: () => showFoundKeys().catch((e) => dialog.showErrorBox('BTC Puzzle Box: found key', e.message)) }] : []),
     { label: 'Vanity address search…', click: () => showVanityTab() },
     { label: drillRunning ? 'Claim drill: running…' : 'Run claim drill (offline check of the claim)', enabled: !drillRunning, click: () => startClaimDrill('tray') },

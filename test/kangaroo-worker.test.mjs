@@ -17,16 +17,18 @@ const hex = (v) => v.toString(16);
 const line = (Q, start, p, over = {}) => ["kangaroo", over.qx || Q[0].toString(16).padStart(64, "0"), over.qy || Q[1].toString(16).padStart(64, "0"),
   hex(start), hex(p.w), over.dp ?? p.dpBits, 100, ...(over.jumps || p.jumps.flat()).map(hex)].join(" ");
 
-const worker = () => {
-  const w = spawn(BIN, ["--threads", "64"], { stdio: ["pipe", "pipe", "ignore"] });
+const worker = (extra = []) => {
+  const w = spawn(BIN, ["--threads", "64", ...extra], { stdio: ["pipe", "pipe", "ignore"] });
   let buf = ""; const subs = new Set();
   w.stdout.on("data", (d) => { buf += d; let i; while ((i = buf.indexOf("\n")) >= 0) { const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); for (const f of subs) f(m); } });
   const next = (pred, ms = 60000) => new Promise((res, rej) => { const t = setTimeout(() => { subs.delete(f); rej(new Error("timeout")); }, ms); const f = (m) => { if (pred(m)) { clearTimeout(t); subs.delete(f); res(m); } }; subs.add(f); });
   return { w, send: (l) => w.stdin.write(l + "\n"), on: (f) => { subs.add(f); return () => subs.delete(f); }, next, quit: () => { try { w.stdin.write("quit\n"); w.stdin.end(); } catch {} } };
 };
 
-test("the worker's walk finds a random key in a 36-bit range (checked by the reference store)", { skip: !have && "build native/build/puzzlebox-cpu first", timeout: 120000 }, async (t) => {
-  const W = worker(); t.after(() => W.quit());
+// The CPU build spreads its kangaroos over OS threads (--cpu-threads); the walk, the points and the key found are the same.
+for (const threads of [1, 4])
+test(`the worker's walk finds a random key in a 36-bit range (checked by the reference store), ${threads} CPU thread${threads > 1 ? "s" : ""}`, { skip: !have && "build native/build/puzzlebox-cpu first", timeout: 120000 }, async (t) => {
+  const W = worker(["--cpu-threads", String(threads)]); t.after(() => W.quit());
   await W.next((m) => m.ev === "ready");
   const start = 1n << 35n, end = (1n << 36n) - 1n;
   const k = start + BigInt("0x" + randomBytes(8).toString("hex")) % (end - start + 1n), Q = scalarMul(k);
@@ -125,11 +127,11 @@ test("bad kangaroo commands are refused; a stop ends the session", { skip: !have
 // One kangaroo, step by step, on the worker and in the reference: the low 64 bits of x, the packed walk state and the loop
 // slot after every step, then the full point and distance. Real tables, and tiny jumps (1..4) that loop all the time so
 // the 2-cycle, loop-escape and stuck rules all run.
-const trace = (params, steps) => {
+const trace = (params, steps, extra = []) => {
   const J = jumpTable(params), d0 = 0x123456789abn, k = { pt: scalarMul(d0), d: d0, st: initialState() };
   const two = (d) => (d < 0n ? (1n << 256n) + d : d).toString(16).padStart(64, "0");
   const input = [hex(k.pt[0]), hex(k.pt[1]), two(k.d), packState(k.st), hex(k.st.slot), steps, ...params.jumps.flat().map(hex)].join(" ");
-  const r = spawnSync(BIN, ["--ktrace"], { input: input + "\n", encoding: "utf8", maxBuffer: 1 << 26 });
+  const r = spawnSync(BIN, [...extra, "--ktrace"], { input: input + "\n", encoding: "utf8", maxBuffer: 1 << 26 });
   assert.equal(r.status, 0, r.stderr);
   const out = r.stdout.trim().split("\n"), seen = { stuck: 0, measure: 0, seek: 0, flag2: 0 };
   for (let s = 0; s < steps; s++) {
@@ -149,4 +151,14 @@ test("one kangaroo's walk on the worker is the reference walk, step by step (rea
   const tiny = { ...p, jumps: [0, 1, 2].map(() => Array.from({ length: K_JUMPS }, () => { s = (s * 6364136223846793005n + 1442695040888963407n) & ((1n << 64n) - 1n); return 1n + (s >> 61n) % 4n; })) };
   const loop = trace(tiny, 4000);
   assert.ok(loop.stuck > 0 && loop.measure > 0 && loop.seek > 0, `loops measured, sought and escaped: ${JSON.stringify(loop)}`);
+});
+test("one kangaroo's walk is the same with several CPU threads, and the threaded walk matches the single-threaded host walk", { skip: !have && "build first", timeout: 120000 }, () => {
+  const p = kangarooParams({ start: 1n << 35n, end: (1n << 36n) - 1n, kangaroos: 2048 });
+  assert.ok(trace(p, 500, ["--cpu-threads", "4"]).flag2 >= 0);
+  for (const n of ["1", "4"]) {
+    const r = spawnSync(BIN, ["--threads", "64", "--cpu-threads", n, "--kangtest", "2"], { encoding: "utf8", maxBuffer: 1 << 26 });
+    assert.equal(r.status, 0, r.stderr);
+    const m = JSON.parse(r.stdout.trim().split("\n").pop());
+    assert.ok(m.compared > 0 && m.mismatches === 0, `--cpu-threads ${n}: ${JSON.stringify(m)}`);
+  }
 });

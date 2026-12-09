@@ -209,7 +209,9 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 
 /* ---- GPU panel (native engine) ---- */
 #gpu-panel { margin-top: 18px; }
-#gpu-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+#cpu-list, #gpu-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.gpu-group > .telemetry-title { margin-top: 0; }   /* the CPU block and the GPUs block: two titled lists */
+.gpu-group:not([hidden]) ~ .gpu-group:not([hidden]) > .telemetry-title { margin-top: 18px; }
 .gpu-row { padding: 12px 14px; }
 .gpu-row.is-off { opacity: 0.6; }
 .gpu-head { display: flex; align-items: center; gap: 10px; }

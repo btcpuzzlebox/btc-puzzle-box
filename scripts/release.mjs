@@ -33,7 +33,8 @@ export const IDENTITY = { name: "BTC Puzzle Box", email: "btcpuzzlebox@proton.me
 
 // built by the Windows CUDA worker job (GitHub Actions), not in git: copied into the release checkout
 // (the AMD sensor helper too: without it AMD GPUs on Windows get no temperature, so Smooth mode cannot ease them)
-export const WIN_WORKERS = ["puzzlebox-cuda.exe", "puzzlebox-vulkan.exe", "puzzlebox-amdsensors.exe"];
+// (puzzlebox-cpu.exe is the portable CPU build: the processor as a search device, and the only one on a computer with no GPU)
+export const WIN_WORKERS = ["puzzlebox-cuda.exe", "puzzlebox-vulkan.exe", "puzzlebox-cpu.exe", "puzzlebox-amdsensors.exe"];
 
 const cmp = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
 

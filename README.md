@@ -262,7 +262,8 @@ Build it on Ubuntu with `npm run dist:win`: `dist/btc-puzzle-box-<version>-win-x
 (`sudo apt install wine64`).
 
 **Native engines on Windows:** the GitHub Actions job *Windows CUDA worker* builds `puzzlebox-cuda.exe` (NVIDIA) and
-`puzzlebox-vulkan.exe` (AMD and Intel GPUs) with MSVC and runs the worker's tests on an MSVC build. Put both files in
+`puzzlebox-vulkan.exe` (AMD and Intel GPUs) with MSVC, and the portable `puzzlebox-cpu.exe` (the CPU row of the GPU panel,
+the only device on a computer with no GPU), and runs the worker's tests on an MSVC build. Put the files in
 `native/build/` before building the Windows packages and they include the native engines (and vanity search, CUDA
 only); without them the app shows only the GPU WebGPU picks, and an AMD GPU is missing from the GPU list. Windows uses a portable 128-bit type
 in the worker (`native/src/u128.h`), about a quarter slower than Linux's; `make test U128=struct` runs the whole worker

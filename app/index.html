@@ -307,8 +307,14 @@
 
     <!-- GPU panel (desktop app with the native engine only): every GPU searches; switch each on or off and set its duty. -->
     <section id="gpu-panel" aria-labelledby="gpu-panel-title" hidden>
-      <div class="telemetry-title"><span id="gpu-panel-title">GPUs</span><span id="gpu-count" class="tt-brand"></span></div>
-      <ul id="gpu-list"></ul>
+      <div id="cpu-group" class="gpu-group" hidden>
+        <div class="telemetry-title"><span id="cpu-panel-title">CPU</span></div>
+        <ul id="cpu-list"></ul>
+      </div>
+      <div id="gpu-group" class="gpu-group">
+        <div class="telemetry-title"><span id="gpu-panel-title">GPUs</span><span id="gpu-count" class="tt-brand"></span></div>
+        <ul id="gpu-list"></ul>
+      </div>
       <p id="gpu-note" class="field-help" role="status" aria-live="polite"></p>
     </section>
   </div>

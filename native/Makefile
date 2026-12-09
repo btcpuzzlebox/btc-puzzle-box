@@ -1,6 +1,7 @@
 # Native worker build.
 #   make            GPU worker  -> build/puzzlebox-cuda   (needs the CUDA toolkit: nvcc)
-#   make cpu        CPU reference worker -> build/puzzlebox-cpu (no GPU/CUDA needed; for tests)
+#   make cpu        CPU worker -> build/puzzlebox-cpu (no GPU/CUDA needed; the tests' worker, and the release's: the processor as a search
+#                   device, --cpu-threads N. Portable x86-64: -O2 and no -march, so it runs on any 64-bit PC)
 #   make vulkan     Vulkan worker for AMD and Intel GPUs -> build/puzzlebox-vulkan (needs glslang-tools, spirv-tools and
 #                   libvulkan-dev; the shaders in vulkan/ are compiled to SPIR-V and embedded in the binary)
 #   make vktest     on every Vulkan GPU: the GPU-vs-CPU differential test, then the self-test (VKALLOW_CPU=1 adds llvmpipe)

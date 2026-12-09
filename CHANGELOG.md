@@ -6,6 +6,13 @@ the version number.
 
 ## Unreleased
 
+- **CPU as a search device**: the GPU panel gets a CPU row above the GPUs. Switch it on and the processor searches the
+  puzzle too, alongside any GPUs (scan and kangaroo puzzles; the vanity search stays CUDA only). It is off while a GPU is
+  there, and on when there is none, so a computer with no usable GPU now searches natively instead of falling back to the
+  browser's WebGPU. It runs the logical cores less one, takes the same GPU load, Smooth mode and battery and hours holds as a
+  GPU, and has no temperature reading. A hit it finds gets the same independent re-check as a GPU's. It is slow next to a
+  GPU; saved GPU settings are unchanged. The release includes the new portable `puzzlebox-cpu` worker (plain x86-64, no
+  AVX2 tuning).
 - **Closest call, live key stream, more achievements** (native engine, scan puzzles): under the search record the app
   shows the checked key whose address came nearest the puzzle's, in matching leading bits out of 160, with its key
   (Copy), its address and when it was found. The worker and then the page each check it before it is kept, and it is

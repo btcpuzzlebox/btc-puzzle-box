@@ -300,6 +300,163 @@ test('vanity with only Vulkan GPUs says it needs an NVIDIA GPU', async () => {
   assert.equal(pool.kind, null);
 });
 
+// ---- the CPU as a search device: first in the list, index -1, settings under "cpu", off beside a GPU
+const CPU = { index: 0, name: 'Ryzen 9 7940HS', memMB: 0, pci: '', cpu: true, cores: 16, vendor: 'cpu' };
+const cpuList = (byBin) => lists({ cpu: [CPU], ...byBin });
+const mkd = async (devs, opts = {}) => {   // a pool of fake engines over discovered devices, keyed by pool index
+  const engines = {};
+  const pool = new EnginePool({ devices: devs, settings: opts.settings || {}, statsEveryMs: 0, log: () => {}, onSettings: opts.onSettings,
+    makeEngine: (d) => { const e = new FakeEngine(d); engines[d.index] = e; return e; } });
+  const events = []; pool.on('event', (m, k) => events.push({ m, k }));
+  return { pool, engines, events };
+};
+test('discovery: the CPU is first with the reserved index -1; the GPUs keep their indices; off beside a GPU', async () => {
+  const d = await discoverDevices({ cudaBin: 'cuda', vulkanBin: 'vk', cpuBin: 'cpu', list: cpuList({ cuda: [RTX], vk: VK }) });
+  assert.deepEqual(d.map((x) => [x.index, x.key || String(x.index), x.backend]), [[-1, 'cpu', 'cpu'], [0, '0', 'cuda'], [1, 'vulkan-0', 'vulkan']]);
+  assert.deepEqual([d[0].cpu, d[0].bin, d[0].name, d[0].threads, d[0].defaultEnabled], [true, 'cpu', 'Ryzen 9 7940HS', 15, false], 'logical cores less one');
+  assert.equal(d[1].defaultEnabled, undefined); assert.equal(d[2].defaultEnabled, false, 'the iGPU rule ignores the CPU');
+  const same = await discoverDevices({ cudaBin: 'cuda', vulkanBin: 'vk', list: lists({ cuda: [RTX], vk: VK }) });
+  assert.deepEqual(d.slice(1).map((x) => [x.index, x.name, x.backend]), same.map((x) => [x.index, x.name, x.backend]), 'GPU indices do not shift when a CPU is added');
+});
+test('discovery: with only a CPU worker, or no GPU found and no placeholder, the CPU is the only device and is on', async () => {
+  for (const o of [{ cpuBin: 'cpu' }, { cudaBin: 'cuda', vulkanBin: 'vk', cpuBin: 'cpu', placeholder: false }]) {
+    const d = await discoverDevices({ ...o, list: cpuList({}) });
+    assert.deepEqual(d.map((x) => [x.index, x.backend, x.defaultEnabled]), [[-1, 'cpu', true]], 'no GPU placeholder next to a working CPU');
+  }
+});
+test('discovery: GPU workers that list nothing keep the failing GPU stand-in by default, so auto mode falls back to WebGPU', async () => {
+  const d = await discoverDevices({ cudaBin: 'cuda', vulkanBin: 'vk', cpuBin: 'cpu', list: cpuList({}) });
+  assert.deepEqual(d.map((x) => [x.index, x.backend, x.defaultEnabled]), [[-1, 'cpu', false], [0, 'cuda', undefined]], 'the CPU is off; the stand-in GPU fails and triggers the fallback');
+  const t = await mkd(d); await t.pool.start(); await tick();
+  assert.equal(t.pool.gpus[0].enabled, false); assert.equal(t.pool.gpus[1].enabled, true);
+  t.engines[0].say({ ev: 'fatal', msg: 'no CUDA device', permanent: true });
+  assert.equal(t.events.filter((e) => e.m.permanent).length, 1, 'every enabled device failed: a permanent fatal');
+});
+test('discovery: at least one CPU thread, and a plain "CPU" name when the worker gives none', async () => {
+  const one = await discoverDevices({ cpuBin: 'cpu', list: lists({ cpu: [{ ...CPU, cores: 1 }] }) });
+  assert.equal(one[0].threads, 1, 'at least one thread');
+  assert.equal((await discoverDevices({ cpuBin: 'cpu', list: lists({}) }))[0].name, 'CPU', 'a worker that cannot name the processor: "CPU"');
+});
+test('the CPU: saved settings live under "cpu", the pool starts only what is on, a saved choice wins', async () => {
+  const devs = await discoverDevices({ cudaBin: 'cuda', cpuBin: 'cpu', list: cpuList({ cuda: [RTX] }) });
+  const saved = [];
+  const a = await mkd(devs, { onSettings: (s) => saved.push(s), settings: { 0: { enabled: true, duty: 50 } } });
+  assert.deepEqual(a.pool.gpus.map((g) => [g.index, g.enabled]), [[-1, false], [0, true]]);
+  await a.pool.start(); await tick();
+  assert.deepEqual(Object.keys(a.engines).map(Number), [0], 'the CPU worker is not started while it is off');
+  a.pool.configure(-1, { enabled: true, duty: 25 });
+  assert.deepEqual(saved.at(-1), { cpu: { enabled: true, duty: 25 }, 0: { enabled: true, duty: 50 } });
+  assert.ok(a.engines[-1], 'switching it on starts its worker');
+  const b = await mkd(devs, { settings: { cpu: { enabled: true }, 0: { enabled: false } } });
+  assert.deepEqual(b.pool.gpus.map((g) => g.enabled), [true, false], 'saved settings win over the default');
+  const alone = await mkd(await discoverDevices({ cpuBin: 'cpu', list: cpuList({}) }));
+  assert.equal(alone.pool.gpus[0].enabled, true, 'on when it is the only device');
+  assert.throws(() => { const c = alone.pool; c.configure(-1, { enabled: false }); }, /must stay enabled/);
+});
+test('the CPU worker is started with --cpu-threads and no --device', async () => {
+  const devs = await discoverDevices({ cudaBin: 'cuda', cpuBin: 'cpu', list: cpuList({ cuda: [RTX] }) });
+  const pool = new EnginePool({ bin: 'x', args: ['--threads', '8'], devices: devs, statsEveryMs: 0, log: () => {} });
+  const args = (d) => pool.makeEngine(d).args;
+  assert.deepEqual(args(devs[0]), ['--threads', '8', '--cpu-threads', '15']);
+  assert.deepEqual(args(devs[1]), ['--threads', '8', '--device', '0']);
+});
+test('the CPU takes part in puzzle scans and kangaroo searches, sits out vanity, and is listed with cpu: true and its threads', async () => {
+  const devs = await discoverDevices({ cudaBin: 'cuda', cpuBin: 'cpu', list: cpuList({ cuda: [RTX] }) });
+  const { pool, engines, events } = await mkd(devs, { settings: { cpu: { enabled: true } } });
+  await pool.start(); await tick();
+  const l = pool.gpuList();
+  assert.deepEqual(l.map((x) => [x.index, x.key, x.cpu, x.vanity, x.threads]), [[-1, 'cpu', true, false, 15], [0, '0', false, true, undefined]]);
+  assert.match((await pool.whenReady()).gpu, /^CPU \+ 1 GPU: Ryzen 9 7940HS, RTX 4050/);
+  pool.startSearch(P);
+  assert.deepEqual([starts(engines[-1]), starts(engines[0])], [1, 1]);
+  engines[-1].say({ ev: 'progress', total: '100', rate: 10 });
+  assert.equal(events.filter((e) => e.m.ev === 'progress').at(-1).m.gpu, -1);
+  pool.stopSearch(); engines[-1].say({ ev: 'stopped', reason: 'stop' }); engines[0].say({ ev: 'stopped', reason: 'stop' });
+  pool.startKangaroo(KP);
+  assert.equal(engines[-1].calls.filter((c) => c[0] === 'kangaroo').length, 1, 'the CPU walks kangaroos too');
+  assert.deepEqual(pool.kangaroosPerGpu().map((k) => k.index).sort(), [-1, 0]);
+  pool.stopSearch(); engines[-1].say({ ev: 'stopped', reason: 'stop' }); engines[0].say({ ev: 'stopped', reason: 'stop' });
+  pool.startVanity({ mode: 1, windows: [{ lo: '00'.repeat(20), hi: '00' + 'ff'.repeat(19) }], residues: [], sufMod: '0', want: 1 }, 100);
+  assert.deepEqual([engines[-1].calls.some((c) => c[0] === 'vanity'), engines[0].calls.some((c) => c[0] === 'vanity')], [false, true]);
+  const v = pool.gpuList();
+  assert.deepEqual([v[0].sitsOut, v[1].sitsOut], [true, false]);
+});
+test('the CPU follows load, Smooth mode and the power guard like a GPU; it has no heat reading and no slowdown hint', async () => {
+  const devs = await discoverDevices({ cudaBin: 'cuda', cpuBin: 'cpu', list: cpuList({ cuda: [RTX] }) });
+  const { pool, engines } = await mkd(devs, { settings: { cpu: { enabled: true } } });
+  await pool.start(); await tick();
+  pool.setThrottle(60);
+  assert.equal(engines[-1].duty, 60, 'the default load');
+  pool.configure(-1, { duty: 30 });
+  assert.equal(engines[-1].duty, 30);
+  pool.setSmooth({ [-1]: 20 });
+  assert.equal(engines[-1].duty, 20); assert.equal(pool.gpuList()[0].load, 20);
+  pool.startSearch(P);
+  pool.setHolds({ [-1]: 'battery', 0: 'battery' });
+  assert.deepEqual([engines[-1].calls.at(-1)[0], pool.gpuList()[0].hold], ['stop', 'battery']);
+  pool.setHolds({ [-1]: null, 0: null });
+  assert.equal(starts(engines[-1]), 2, 'rejoins when the hold lifts');
+  pool.setSensors({ '00000000:01:00.0': { tempC: 90, reasons: 0x20, others: [] } });
+  const l = pool.gpuList();
+  assert.deepEqual([l[0].sensors, l[0].slow, l[1].sensors && l[1].sensors.tempC], [null, [], 90], 'sensors reach the GPU only');
+});
+test('the CPU failing does not stop the GPUs, a GPU failing does not stop the CPU; "every GPU failed" needs every enabled device down', async () => {
+  const devs = await discoverDevices({ cudaBin: 'cuda', cpuBin: 'cpu', list: cpuList({ cuda: [RTX, { ...RTX, index: 1, name: 'RTX B' }] }) });
+  // the CPU dies, the GPUs go on
+  let t = await mkd(devs, { settings: { cpu: { enabled: true } } });
+  await t.pool.start(); await tick(); t.pool.startSearch(P);
+  t.engines[-1].say({ ev: 'fatal', msg: 'self-test failed', permanent: true });
+  assert.match(t.events.at(-1).m.msg, /^CPU \(Ryzen 9 7940HS\) stopped working.*GPUs carry on/);
+  const row = t.pool.gpuList()[0]; assert.deepEqual([row.state, row.error], ['failed', 'self-test failed']);
+  assert.ok(!t.events.some((e) => e.m.permanent && e.m.ev === 'fatal'));
+  // a GPU dies, the CPU goes on; both GPUs dead with the CPU on: still no permanent failure
+  t = await mkd(devs, { settings: { cpu: { enabled: true } } });
+  await t.pool.start(); await tick(); t.pool.startSearch(P);
+  t.engines[0].say({ ev: 'fatal', msg: 'driver gone', permanent: true });
+  t.engines[1].say({ ev: 'fatal', msg: 'driver gone', permanent: true });
+  assert.ok(!t.events.some((e) => e.m.permanent && e.m.ev === 'fatal'), 'the CPU searches on');
+  t.engines[-1].say({ ev: 'fatal', msg: 'cpu worker crashed', permanent: true });
+  const f = t.events.filter((e) => e.m.ev === 'fatal' && e.m.permanent);
+  assert.equal(f.length, 1); assert.match(f[0].m.msg, /every GPU failed \(CPU: cpu worker crashed; 0: driver gone; 1: driver gone\)/);
+  // the CPU is off: every GPU failing is the whole failure
+  t = await mkd(devs);
+  await t.pool.start(); await tick();
+  t.engines[0].say({ ev: 'fatal', msg: 'x', permanent: true }); t.engines[1].say({ ev: 'fatal', msg: 'y', permanent: true });
+  assert.match(t.events.filter((e) => e.m.permanent).at(-1).m.msg, /every GPU failed \(CPU: disabled; 0: x; 1: y\)/);
+  // a CPU alone that fails reports its own message
+  t = await mkd(await discoverDevices({ cpuBin: 'cpu', list: cpuList({}) }));
+  await t.pool.start(); await tick();
+  t.engines[-1].say({ ev: 'fatal', msg: 'missing', permanent: true });
+  assert.equal(t.events.filter((e) => e.m.permanent).at(-1).m.msg, 'missing');
+  // event messages say CPU, not "GPU -1"
+  t = await mkd(devs, { settings: { cpu: { enabled: true } } }); await t.pool.start(); await tick();
+  t.engines[-1].say({ ev: 'error', msg: 'oops' });
+  assert.equal(t.events.at(-1).m.msg, 'CPU: oops');
+});
+test('GPU panel: the CPU is its own block above the GPUs block, "CPU · model · N threads", and the GPUs header counts GPUs only', async () => {
+  const mkEl = (tag) => { const e = { tag, children: [], dataset: {}, options: [], textContent: '', className: '', attrs: {}, classList: { toggle() {}, add() {}, remove() {} },
+    append(...c) { this.children.push(...c); if (tag === 'select') this.options.push(...c); }, addEventListener() {}, setAttribute(k, v) { this.attrs[k] = v; }, querySelector: () => null }; return e; };
+  const list = mkEl('ul'), cpuUl = mkEl('ul'), note = mkEl('p'), count = mkEl('span'), cpuGroup = { hidden: true }, gpuGroup = { hidden: true };
+  const root = { hidden: true, querySelector: (q) => ({ '#gpu-list': list, '#cpu-list': cpuUl, '#cpu-group': cpuGroup, '#gpu-group': gpuGroup, '#gpu-note': note, '#gpu-count': count })[q] };
+  globalThis.document = { createElement: mkEl, activeElement: null };
+  const { initGpuPanel, countText, rowName } = await import('../app/src/gpu-panel.js');
+  const gpu = (i, o = {}) => ({ index: i, name: `GPU ${i}`, enabled: true, duty: 100, dutyOwn: false, state: 'ready', running: false, rate: 0, total: '0', sensors: null, ...o });
+  const cpu = { index: -1, name: 'Ryzen 9 7940HS', cpu: true, threads: 15, enabled: false, duty: 100, dutyOwn: false, state: 'disabled', running: false, rate: 0, total: '0', sensors: null };
+  const panel = await initGpuPanel({ gpus: async () => [gpu(0), gpu(1, { backend: 'vulkan' }), cpu], on: () => {} }, root);
+  const nameOf = (r) => r.children[0].children[0].children[1].textContent;
+  assert.deepEqual(cpuUl.children.map(nameOf), ['CPU · Ryzen 9 7940HS · 15 threads'], 'the CPU row is in the CPU block');
+  assert.deepEqual(list.children.map(nameOf), ['0 · GPU 0', '1 · GPU 1 · Vulkan'], 'the GPU rows are in the GPUs block');
+  assert.deepEqual([cpuGroup.hidden, gpuGroup.hidden], [false, false]);
+  const head = cpuUl.children[0].children[0], box = head.children[0].children[0];
+  assert.equal(box.attrs['aria-label'], 'Use CPU'); assert.equal(head.children[2].attrs['aria-label'], 'CPU load');
+  assert.equal(count.textContent, '2 GPUs');
+  assert.deepEqual([countText([cpu]), countText([gpu(0), gpu(1)]), countText([gpu(0)])], ['', '2 GPUs', '1 GPU']);
+  assert.equal(rowName({ ...cpu, threads: 1 }), 'CPU · Ryzen 9 7940HS · 1 thread');
+  panel.render([cpu, gpu(0), gpu(1, { sitsOut: true, state: 'ready' })].map((g) => (g.cpu ? { ...g, enabled: true, state: 'ready', sitsOut: true } : g)));
+  assert.equal(cpuUl.children[0].children[0].children[1].textContent, 'Idle: vanity is CUDA only');
+  delete globalThis.document;
+});
+
 // a fake /sys/bus/pci/devices: { path: contents } for files, { path: [names] } for directories
 const fakeFs = (tree) => ({
   readFileSync: (f) => { if (typeof tree[f] !== 'string') throw new Error('ENOENT'); return tree[f]; },
@@ -383,8 +540,8 @@ test('a puzzle scan is still stopped by a hold and started again after it (nothi
 const BIN = path.join(__dirname, '..', 'native', 'build', 'puzzlebox-cpu');
 test('two REAL CPU workers as two "GPUs": both search, the hit is found and the other worker stops', { skip: !fs.existsSync(BIN) && 'build first', timeout: 120000 }, async (t) => {
   const devs = await listDevices(BIN);
-  assert.equal(devs[0].name, 'CPU reference');
-  const pool = new EnginePool({ bin: BIN, args: ['--threads', '8', '--chunk-batches', '2'], devices: [{ ...devs[0], index: 0 }, { ...devs[0], index: 1, name: 'CPU reference 2' }], log: () => {}, statsEveryMs: 0 });
+  assert.ok(devs[0].cpu === true && devs[0].name && devs[0].cores >= 1 && devs[0].vendor === 'cpu', JSON.stringify(devs[0]));
+  const pool = new EnginePool({ bin: BIN, args: ['--threads', '8', '--chunk-batches', '2'], devices: [{ ...devs[0], cpu: false, index: 0 }, { ...devs[0], cpu: false, index: 1, name: 'CPU worker 2' }], log: () => {}, statsEveryMs: 0 });
   t.after(() => pool.shutdown());   // even when an assertion fails: never leave worker processes behind
   await pool.start();
   for (let i = 0; i < 600 && !pool.gpuList().every((g) => g.state === 'ready'); i++) await new Promise((r) => setTimeout(r, 100));   // both self-tests done

@@ -24,7 +24,13 @@ _Avoid_: Puzzle wallet, target (alone, when the payout address is also in view)
 
 **GPU load**:
 The share of time a GPU spends searching. The app has a default GPU load (set in Options); a GPU can have its own instead.
+The CPU row of the GPU panel takes it too.
 _Avoid_: Duty, GPU usage, throttle (on screen)
+
+**CPU search**:
+The processor searching the puzzle alongside the GPUs, switched on in the CPU row at the top of the GPU panel. It is off by
+default when a GPU is there and on when there is none. Scan and kangaroo puzzles only: it sits out the vanity search.
+_Avoid_: CPU mining, CPU mode
 
 ### Claiming a prize
 

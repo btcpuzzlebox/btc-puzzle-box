@@ -8,8 +8,8 @@ BIN = sys.argv[1] if len(sys.argv) > 1 else './worker_cpu'
 ARGS = ['--threads', '8', '--chunk-batches', '2']
 
 class W:
-    def __init__(self):
-        self.p = subprocess.Popen([BIN] + ARGS, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+    def __init__(self, extra=()):
+        self.p = subprocess.Popen([BIN] + ARGS + list(extra), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
         self.q = queue.Queue()
         threading.Thread(target=self._rd, daemon=True).start()
     def _rd(self):
@@ -27,7 +27,7 @@ class W:
 
 ok = lambda c, msg: (print(('PASS ' if c else 'FAIL ') + msg), None if c else sys.exit(1))
 w = W()
-r = w.wait('ready'); ok(r['engine'] in ('cpu', 'cuda') and 'known-answer' in r['selftest'], f"ready: {r['gpu']} / {r['selftest']}")
+r = w.wait('ready'); ENGINE = r['engine']; ok(r['engine'] in ('cpu', 'cuda') and 'known-answer' in r['selftest'], f"ready: {r['gpu']} / {r['selftest']}")
 
 key = 0x6ff95d5675a4be277e
 pkh = hash160(key).hex()
@@ -145,4 +145,17 @@ w.wait('stopped', 10)
 # parent exit (stdin closed) must terminate the worker even mid-search
 w.send(f"start {key-5000:x} {key+5000:x} {other} 100"); w.wait('progress', 30)
 w.p.stdin.close(); rc = w.p.wait(timeout=15); ok(rc == 0, f'worker exits when parent closes stdin (rc={rc})')
+
+# ---- CPU build only: --list-devices, and --cpu-threads must not change a single result
+if ENGINE == 'cpu':
+    d = json.loads(subprocess.run([BIN, '--list-devices'], capture_output=True, text=True, timeout=30).stdout)['devices']
+    ok(len(d) == 1 and d[0]['cpu'] is True and d[0]['vendor'] == 'cpu' and d[0]['name'] and d[0]['cores'] >= 1, f"--list-devices: one CPU device ({d[0]['name']}, {d[0]['cores']} cores)")
+    near = pkh[:-2] + f"{int(pkh[-2:], 16) ^ 0xff:02x}"   # the planted key matches all but the last 8 bits: a closest call of 152 bits or more
+    def cpu_run(n):
+        x = W(['--cpu-threads', str(n)]); rd = x.wait('ready'); ok(rd['engine'] == 'cpu', f'cpu worker ready with --cpu-threads {n}')
+        x.send(f"start {key-5000:x} {key+5000:x} {pkh} 100"); hit = x.wait('hit', 120); x.wait('stopped', 20)
+        x.send(f"start {key-5000:x} {key+5000:x} {near} 100"); cc = x.wait('cc', 120); x.send('stop'); x.wait('stopped', 20)
+        x.p.stdin.close(); x.p.wait(timeout=15); return hit['priv'], (cc['priv'], cc['bits'])
+    one, four = cpu_run(1), cpu_run(4)
+    ok(int(one[0], 16) == key and one == four, f'--cpu-threads 1 and 4: same hit and same closest call ({one[1]})')
 print('ALL PROTOCOL TESTS PASSED')

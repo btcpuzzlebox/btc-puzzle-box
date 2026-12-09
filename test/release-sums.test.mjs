@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { writeSums, releaseFiles } from "../scripts/release-sums.mjs";
+import { WIN_WORKERS } from "../scripts/release.mjs";
 
 const dist = () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "kp-dist-"));
@@ -47,4 +48,12 @@ test("without --sign, a signature left from an earlier run is removed (it would 
   writeSums({ dir: d, version: "9.1.0", out: (l) => lines.push(l) });
   assert.ok(!fs.existsSync(path.join(d, "SHA256SUMS.asc")));
   assert.ok(lines.some((l) => /removed SHA256SUMS\.asc/.test(l)));
+});
+
+test("the portable CPU worker ships in the Windows package, next to the GPU workers", () => {
+  assert.ok(WIN_WORKERS.includes("puzzlebox-cpu.exe"));
+  assert.ok(WIN_WORKERS.includes("puzzlebox-cuda.exe") && WIN_WORKERS.includes("puzzlebox-vulkan.exe"));
+  const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).build;
+  assert.ok(pkg.win.extraResources[0].filter.includes("puzzlebox-cpu.exe"));
+  assert.ok(pkg.linux.extraResources[0].filter.includes("puzzlebox-cpu"));
 });

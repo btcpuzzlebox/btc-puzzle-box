@@ -136,6 +136,16 @@ memory and PCI bus id).
   random, so nothing needs splitting). Progress and speed are summed; the first hit stops the other GPUs.
 - Vanity search: every enabled GPU searches; the pool stops them all once the requested number of keys is found.
 - A GPU that fails for good (self-test, driver) is taken out and the others carry on.
+- The CPU is one more device in the pool, listed first in the GPU panel: `puzzlebox-cpu`, the portable x86-64 CPU build
+  (`make -C native cpu`, `-O2`, no `-march`), runs `--cpu-threads N` OS threads (default: logical cores less one, at least
+  one). Its loops over "GPU threads" are cut into contiguous slices, one per thread, and their hits, closest call and
+  distinguished points are merged in slice order, so the result is the same whatever N is. `--list-devices` on it gives
+  the processor's model name (`/proc/cpuinfo`, or the registry on Windows), `cores`, `"vendor":"cpu"` and `"cpu":true`.
+  The pool gives it the reserved index -1 and the settings key `cpu` (GPU indices and saved GPU settings do not change);
+  it is off by default beside a GPU and on when it is the only device. It takes part in puzzle scans and kangaroo searches,
+  sits out the vanity search, follows load, Smooth mode and the battery and hours holds, and has no temperature, so no
+  heat hold. A hit it finds gets the same re-check as a GPU hit. `PUZZLEBOX_NATIVE_BIN` naming a worker whose file name
+  contains "cpu" uses it alone.
 - The GPU panel on the puzzle page shows each GPU's speed, keys checked and temperature, load and power (matched by PCI
   bus id): from `nvidia-smi` for NVIDIA GPUs, and on Linux from the amdgpu driver's files for AMD GPUs on the Vulkan
   worker (`/sys/bus/pci/devices/<pci>/hwmon`, `gpu_busy_percent`; `--list-devices` gives each Vulkan GPU's PCI address).

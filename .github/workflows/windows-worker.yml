@@ -1,5 +1,6 @@
-# Builds the native workers for Windows with MSVC: CUDA (native/build/puzzlebox-cuda.exe, NVIDIA GPUs) and Vulkan
-# (native/build/puzzlebox-vulkan.exe, AMD and Intel GPUs), and runs the field-math and protocol tests on an MSVC CPU
+# Builds the native workers for Windows with MSVC: CUDA (native/build/puzzlebox-cuda.exe, NVIDIA GPUs), Vulkan
+# (native/build/puzzlebox-vulkan.exe, AMD and Intel GPUs) and the portable CPU worker (native/build/puzzlebox-cpu.exe, plain
+# x86-64, no /arch: the processor as a search device), and runs the field-math and protocol tests on an MSVC CPU
 # build (it uses the Windows 128-bit type, native/src/u128.h). GitHub's runners have no GPU, so the workers' GPU
 # self-tests run on a real Windows PC.
 # The Vulkan shaders are compiled to SPIR-V on Ubuntu (glslang-tools, spirv-tools) and handed to the Windows job as
@@ -89,6 +90,11 @@ jobs:
         with:
           name: puzzlebox-cuda-windows
           path: native/build/puzzlebox-cuda.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v5
+        with:
+          name: puzzlebox-cpu-windows
+          path: native/build/puzzlebox-cpu.exe
           if-no-files-found: error
       - uses: actions/upload-artifact@v5
         with:
