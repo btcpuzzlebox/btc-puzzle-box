@@ -1096,6 +1096,7 @@ const wireSearch = () => {
     startBtn.textContent = "Searching…";
     startBtn.classList.add("searching");
     if (document.activeElement === startBtn) stopBtn.focus();   // one button slot: Start gives way to Stop, so keyboard focus follows it
+    $("user-payout-address").disabled = true;   // the address used at Start is the one the claim uses: no editing it mid-search
 
     // Successful use: search is running and the user provided a valid payout
     // address. Don't surface the install CTA the instant cracking starts — it
@@ -1263,6 +1264,7 @@ const wireSearch = () => {
       startBtn.textContent = idleLabel;
       startBtn.classList.remove("searching");
       if (refocusStart) startBtn.focus();
+      $("user-payout-address").disabled = false;
       const elapsed = ((performance.now() - startTs) / 1000).toFixed(1);
       console.log(`search loop ended after ${elapsed}s`);
       terminalLog(`search loop ended after ${elapsed}s`);

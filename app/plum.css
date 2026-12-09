@@ -661,10 +661,9 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .pay-row .actions > button { grid-area: 1 / 1; }   /* one button slot: Start search while idle, Stop while searching */
 .pay-row #start-search.searching, .pay-row #stop-search:disabled { display: none; }
 .pay-row .btn-primary { flex: none; min-width: 156px; height: 48px; padding: 0 20px; }
-.pay-row .btn-secondary { min-width: 156px; height: 48px; padding: 0 20px; font-size: 16px; font-weight: 700; border-color: var(--text); }
+.pay-row .btn-secondary { min-width: 156px; height: 48px; padding: 0 20px; font-size: 16px; font-weight: 700; background: var(--accent); border-color: var(--accent); color: var(--ink); }
+.pay-row .btn-secondary:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); filter: brightness(1.07); }
 @media (max-width: 760px) { .pay-row { flex-wrap: wrap; } .pay-row .actions { flex: 1 1 100%; } .pay-row .btn-primary { flex: 1 1 auto; } }
-/* the Live strip gets its own title, so it reads as a different block from the record above it */
-.live-wide > .live-title { grid-column: 1 / -1; margin: 8px 0 -12px; font: 700 16px/1.2 var(--font-body); color: var(--text); }
 /* Closest call and Devices: same height; the notes sit at the bottom of Closest call */
 .live-col > .live-card { height: 100%; }
 .cc-panel { display: flex; flex-direction: column; }
@@ -676,3 +675,6 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .gpu-row:has(.gpu-state[data-state="searching"]) .gpu-rate { font-size: 15px; }
 .gpu-row.is-off { opacity: 0.5; }
 .gpu-row.is-off .gpu-name { font-weight: 600; }
+/* the payout address is locked while a search runs */
+.input-wrap:has(input:disabled) { opacity: 0.6; }
+.input-wrap input:disabled { cursor: not-allowed; }
