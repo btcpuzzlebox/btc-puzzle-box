@@ -43,7 +43,7 @@ struct SearchConsts {
   fe kg_x[KG_ENTRIES], kg_y[KG_ENTRIES];
   fe off_x[OFF_BITS], off_y[OFF_BITS];   // (2^b * S) * G, used to place thread t's start point
   u32 target[5];                          // hash160, little-endian words
-  u32 cc_min;                             // closest call: a key is reported from this many matching leading bits on (session best + 1, at least CC_FLOOR)
+  u32 cc_min;                             // closest call: a key is reported from this many matching leading bits on (the session's CC_KEEP-th best + 1 once it has that many, at least CC_FLOOR)
   // vanity mode only (never read by the puzzle kernel):
   u32 plo[MAX_WIN][5], phi[MAX_WIN][5];   // prefix windows on hash160 (any one matches), big-endian words (word 0 most significant)
   u32 nwin, nres;
@@ -59,7 +59,8 @@ struct HitRec { u32 tid; u32 pad; u64 off; };   // off = key offset inside the t
 // The launch's closest call, kept next to the hits: the best bit count any key reached, and (when two threads raced) the
 // tid/off of one of them. The host recomputes the count from the key, so a torn pair is dropped, never believed.
 struct CcRec { u32 bits, tid; u64 off; };
-#define CC_FLOOR 24    // fewer matching bits than this is never reported
+#define CC_KEEP 5      // closest calls a session keeps track of: the page lists this many
+#define CC_FLOOR 30    // fewer matching bits than this is never reported
 #define CC_OFF 255     // cc_min that no key can reach (160 bits at most): the closest call is off
 
 KP_CONST SearchConsts c_consts;

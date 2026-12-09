@@ -53,7 +53,7 @@ export const TIER_TABLE = {
   "close-54": ["Mythic", "Odds: 1 in 18 quadrillion keys"],
   "signature": ["Rare", "Odds: about 1 in 6,000 addresses"],
   "boxed": ["Epic", "Odds: 1 in 195,112 addresses"],
-  "twin": ["Common", "Any closest call of 24 bits or more"],
+  "twin": ["Common", "Any closest call of 30 bits or more"],
   "anniversary": ["Rare", "One day a year"],
   "counting-up": ["Rare", "About 4 days on a laptop RTX 4050"],
 };

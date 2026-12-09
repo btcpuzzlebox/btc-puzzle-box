@@ -9,7 +9,9 @@ import { encodeP2PKH, decodeP2PKH } from "./reference/base58.js";
 import { N } from "./reference/secp.js";
 import { matchChars } from "./key-stream.js";
 
-const KEY = (puzzle) => `closestCall:v1:${puzzle}`;
+const KEY = (puzzle) => `closestCall:v2:${puzzle}`;      // the best few, best first
+const KEY_V1 = (puzzle) => `closestCall:v1:${puzzle}`;   // the single best kept before the list: read once, then superseded
+export const KEEP = 5;
 const HEX_KEY = /^[0-9a-f]{64}$/;
 
 const toBytes = (h) => {
@@ -45,37 +47,51 @@ export function createClosestCall({ storage = globalThis.localStorage, puzzle, t
   const ready = (async () => {
     try { target = targetHash160 ? toBytes(targetHash160) : await decodeP2PKH(targetAddress); } catch { target = null; }
   })();
-  let rec = null;
+  let list = [];   // up to KEEP records, most matching bits first (ties: the older one stays ahead)
+  const clean = (r) => ({ bits: r.bits, key: r.key, address: r.address, at: r.at });
   try {
-    const r = JSON.parse(storage.getItem(KEY(puzzle)) || "null");
-    if (shapeOk(r)) rec = { bits: r.bits, key: r.key, address: r.address, at: r.at };
+    const raw = storage.getItem(KEY(puzzle));
+    const v2 = raw ? JSON.parse(raw) : null;
+    if (Array.isArray(v2)) list = v2.filter(shapeOk).map(clean);
+    else {
+      const r = JSON.parse(storage.getItem(KEY_V1(puzzle)) || "null");
+      if (shapeOk(r)) list = [clean(r)];
+    }
   } catch { /* storage off or corrupt: no closest call yet */ }
+  list = list.filter((r, i, a) => a.findIndex((x) => x.key === r.key) === i).sort((a, b) => b.bits - a.bits || a.at - b.at).slice(0, KEEP);
 
   return {
-    get: () => rec,
+    get: () => list[0] || null,   // the best
+    list: () => list.slice(),
     expectedBits,
     // { priv: bigint, bits } from the worker: recompute the address and the bit count here; keep it only if both agree
-    // with the claim and the count is strictly larger than the stored one. Never throws.
+    // with the claim and it makes the top KEEP. improved: a new best. kept: it entered the list. Never throws.
     async offer({ priv, bits, address } = {}) {
+      const no = () => ({ improved: false, kept: false, record: list[0] || null, list: list.slice() });
       try {
         await ready;
-        if (!target || typeof priv !== "bigint" || priv < 1n || priv >= N || !Number.isInteger(bits) || bits < 0 || bits > 160) return { improved: false, record: rec };
-        if (rec && bits <= rec.bits) return { improved: false, record: rec };   // the cheap test first: the worker restarts from 24 bits every session
+        if (!target || typeof priv !== "bigint" || priv < 1n || priv >= N || !Number.isInteger(bits) || bits < 0 || bits > 160) return no();
+        if (list.length >= KEEP && bits <= list[list.length - 1].bits) return no();   // the cheap test first: the worker restarts from 30 bits every session
+        const key = priv.toString(16).padStart(64, "0");
+        if (list.some((r) => r.key === key)) return no();
         const pkh = await privToPkh(priv);
         const addr = await encodeP2PKH(pkh);
-        if (address !== undefined && address !== addr) return { improved: false, record: rec };
+        if (address !== undefined && address !== addr) return no();
         const n = leadingBits(await decodeP2PKH(addr), target);   // counted from the address, as anyone checking it would
-        if (n !== bits || n !== leadingBits(pkh, target)) return { improved: false, record: rec };
-        if (rec && n <= rec.bits) return { improved: false, record: rec };
-        const next = { bits: n, key: priv.toString(16).padStart(64, "0"), address: addr, at: now() };
-        try { storage.setItem(KEY(puzzle), JSON.stringify(next)); } catch { /* storage off or full: kept for this session */ }
-        rec = next;
-        return { improved: true, record: rec };
-      } catch { return { improved: false, record: rec }; }
+        if (n !== bits || n !== leadingBits(pkh, target)) return no();
+        if (list.length >= KEEP && n <= list[list.length - 1].bits) return no();
+        const rec = { bits: n, key, address: addr, at: now() };
+        const improved = !list.length || n > list[0].bits;
+        const at = list.findIndex((r) => r.bits < n);
+        list.splice(at < 0 ? list.length : at, 0, rec);
+        list = list.slice(0, KEEP);
+        try { storage.setItem(KEY(puzzle), JSON.stringify(list)); } catch { /* storage off or full: kept for this session */ }
+        return { improved, kept: true, record: list[0], list: list.slice() };
+      } catch { return no(); }
     },
     // Draw into `el` (textContent only: nothing here is ever parsed as HTML). state: "ok" | "webgpu" (no native engine) |
     // "off" (a build without it). keys: this puzzle's keys checked, for the honest note.
-    render(el, { state = "ok", keys = 0n } = {}) { renderPanel(el, { record: rec, state, keys, targetAddress }); },
+    render(el, { state = "ok", keys = 0n } = {}) { renderPanel(el, { list, state, keys, targetAddress }); },
   };
 }
 
@@ -107,7 +123,8 @@ const ago = (at, nowMs = Date.now()) => {
   return `${Math.round(s / 86400)} days ago`;
 };
 
-export function renderPanel(el, { record, state, keys, targetAddress }) {
+export function renderPanel(el, { list = [], state, keys, targetAddress }) {
+  const record = list[0];
   if (!el) return;
   const fmt = (n) => { try { return BigInt(n).toLocaleString(); } catch { return "0"; } };
   const note = (text) => el.replaceChildren(mk("p", "cc-note", text));
@@ -117,7 +134,7 @@ export function renderPanel(el, { record, state, keys, targetAddress }) {
   const luck = mk("p", "cc-note", `After ${fmt(keys)} keys, about ${eb} bits is expected.`);
   if (!record) {
     const head = mk("p", "cc-head", "No closest call yet");
-    const none = mk("p", "cc-note", "Keep searching. A key shows up here once its address matches the puzzle's in 24 leading bits or more.");
+    const none = mk("p", "cc-note", "Keep searching. A key shows up here once its address matches the puzzle's in 30 leading bits or more.");
     el.replaceChildren(head, none, luck);
     return;
   }
@@ -125,23 +142,25 @@ export function renderPanel(el, { record, state, keys, targetAddress }) {
   const when = mk("span", "cc-when", `Found ${ago(record.at)}`); when.title = new Date(record.at).toLocaleString();
   const top = mk("div", "cc-top"); top.append(head, when);
   const pace = mk("p", "cc-pace", verdict(record.bits, eb));
-  const rows = mk("dl", "cc-rows");
-  const row = (name, ...nodes) => { const d = mk("dd", "cc-addr"); d.append(...nodes); rows.append(mk("dt", "cc-name", name), d); };
-  row("Puzzle", ...addressNodes(targetAddress, record.address));
-  row("Yours", ...addressNodes(record.address, targetAddress));
-  const keyRow = mk("div", "cc-keyrow");
-  const key = mk("code", "cc-key");   // the leading zeros dimmed: the 64 digits are mostly zeros on a small range
-  const lead = record.key.match(/^0*/)[0].length;
-  // the leading zeros are folded to a dim "0…" (the title says how many), so the key fits on one line; Copy takes all 64 digits
-  if (lead > 2) { const z = mk("span", "cc-zeros", "0…"); z.title = `${lead} leading zeros`; key.append(z, document.createTextNode(record.key.slice(lead))); }
-  else key.append(document.createTextNode(record.key));
-  const copy = mk("button", "cc-copy", "Copy key"); copy.type = "button";
-  copy.addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText(record.key); copy.textContent = "Copied"; } catch { copy.textContent = "Copy failed"; }
-    setTimeout(() => { copy.textContent = "Copy key"; }, 2000);
+  const rows = mk("div", "cc-rows");
+  const line = (name, nodes, action) => {
+    const r = mk("div", "cc-line"); const a = mk("span", "cc-addr"); a.append(...nodes);
+    r.append(mk("span", "cc-name", name), a, action || mk("span")); rows.append(r);
+  };
+  line("Puzzle", addressNodes(targetAddress, record.address));
+  list.forEach((rec, i) => {
+    const copy = mk("button", "cc-copy", "Copy"); copy.type = "button";
+    copy.title = "Copy the private key"; copy.setAttribute("aria-label", `Copy the private key of closest call ${i + 1}, ${rec.bits} bits`);
+    copy.addEventListener("click", async () => {   // takes all 64 hex digits; the key itself is never drawn
+      try { await navigator.clipboard.writeText(rec.key); copy.textContent = "Copied"; } catch { copy.textContent = "Failed"; }
+      setTimeout(() => { copy.textContent = "Copy"; }, 2000);
+    });
+    const l = mk("div", "cc-line" + (i === 0 ? " cc-best" : ""));
+    const when = ago(rec.at); const bits = mk("span", "cc-name", `${rec.bits} bits`); bits.title = `Found ${when}`;
+    const a = mk("span", "cc-addr"); a.append(...addressNodes(rec.address, targetAddress)); a.title = rec.address;
+    l.append(bits, a, copy); rows.append(l);
   });
-  keyRow.append(key, copy);
   const empty = mk("p", "cc-note", "This key's address is empty: it proves the match, it is worth nothing.");
   for (const n of [empty, luck]) n.title = n.textContent;   // the full line on hover when a narrow panel cuts it
-  el.replaceChildren(top, pace, rows, keyRow, empty, luck);
+  el.replaceChildren(top, pace, rows, empty, luck);
 }

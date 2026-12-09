@@ -1131,8 +1131,9 @@ const wireSearch = () => {
             if (!closest) return;
             const gen = keyStream?.generation;   // a Stop while the key is being checked drops its stream line
             const r = await closest.offer({ priv, bits });
+            if (!r.kept) return;
+            showClosest(true);   // a runner-up that makes the top five is shown too, but only a new best is news
             if (!r.improved) return;
-            showClosest(true);
             keyStream?.addClosest(r.record, gen);
             // the practice puzzle keeps its closest call but it never counts toward achievements; a toast only when one unlocks
             if (!PRACTICE) noteFact({ puzzle: PUZZLE_NUMBER, closestBits: r.record.bits, closestTwin: matchChars(r.record.address, TARGET_ADDRESS) >= 4 });

@@ -33,13 +33,13 @@ test("expectedBits is floor(log2 keys)", () => {
   assert.equal(expectedBits("junk"), 0); assert.equal(expectedBits(-5), 0);
 });
 
-test("a correct improvement is accepted, stored under closestCall:v1:<puzzle> and read back", async () => {
+test("a correct improvement is accepted, stored under closestCall:v2:<puzzle> and read back", async () => {
   const { cc, storage } = await rig({ bits: 40 });
   assert.equal(cc.get(), null);
   const r = await cc.offer({ priv: KEY, bits: 40 });
   assert.equal(r.improved, true);
   assert.deepEqual(r.record, { bits: 40, key: KEY.toString(16).padStart(64, "0"), address: await privToAddress(KEY), at: 1234 });
-  assert.deepEqual(JSON.parse(storage.raw.get("closestCall:v1:71")), r.record);
+  assert.deepEqual(JSON.parse(storage.raw.get("closestCall:v2:71")), [r.record]);
   // survives a restart: a new instance on the same storage
   const again = createClosestCall({ storage, puzzle: 71, targetAddress: "x", targetHash160: hex(flipFrom(await privToPkh(KEY), 40)) });
   assert.deepEqual(again.get(), r.record);
@@ -60,18 +60,33 @@ test("a wrong bits claim, a key that does not match, and an equal or lower count
   assert.equal(cc.get().bits, 40);
 });
 
-test("only a strictly larger count replaces the stored one", async () => {
-  // one key, three targets built from its hash with a different bit flipped: 30, 44 and 36 leading bits match, over one storage
-  const storage = memStorage();
+const fake = (bits, n) => ({ bits, key: n.toString(16).padStart(64, "0"), address: "1" + "A".repeat(30), at: 100 + n });
+
+test("the best five are kept, best first; a lower count enters only if it beats the fifth", async () => {
   const pkh = await privToPkh(KEY);
-  const low = createClosestCall({ storage, puzzle: 71, targetAddress: "x", targetHash160: hex(flipFrom(pkh, 30)) });
-  assert.equal((await low.offer({ priv: KEY, bits: 30 })).improved, true);
-  const higher = createClosestCall({ storage, puzzle: 71, targetAddress: "x", targetHash160: hex(flipFrom(pkh, 44)) });
-  const r = await higher.offer({ priv: KEY, bits: 44 });
-  assert.equal(r.improved, true); assert.equal(r.record.bits, 44);
-  const lower = createClosestCall({ storage, puzzle: 71, targetAddress: "x", targetHash160: hex(flipFrom(pkh, 36)) });
-  assert.equal((await lower.offer({ priv: KEY, bits: 36 })).improved, false);
-  assert.equal(JSON.parse(storage.raw.get("closestCall:v1:71")).bits, 44);
+  const seeded = [fake(30, 1), fake(34, 2), fake(28, 3), fake(37, 4), fake(26, 5)];
+  const storage = memStorage({ "closestCall:v2:71": JSON.stringify(seeded) });
+  const cc = createClosestCall({ storage, puzzle: 71, targetAddress: "x", targetHash160: hex(flipFrom(pkh, 32)) });
+  assert.deepEqual(cc.list().map((r) => r.bits), [37, 34, 30, 28, 26]);
+  assert.equal(cc.get().bits, 37);
+  const r = await cc.offer({ priv: KEY, bits: 32 });
+  assert.equal(r.kept, true); assert.equal(r.improved, false, "not a new best");
+  assert.deepEqual(r.list.map((x) => x.bits), [37, 34, 32, 30, 28], "the 26 fell off");
+  assert.deepEqual(JSON.parse(storage.raw.get("closestCall:v2:71")).map((x) => x.bits), [37, 34, 32, 30, 28]);
+  const again = await cc.offer({ priv: KEY, bits: 32 });
+  assert.equal(again.kept, false, "the same key is not listed twice");
+  const low = createClosestCall({ storage, puzzle: 71, targetAddress: "x", targetHash160: hex(flipFrom(pkh, 27)) });
+  assert.equal((await low.offer({ priv: KEY2, bits: 27 })).kept, false, "27 does not beat the fifth (28)");
+});
+
+test("a new best is reported as improved, and the old single record is read as a list of one", async () => {
+  const pkh = await privToPkh(KEY);
+  const storage = memStorage({ "closestCall:v1:71": JSON.stringify(fake(30, 9)) });
+  const cc = createClosestCall({ storage, puzzle: 71, targetAddress: "x", targetHash160: hex(flipFrom(pkh, 44)) });
+  assert.deepEqual(cc.list().map((r) => r.bits), [30]);
+  const r = await cc.offer({ priv: KEY, bits: 44 });
+  assert.equal(r.improved, true); assert.equal(r.kept, true);
+  assert.deepEqual(r.list.map((x) => x.bits), [44, 30]);
 });
 
 test("each puzzle keeps its own closest call", async () => {
@@ -79,12 +94,12 @@ test("each puzzle keeps its own closest call", async () => {
   const a = (await rig({ bits: 38, storage, puzzle: 71 })).cc, b = (await rig({ bits: 50, storage, puzzle: 72 })).cc;
   await a.offer({ priv: KEY, bits: 38 }); await b.offer({ priv: KEY, bits: 50 });
   assert.equal(a.get().bits, 38); assert.equal(b.get().bits, 50);
-  assert.ok(storage.raw.has("closestCall:v1:71") && storage.raw.has("closestCall:v1:72"));
+  assert.ok(storage.raw.has("closestCall:v2:71") && storage.raw.has("closestCall:v2:72"));
 });
 
 test("corrupt or missing storage: no closest call, and an offer still works; a full or broken store never throws", async () => {
   for (const bad of ["{not json", "null", "42", '"x"', JSON.stringify({ bits: 999, key: "00", address: "a", at: 1 }), JSON.stringify({ bits: 40 })]) {
-    const { cc } = await rig({ storage: memStorage({ "closestCall:v1:71": bad }) });
+    const { cc } = await rig({ storage: memStorage({ "closestCall:v2:71": bad }) });
     assert.equal(cc.get(), null);
     assert.equal((await cc.offer({ priv: KEY, bits: 40 })).improved, true);
   }

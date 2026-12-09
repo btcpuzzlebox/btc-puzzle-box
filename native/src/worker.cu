@@ -15,6 +15,7 @@
 // (used by the tests; identical kernels, run sequentially);  g++ -DPUZZLEBOX_VULKAN -> Vulkan engine for AMD and Intel
 // GPUs (src/vk_backend.h; the kernels are the GLSL port in native/vulkan/: the puzzle scan and kangaroo, not vanity yet).
 #include <algorithm>
+#include <functional>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -850,7 +851,9 @@ static bool run_session(Engine& en, const Cmd& cmd) {
   const u128 chunk_keys = (u128)en.threads * en.S;
   if (cmd.rs < MIN_KEY) { emit("{\"ev\":\"error\",\"msg\":\"range start must be >= 2^16 for the native engine\"}"); return true; }
   if (cmd.re < cmd.rs || range < chunk_keys) { emit("{\"ev\":\"error\",\"msg\":\"range smaller than one chunk (%s keys)\"}", dec128(chunk_keys).c_str()); return true; }
-  u32 cc_best = 0;   // the session's closest call so far: a key is reported only when it beats this (and reaches CC_FLOOR)
+  // the session's closest calls so far, best first, at most CC_KEEP: once there are that many, a key is reported only when it
+  // beats the fifth (and reaches CC_FLOOR), so the page can keep a true top five rather than only each new best
+  std::vector<u32> cc_top;
   en.consts.cc_min = KP_CLOSEST ? CC_FLOOR : CC_OFF;
   if (!en.upload_target(cmd.pkh)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
   g_duty = cmd.duty;
@@ -876,13 +879,15 @@ static bool run_session(Engine& en, const Cmd& cmd) {
         }
         emit("{\"ev\":\"reject\",\"msg\":\"GPU reported a key that failed CPU verification\",\"priv\":\"%s\"}", hex128(key).c_str());
       }
-      // the closest call: at most one key per launch, checked here before the page ever sees it. A record that fails the
+      // the closest call: at most one key per launch (its best), checked here before the page ever sees it. A record that fails the
       // check (a torn tid/off, a key outside the range) is dropped without a word: it is not a rejected hit.
       if (KP_CLOSEST && cc.bits >= en.consts.cc_min) {
         u128 key = 0; u32 n = 0;
-        if (en.cc_verify(chunk_start, cc, en.consts.cc_min, cc_best, cmd.pkh, &key, &n) && key >= cmd.rs && key <= cmd.re) {
+        if (en.cc_verify(chunk_start, cc, en.consts.cc_min, en.consts.cc_min - 1, cmd.pkh, &key, &n) && key >= cmd.rs && key <= cmd.re) {
           emit("{\"ev\":\"cc\",\"priv\":\"%s\",\"bits\":%u}", hex128(key).c_str(), n);
-          cc_best = n; en.consts.cc_min = std::max<u32>(CC_FLOOR, n + 1);
+          cc_top.insert(std::upper_bound(cc_top.begin(), cc_top.end(), n, std::greater<u32>()), n);
+          if (cc_top.size() > CC_KEEP) cc_top.pop_back();
+          en.consts.cc_min = cc_top.size() < CC_KEEP ? CC_FLOOR : std::max<u32>(CC_FLOOR, cc_top.back() + 1);
           if (!en.be.set_consts(en.consts)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
         }
       }

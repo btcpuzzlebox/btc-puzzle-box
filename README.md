@@ -154,10 +154,10 @@ is about a million). Kept in localStorage per puzzle (`puzzlebox.coverage.<N>`).
 
 Under the search record, a scan search on the native engine (CUDA or Vulkan) shows your **closest call**: of all the keys
 checked, the one whose address came nearest the puzzle's, measured in matching leading bits of the 20-byte hash160 (0 to
-160), with its key (Copy), its address and when it was found. Anyone can check it. It is a curiosity, not progress: that
+160), with its address and when it was found. The best five are listed, each with a Copy button for its private key (the key itself is never drawn). Anyone can check it. It is a curiosity, not progress: that
 address is empty and worth nothing, and after K keys about log2(K) bits is expected by luck alone. The worker reports a key
-only when it beats the session's best and reaches 24 bits; the page checks it again with its own code before keeping it.
-Kept per puzzle in localStorage (`closestCall:v1:<N>`). The Live panel also shows a ticker of real keys the GPU just checked,
+(one per launch, its best) only when it reaches 30 bits and beats the session's fifth best, so the five listed are real; the page checks it again with its own code before keeping it.
+Kept per puzzle in localStorage (`closestCall:v2:<N>`, a list; the old single `v1` record is read once). The Live panel also shows a ticker of real keys the GPU just checked,
 and the Achievements tab has tiers (Common to Mythic) with their odds, closest-call milestones and a few hidden ones. A
 CUDA build can drop it for speed (`make CLOSEST=0`, see docs/NATIVE.md).
 
