@@ -1292,7 +1292,7 @@ static int run_cctest(Engine& en) {
   target[4] ^= 0x00010000u;                                          // byte 18 of the hash: 144 + 7 = 151 matching bits at most
   // CPU: the count of every key in the window
   u32 cpu_max = 0, plant_bits = 0;
-  for (u128 key = chunk_start; key < chunk_start + (u128)n * span; key++) {
+  for (u128 key = chunk_start; key < chunk_start + (u128)n * span; key += 1) {
     u64 k[4]; limbs128(key, k); aff a; if (!scalar_mul_g(k, &a)) continue;
     u32 h[5]; hash160_pub(2u + (u32)(a.y.v[0] & 1), a.x, h);
     const u32 b = cc_bits(h, target); cpu_max = std::max(cpu_max, b); if (key == plant) plant_bits = b;
