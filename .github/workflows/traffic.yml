@@ -7,10 +7,13 @@
 # Needs a token that can read traffic: a repo secret named TRAFFIC_TOKEN (a fine-grained token with "Administration: read"
 # on this repo, or a classic token with repo scope). Without it only the visits and clones part is skipped; the downloads badge still updates.
 # Today is skipped because it is still incomplete; the next run records it.
+# It runs twice a day because GitHub schedules are best-effort: a single trigger is often delayed or skipped under load. The extra run is harmless.
+# A skipped day is recovered by a later run: the API returns 14 days, and the merge by date fills any gap.
 name: Repo traffic
 on:
   schedule:
-    - cron: "37 11 * * *"
+    - cron: "37 5 * * *"
+    - cron: "37 17 * * *"
   workflow_dispatch:
 permissions:
   contents: write

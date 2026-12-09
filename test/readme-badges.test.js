@@ -31,6 +31,16 @@ test('traffic.yml writes the capitalized labels and the downloads step needs no 
   assert.ok(step.includes('github.token'));
 });
 
+test('traffic.yml has two daily schedules', () => {
+  const yml = read('.github/workflows/traffic.yml');
+  const crons = [...yml.matchAll(/^\s*- cron: "([^"]*)"/gm)].map((m) => m[1]);
+  assert.strictEqual(crons.length, 2);
+  const parts = crons.map((c) => c.match(/^(\d+) (\d+) \* \* \*$/));
+  assert.ok(parts.every(Boolean), 'each cron is M H * * *');
+  assert.notStrictEqual(parts[0][2], parts[1][2], 'the two runs are at different hours');
+  assert.match(yml, /^\s*workflow_dispatch:/m);
+});
+
 const filter = () => read('.github/workflows/traffic.yml').match(/DOWNLOADS_FILTER='([^']*)'/)[1];
 
 test('the downloads filter counts installers and the portable app, not checksums', { skip: !hasJq && 'jq not installed' }, () => {
