@@ -263,29 +263,23 @@
 
 <!-- Live figures and the GPUs, full width under both columns (hidden with the right column while the GPU check failed). -->
 <div class="live-wide">
-  <div class="live-col">
-    <div class="telemetry-title"><span>Live</span></div>
-    <div id="telemetry" aria-label="Search telemetry">
-      <div class="metric accent"><span class="label" data-kangaroo="Jumps per second">Keys per second</span><span class="val" id="m-rate">—</span></div>
-      <div class="metric"><span class="label" data-kangaroo="Jumps this session">Checked this session</span><span class="val" id="m-total">0</span></div>
-    </div>
-    <!-- The engine's working figures, for the curious and for bug reports. The GPU tile is hidden while the GPU list shows. -->
-    <details class="live-details" data-scan-only>
-      <summary>Details</summary>
-      <div class="live-details-grid">
-        <div class="metric" data-scan-only><span class="label">Keys per dispatch</span><span class="val" id="m-dispatch">—</span></div>
-        <div class="metric data" data-scan-only><span class="label">Current chunk</span><span class="val" id="m-range">—</span></div>
-        <div class="metric data metric-gpu"><span class="label" data-desktop="GPU">GPU and browser</span><span class="val" id="m-gpu">—</span></div>
-      </div>
-    </details>
+  <!-- The live figures in one strip: keys per second and the total, then the engine's working figures (dispatch size, chunk, GPU and browser). -->
+  <div id="telemetry" aria-label="Search telemetry">
+    <div class="metric accent"><span class="label" data-kangaroo="Jumps per second">Keys per second</span><span class="val" id="m-rate">—</span></div>
+    <div class="metric"><span class="label" data-kangaroo="Jumps this session">Checked this session</span><span class="val" id="m-total">0</span></div>
+    <div class="metric" data-scan-only><span class="label">Keys per dispatch</span><span class="val" id="m-dispatch">—</span></div>
+    <div class="metric data" data-scan-only><span class="label">Current chunk</span><span class="val" id="m-range">—</span></div>
+    <div class="metric data metric-gpu" data-scan-only><span class="label" data-desktop="GPU">GPU and browser</span><span class="val" id="m-gpu">—</span></div>
+  </div>
+  <div class="live-col live-closest">
     <!-- Closest call (closest-call.js): the checked key whose address came nearest this puzzle's, scan puzzles on the native
          engine only; main.js shows it and fills it. -->
-    <details id="closest-call" class="live-details cc-panel" hidden>
-      <summary>Closest call</summary>
+    <section id="closest-call" class="cc-panel live-card" aria-labelledby="cc-title" hidden>
+      <h2 class="telemetry-title" id="cc-title">Closest call</h2>
       <div id="cc-body" class="cc-body"></div>
-    </details>
+    </section>
   </div>
-  <div class="live-col">
+  <div class="live-col live-devices">
     <!-- Kangaroo panel: public-key puzzles (#135-#160) only. -->
     <section id="kangaroo-panel" aria-labelledby="kg-title" hidden>
       <div class="telemetry-title"><span id="kg-title">Kangaroo search</span><span id="kg-puzzle" class="tt-brand"></span></div>
@@ -306,7 +300,8 @@
     </section>
 
     <!-- GPU panel (desktop app with the native engine only): every GPU searches; switch each on or off and set its duty. -->
-    <section id="gpu-panel" aria-labelledby="gpu-panel-title" hidden>
+    <section id="gpu-panel" class="live-card" aria-labelledby="devices-title" hidden>
+      <h2 class="telemetry-title" id="devices-title">Devices</h2>
       <div id="cpu-group" class="gpu-group" hidden>
         <div class="telemetry-title"><span id="cpu-panel-title">CPU</span></div>
         <ul id="cpu-list"></ul>

@@ -499,15 +499,19 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 /* ---- Search tab, desktop review: Start under the payout field, the prize box after it, Live and the GPUs full width ---- */
 /* Live and the GPU list (or the kangaroo panel) side by side under both columns; one column when only Live shows */
 .live-wide {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; align-items: start;
+  display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px; align-items: start;
   max-width: 1240px; margin: 0 auto; padding: 0 20px 24px;
 }
 .live-wide:not(:has(#gpu-panel:not([hidden]), #kangaroo-panel:not([hidden]))) { grid-template-columns: minmax(0, 1fr); }
+.live-wide > #telemetry { grid-column: 1 / -1; }
+.live-wide > .live-devices { grid-column: 2; }
+.live-wide:not(:has(#closest-call:not([hidden]))) > .live-devices { grid-column: 1 / -1; }
+.live-col:not(:has(> :not([hidden]))) { display: none; }   /* a column with nothing to show takes no room */
 .live-wide > #tab-pause-notice, .live-wide > #install-cta { grid-column: 1 / -1; margin-top: 12px; }
 .live-col > .telemetry-title:first-child, .live-col > section > .telemetry-title:first-child { margin-top: 0; }
 .live-col #gpu-panel, .live-col #kangaroo-panel { margin-top: 0; }
 #panel-puzzle:has(#gpu-status:not([hidden])) .live-wide { display: none; }   /* with the rest of the right column */
-@media (max-width: 900px) { .live-wide { grid-template-columns: minmax(0, 1fr); gap: 18px; } }
+@media (max-width: 900px) { .live-wide { grid-template-columns: minmax(0, 1fr); gap: 18px; } .live-wide > .live-devices { grid-column: 1 / -1; } }
 @media (max-width: 640px) { .live-wide { padding: 0 16px 20px; } }
 
 /* three figures in one row (two for a kangaroo search) */
@@ -516,16 +520,6 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 #telemetry .metric + .metric { border-left: 1px solid var(--line); }
 @media (max-width: 640px) { #telemetry .metric + .metric { border-left: 0; border-top: 1px solid var(--line); } }
 
-/* the engine's working figures, closed by default */
-.live-details { margin-top: 8px; }
-.live-details > summary { display: inline-flex; gap: 6px; padding: 4px 0; font: 600 13px/1.3 var(--font-body); color: var(--muted); cursor: pointer; list-style: none; }
-.live-details > summary::-webkit-details-marker { display: none; }
-.live-details > summary::after { content: "+"; color: var(--accent); }
-.live-details[open] > summary::after { content: "−"; }
-.live-details > summary:hover { color: var(--text); }
-.live-details-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-top: 6px; border-radius: var(--r-card); background: var(--sunk); overflow: hidden; }
-.live-details-grid .metric { background: none; border: 0; border-radius: 0; padding: 10px 14px; }
-.live-details-grid .metric + .metric { border-left: 1px solid var(--line); }
 #panel-puzzle:has(#gpu-panel:not([hidden])) .metric-gpu { display: none; }   /* the GPU list already says it */
 
 /* alerts sit right under Start now */
@@ -622,3 +616,34 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .cc-body .cc-note + .cc-note { margin-top: 4px; }
 .cc-match { background: none; color: var(--accent); font-weight: 700; }
 @media (max-width: 560px) { .cc-body { padding: 14px; } }
+
+/* ---- Live area (design-mockups/m-live-devices-closest.html, X) ----
+   One strip of figures across the page, then Closest call (5) and Devices (7) as cards with the same padding and title. */
+#telemetry { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0; background: var(--sunk); border-radius: var(--r-card); overflow: hidden; }
+#telemetry .metric { display: flex; flex-direction: column; justify-content: flex-start; gap: 6px; min-width: 0; padding: 12px 16px; border-radius: 0; background: none; }
+#telemetry .metric .label { font: 500 13px/1.2 var(--font-body); letter-spacing: 0; color: var(--muted); }
+#telemetry .metric .val { margin: 0; font: 700 20px/1.2 var(--font-head); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+#telemetry .metric.data .val { font: 600 14px/1.4 var(--font-mono); letter-spacing: 0; }
+.live-card { padding: 20px; border-radius: var(--r-card); background: var(--sunk); }
+.live-card > .telemetry-title:first-child { margin: 0 0 12px; font: 700 16px/1.2 var(--font-body); color: var(--text); }
+.live-card .cc-body { padding: 0; background: none; max-width: none; margin-top: 0; }
+.live-card .cc-pace { margin: 2px 0 14px; }
+/* Devices: one card, CPU and GPUs as labelled groups, every row with the same slots: box, name, state, load menu */
+#gpu-panel { margin-top: 0; }
+#gpu-panel .gpu-group > .telemetry-title { margin: 0 0 4px; font: 600 13px/1.2 var(--font-body); color: var(--muted); }
+#gpu-panel .gpu-group:not([hidden]) ~ .gpu-group:not([hidden]) { margin-top: 22px; }
+#cpu-list, #gpu-list { gap: 0; }
+.gpu-row { padding: 14px 0; border-radius: 0; background: none; border-top: 1px solid var(--border); }
+#cpu-list > .gpu-row:first-child, #gpu-list > .gpu-row:first-child { border-top: 0; }
+.gpu-head { gap: 14px; }
+.gpu-on { flex: none; width: 18px; height: 18px; }
+.gpu-name { font-weight: 700; }
+.gpu-state { flex: none; min-width: 92px; text-align: center; font-weight: 600; }
+.gpu-duty { flex: none; width: 150px; height: 36px; font-size: 14px; padding: 0 10px; }
+.gpu-stats { margin: 4px 0 0 32px; font-size: 13px; color: var(--muted); }
+.gpu-rate { font: 700 13px/1.4 var(--font-body); }
+.gpu-total { font-variant-numeric: tabular-nums; }
+.gpu-slow, .gpu-error { margin-left: 32px; font-size: 13px; }
+#gpu-note:not(:empty) { margin-top: 12px; }
+#gpu-note:empty { display: none; }
+@media (max-width: 640px) { .live-card { padding: 16px; } .gpu-head { flex-wrap: wrap; } .gpu-label { flex-basis: 100%; } }

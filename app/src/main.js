@@ -1154,7 +1154,7 @@ const wireSearch = () => {
               ...(KANGAROO ? {} : { lifetimeKeys: lifetime.value() }),
               ...(KANGAROO || PRACTICE ? {} : { share: coverage.stats().fraction }) });
           }
-          $("m-range").textContent = "0x" + chunkPriv.toString(16) + "  +" + chunkSpan;
+          $("m-range").textContent = "0x" + chunkPriv.toString(16);
           liveRung.update({ rate, rangeBig: rangeEnd - rangeStart });
           $("m-dispatch").textContent = fmt(dispatchKeys);
           noteDispatch();

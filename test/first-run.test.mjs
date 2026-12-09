@@ -57,9 +57,9 @@ test("the GPU engine did not start: its own card and a restart button (never bro
 test("kangaroo puzzles count jumps; scan-only tiles go", () => {
   assert.match(html, /data-kangaroo="Jumps per second">Keys per second/);
   assert.match(html, /data-kangaroo="Jumps this session">Checked this session/);
-  // the Details toggle with keys per dispatch and the current chunk (time to an even chance is in the odds race)
+  // keys per dispatch, the current chunk and the GPU tile sit in the Live strip (time to an even chance is in the odds race)
   assert.equal((html.match(/data-scan-only/g) || []).length, 3);
-  assert.match(html, /<details class="live-details" data-scan-only>/);
+  assert.match(html, /<div class="metric" data-scan-only><span class="label">Keys per dispatch<\/span>/);
   assert.match(page, /if \(KANGAROO\) \{\s*for \(const el of document\.querySelectorAll\("\[data-kangaroo\]"\)\)/);
 });
 
