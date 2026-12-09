@@ -142,7 +142,7 @@ const flatten = (items) => items.flatMap((i) => (i.submenu ? [i, ...flatten(i.su
     const { initGpuPanel } = await import('../app/src/gpu-panel.js');
     await initGpuPanel({ gpus: async () => rows, on: () => {} }, { hidden: true, querySelector: (q) => ({ '#gpu-list': list, '#gpu-note': mkEl('p'), '#gpu-count': count })[q] });
     const text = list.children[0].children[0].children[0].children[1].textContent;
-    assert.match(text, new RegExp(`^CPU · .+ · ${rows[0].threads} threads?$`)); assert.equal(count.textContent, 'CPU');
+    assert.match(text, new RegExp(`^CPU · .+ · ${rows[0].threads} threads?$`)); assert.equal(count.textContent, '', 'the GPUs count ignores the CPU');
     delete globalThis.document;
   }
 
