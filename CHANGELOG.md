@@ -4,8 +4,21 @@ What changed in each release, for people who use the app. The release script (`n
 section for the version it releases as the GitHub release notes, so write it before releasing: rename *Unreleased* to
 the version number.
 
-## Unreleased
+## 5.0.0
 
+The processor joins the search, the Search tab is redone around what is happening now, and the CUDA scan is faster.
+
+- **Faster CUDA scan** (puzzle #71 and other scan puzzles): about 2.6% faster, from one batch inversion shared across
+  the keys and an early reject in the RIPEMD-160 step. Every result is the same as before. Measured in
+  docs/NATIVE.md. (Closest call, below, costs the CUDA scan about 0.7%.)
+- **Search tab, redone**: one Start/Stop button (Stop in saffron), the payout address on one line and locked while
+  searching, the search record above a single strip of live figures, and Closest call and Devices as two matching cards
+  in an even split. The search record now shows your chance in the next hour instead of the next second.
+- **Closest call keeps the top five**: not only the nearest key but the five nearest, each with its own Copy button.
+  The engine reports a true top five, and the page re-checks each key before keeping it. Its notes wrap instead of
+  being cut off.
+- **APT repository** (Linux): the web page serves a signed APT repository at `/apt`, built from the latest release's
+  `.deb`, so Debian and Ubuntu can install and update the app with `apt`.
 - **Faster CPU search**: the processor search is about 50% faster on a recent PC (a Ryzen 9 7940HS: 13.3 to 19.9 million
   keys/s on 15 threads). The worker uses the processor's SHA-256 instructions and MULX where it has them, picked when it
   starts, so it is still one build that runs on any 64-bit PC; the work is split into equal slices over threads that are
