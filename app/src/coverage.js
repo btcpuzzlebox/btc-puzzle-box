@@ -90,6 +90,15 @@ export const chanceWithin = (rate, seconds, size) => {
 };
 export const DAY_S = 86400, YEAR_S = 365.25 * 86400;
 
+// 136389755553118 -> "136.4 trillion"; below a thousand the plain number
+export const wordCount = (n, cap = Infinity) => {
+  const x = Number(n);
+  for (const [v, w] of [[1e30, "nonillion"], [1e27, "octillion"], [1e24, "septillion"], [1e21, "sextillion"], [1e18, "quintillion"], [1e15, "quadrillion"], [1e12, "trillion"], [1e9, "billion"], [1e6, "million"], [1e3, "thousand"]]) {
+    if (x >= v && v <= cap) { const q = x / v; return `${(q < 99.95 || q >= 1000 ? Math.round(q * 10) / 10 : Math.round(q)).toLocaleString("en-US", { maximumFractionDigits: 1, minimumFractionDigits: q < 99.95 ? 1 : 0 })} ${w}`; }
+  }
+  return Math.round(x).toLocaleString();
+};
+
 // "0.000000012%" / "1 in 8.3 billion": readable forms of a tiny probability (one decimal below 100 of a unit, so "12.1 million")
 export const describeChance = (p) => {
   if (!(p > 0)) return { percent: "0%", oneIn: "none yet" };
@@ -98,9 +107,6 @@ export const describeChance = (p) => {
   const digits = Math.max(2, -Math.floor(Math.log10(pct)) + 2);
   const percent = `${digits > 20 ? pct.toExponential(2) : pct.toFixed(digits)}%`;
   const inv = 1 / p;
-  let oneIn = Math.round(inv).toLocaleString();
-  for (const [v, w] of [[1e30, "nonillion"], [1e27, "octillion"], [1e24, "septillion"], [1e21, "sextillion"], [1e18, "quintillion"], [1e15, "quadrillion"], [1e12, "trillion"], [1e9, "billion"], [1e6, "million"]]) {
-    if (inv >= v) { const q = inv / v; oneIn = `${q < 99.95 ? q.toFixed(1) : Math.round(q)} ${w}`; break; }
-  }
+  const oneIn = wordCount(inv);
   return { percent, oneIn: `1 in ${oneIn}` };
 };

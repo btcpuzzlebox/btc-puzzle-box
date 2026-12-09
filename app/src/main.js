@@ -32,7 +32,7 @@ import { initGpuPanel } from "./gpu-panel.js";
 import { initPuzzlePicker } from "./puzzle-picker.js";
 import { createSolvedWatch } from "./solved-watch.js";
 import { cachedUtxos } from "./puzzle-select.js";
-import { createCoverage, coveredShare, describeChance, chanceWithin, DAY_S, YEAR_S } from "./coverage.js";
+import { createCoverage, coveredShare, describeChance, wordCount, chanceWithin, DAY_S, YEAR_S } from "./coverage.js";
 import { renderLadder } from "./zoom-ladder.js";
 import { PUZZLE_NUMBER, SEARCH_METHOD, PRACTICE } from "./config.js";
 import { PRACTICE_PUZZLE } from "./puzzle-table.js";
@@ -260,7 +260,7 @@ const showCoverage = (force = false) => {
   // this puzzle only, since its record began (the "all puzzles" total under the session counter includes other puzzles)
   const since = new Date(s.since).toLocaleDateString(undefined, { day: "numeric", month: "short", year: new Date(s.since).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
   set("coverage-puzzle", `Puzzle ${PUZZLE_NUMBER} only, since ${since}, every session on this computer`);
-  set("cov-keys", fmtBig(raw.keys));
+  set("cov-keys", wordCount(raw.keys, 1e9));
   // what this computer's real speed buys: the plain answer to "what are my chances?", per hour, day and year
   if (coverageRate > 0) {
     set("cov-chance", odds(describeChance(chanceWithin(coverageRate, 3600, s.size))));
