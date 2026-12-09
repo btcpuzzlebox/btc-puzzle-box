@@ -17,6 +17,7 @@ The processor joins the search, the Search tab is redone around what is happenin
 - **Closest call keeps the top five**: not only the nearest key but the five nearest, each with its own Copy button.
   The engine reports a true top five, and the page re-checks each key before keeping it. Its notes wrap instead of
   being cut off.
+- **Earned achievements first**: the Achievements tab lists the ones you have earned at the top, the rest below.
 - **APT repository** (Linux): the web page serves a signed APT repository at `/apt`, built from the latest release's
   `.deb`, so Debian and Ubuntu can install and update the app with `apt`.
 - **Faster CPU search**: the processor search is about 50% faster on a recent PC (a Ryzen 9 7940HS: 13.3 to 19.9 million

@@ -185,7 +185,9 @@ function render() {
   const items = getStore().list();
   const done = items.filter((a) => a.at).length;
   document.getElementById("ach-count").textContent = `${done} of ${items.length} earned`;
-  grid.replaceChildren(...items.map((a) => {
+  // earned ones on top (the sort is stable, so each group keeps its catalogue order)
+  const ordered = [...items].sort((x, y) => (y.at ? 1 : 0) - (x.at ? 1 : 0));
+  grid.replaceChildren(...ordered.map((a) => {
     const li = document.createElement("li");
     li.className = `ach${a.at ? " is-earned" : ""}`;
     const mark = Object.assign(document.createElement("span"), { className: "ach-mark", textContent: a.mark });
