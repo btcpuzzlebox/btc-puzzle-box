@@ -278,23 +278,88 @@ struct Backend {
   // The loops over "GPU threads" are cut into contiguous slices, one per OS thread. Each slice keeps its own hits, closest call
   // and distinguished points, merged in slice order afterwards: exactly what the one-after-another run would have produced,
   // whatever the thread count. default_threads stays the work-split size (the logical threads), not the OS thread count.
+  // It is raised to a multiple of cpu_threads, so the slices are equal.
   u32 cpu_threads = 1;
   std::vector<fe> sx, sy; std::vector<HitRec> hits; u32 cnt = 0;
   std::vector<std::vector<HitRec>> slice_hits; std::vector<u32> slice_cnt;
   std::vector<std::vector<DpRec>> slice_dps; std::vector<u32> slice_dpcnt;
-  template <class F> u32 slices_for(u32 n, F fn) {   // fn(slice, lo, hi); returns the number of slices
+  // The OS threads are made once and reused by every launch (a launch is a few milliseconds: creating and joining
+  // threads each time cost more than it should). Slice 0 runs on the calling thread, slice i on pool thread i; a launch
+  // wakes the threads it needs, the others stay asleep. The destructor stops and joins them all.
+  struct Pool {
+    std::mutex mu; std::condition_variable wake, done;
+    std::vector<std::thread> th;           // th[i - 1] runs slice i
+    void (*call)(void*, u32) = nullptr; void* ctx = nullptr;
+    u32 gen = 0, slices = 0, pending = 0; bool quit = false;
+    void loop(u32 i) {
+      u32 seen = 0;
+      for (;;) {
+        void (*c)(void*, u32); void* x;
+        { std::unique_lock<std::mutex> lk(mu); wake.wait(lk, [&] { return quit || gen != seen; });
+          if (quit) return;
+          seen = gen; if (i >= slices) continue;
+          c = call; x = ctx; }
+        c(x, i);
+        { std::lock_guard<std::mutex> lk(mu); if (--pending == 0) done.notify_one(); }
+      }
+    }
+    void run(u32 S, void (*c)(void*, u32), void* x) {
+      { std::lock_guard<std::mutex> lk(mu);
+        while (th.size() + 1 < S) { const u32 i = (u32)th.size() + 1; th.emplace_back([this, i] { loop(i); }); }
+        call = c; ctx = x; slices = S; pending = S - 1; gen++; }
+      wake.notify_all();
+      c(x, 0);
+      std::unique_lock<std::mutex> lk(mu); done.wait(lk, [&] { return pending == 0; });
+    }
+    ~Pool() {
+      { std::lock_guard<std::mutex> lk(mu); quit = true; }
+      wake.notify_all();
+      for (auto& t : th) t.join();
+    }
+  } pool;
+  // The hot loops over a slice, in two builds of the same source: portable, and BMI2 (the compiler's MULX: a per-function
+  // target attribute with flatten, so every function the loop calls is built for it too). kp_use_mulx picks one per slice.
+#define KP_RANGES(SFX, ATTR) \
+  template <int MODE> ATTR static void range_search##SFX(u32 lo, u32 hi, u32 tid_base, u64 batch0, u32 nb, fe* sx, fe* sy, HitRec* h, u32* c) { \
+    for (u32 t = lo; t < hi; t++) search_thread<MODE>(t, tid_base, batch0, nb, sx, sy, h, c); } \
+  ATTR static void range_init##SFX(u32 lo, u32 hi, u32 tid_base, const aff& base, fe* sx, fe* sy) { for (u32 t = lo; t < hi; t++) init_thread(t, tid_base, base, sx, sy); } \
+  ATTR static void range_kinit##SFX(u32 lo, u32 hi, fe* kx, fe* ky, const u64* kd, const KangTab* T) { for (u32 g = lo; g < hi; g++) kang_init_one(g, kx, ky, kd, T); } \
+  ATTR static void range_kstep##SFX(u32 lo, u32 hi, u32 nthreads, u32 steps, fe* kx, fe* ky, u64* kd, u32* kst, u64* kslot, DpRec* dps, u32* dpcnt, const KangTab* T) { \
+    for (u32 t = lo; t < hi; t++) kang_thread(t, nthreads, steps, kx, ky, kd, kst, kslot, dps, dpcnt, T, T->jx[0], T->jy[0], T->jd[0]); }
+  KP_RANGES(_portable, )
+#ifdef KP_BMI2_BUILD
+  KP_RANGES(_bmi2, KP_TARGET("bmi2") KP_FLATTEN)
+#define KP_USE_BMI2 kp_use_mulx
+#else
+#define KP_USE_BMI2 false
+#define range_search_bmi2 range_search_portable
+#define range_init_bmi2 range_init_portable
+#define range_kinit_bmi2 range_kinit_portable
+#define range_kstep_bmi2 range_kstep_portable
+#endif
+#undef KP_RANGES
+  template <int MODE> static void range_search(u32 lo, u32 hi, u32 tid_base, u64 batch0, u32 nb, fe* sx, fe* sy, HitRec* h, u32* c) {
+    if (KP_USE_BMI2) range_search_bmi2<MODE>(lo, hi, tid_base, batch0, nb, sx, sy, h, c); else range_search_portable<MODE>(lo, hi, tid_base, batch0, nb, sx, sy, h, c); }
+  static void range_init(u32 lo, u32 hi, u32 tid_base, const aff& base, fe* sx, fe* sy) {
+    if (KP_USE_BMI2) range_init_bmi2(lo, hi, tid_base, base, sx, sy); else range_init_portable(lo, hi, tid_base, base, sx, sy); }
+  static void range_kinit(u32 lo, u32 hi, fe* kx, fe* ky, const u64* kd, const KangTab* T) {
+    if (KP_USE_BMI2) range_kinit_bmi2(lo, hi, kx, ky, kd, T); else range_kinit_portable(lo, hi, kx, ky, kd, T); }
+  static void range_kstep(u32 lo, u32 hi, u32 nthreads, u32 steps, fe* kx, fe* ky, u64* kd, u32* kst, u64* kslot, DpRec* dps, u32* dpcnt, const KangTab* T) {
+    if (KP_USE_BMI2) range_kstep_bmi2(lo, hi, nthreads, steps, kx, ky, kd, kst, kslot, dps, dpcnt, T); else range_kstep_portable(lo, hi, nthreads, steps, kx, ky, kd, kst, kslot, dps, dpcnt, T); }
+  // fn(slice, lo, hi) over n units cut into min(cpu_threads, n) contiguous slices that differ by at most one unit;
+  // returns the number of slices
+  template <class F> u32 slices_for(u32 n, F fn) {
     const u32 S = std::max<u32>(1, std::min(cpu_threads, n));
-    std::vector<std::thread> pool;
-    for (u32 i = 1; i < S; i++) pool.emplace_back([=, &fn]() { fn(i, (u32)((u64)n * i / S), (u32)((u64)n * (i + 1) / S)); });
-    fn(0, 0, (u32)((u64)n / S));
-    for (auto& t : pool) t.join();
+    struct Job { F* fn; u32 n, S; } job{&fn, n, S};
+    pool.run(S, [](void* p, u32 i) { Job& j = *(Job*)p; (*j.fn)(i, (u32)((u64)j.n * i / j.S), (u32)((u64)j.n * (i + 1) / j.S)); }, &job);
     return S;
   }
-  bool init(int, int) { name = "CPU"; default_threads = 64; st_small = 40; st_big = 512; return true; }
+  // the logical threads (the work-split size): 64, raised to a multiple of the OS threads so every slice gets the same count
+  bool init(int, int) { name = "CPU"; default_threads = (64 + cpu_threads - 1) / cpu_threads * cpu_threads; st_small = 40; st_big = 512; return true; }
   bool alloc(u32 n) { if (n > cap) { sx.assign(n, fe_zero()); sy.assign(n, fe_zero()); cap = n; } hits.assign(MAX_HITS + 1, HitRec{0, 0, 0}); return true; }
   bool set_consts(const SearchConsts& c) { c_consts = c; return true; }
   bool init_chunk(const aff& base, u32 n, u32 tid_base) {
-    slices_for(n, [&](u32, u32 lo, u32 hi) { for (u32 t = lo; t < hi; t++) init_thread(t, tid_base, base, sx.data(), sy.data()); });
+    slices_for(n, [&](u32, u32 lo, u32 hi) { range_init(lo, hi, tid_base, base, sx.data(), sy.data()); });
     return true;
   }
   bool launch(u64 batch0, u32 nb, u32 n, u32 tid_base, float* ms, int mode = 0) {
@@ -302,11 +367,11 @@ struct Backend {
     if (slice_hits.size() < cpu_threads) { slice_hits.resize(cpu_threads); slice_cnt.resize(cpu_threads); }
     const u32 S = slices_for(n, [&](u32 i, u32 lo, u32 hi) {
       std::vector<HitRec>& h = slice_hits[i]; h.assign(MAX_HITS + 1, HitRec{0, 0, 0}); u32 c = 0;
-      for (u32 t = lo; t < hi; t++) {
-        if (mode == 0)      search_thread<0>(t, tid_base, batch0, nb, sx.data(), sy.data(), h.data(), &c);
-        else if (mode == 1) search_thread<1>(t, tid_base, batch0, nb, sx.data(), sy.data(), h.data(), &c);
-        else if (mode == 2) search_thread<2>(t, tid_base, batch0, nb, sx.data(), sy.data(), h.data(), &c);
-        else                search_thread<3>(t, tid_base, batch0, nb, sx.data(), sy.data(), h.data(), &c);
+      switch (mode) {
+        case 0: range_search<0>(lo, hi, tid_base, batch0, nb, sx.data(), sy.data(), h.data(), &c); break;
+        case 1: range_search<1>(lo, hi, tid_base, batch0, nb, sx.data(), sy.data(), h.data(), &c); break;
+        case 2: range_search<2>(lo, hi, tid_base, batch0, nb, sx.data(), sy.data(), h.data(), &c); break;
+        default: range_search<3>(lo, hi, tid_base, batch0, nb, sx.data(), sy.data(), h.data(), &c);
       }
       slice_cnt[i] = c;
     });
@@ -337,7 +402,7 @@ struct Backend {
     std::fill(kstv.begin(), kstv.end(), KS_INIT); std::fill(kslotv.begin(), kslotv.end(), KSLOT_INIT); return true;
   }
   bool kinit(u32 n) {
-    slices_for(n, [&](u32, u32 lo, u32 hi) { for (u32 g = lo; g < hi; g++) kang_init_one(g, kxv.data(), kyv.data(), kdv.data(), ktab.get()); });
+    slices_for(n, [&](u32, u32 lo, u32 hi) { range_kinit(lo, hi, kxv.data(), kyv.data(), kdv.data(), ktab.get()); });
     return true;
   }
   bool kstep(u32 nthreads, u32 steps, float* ms) {
@@ -346,7 +411,7 @@ struct Backend {
     if (slice_dps.size() < cpu_threads) { slice_dps.resize(cpu_threads); slice_dpcnt.resize(cpu_threads); }
     const u32 S = slices_for(nthreads, [&](u32 i, u32 lo, u32 hi) {
       std::vector<DpRec>& d = slice_dps[i]; if (d.size() < KANG_MAX_DP) d.resize(KANG_MAX_DP); u32 c = 0;
-      for (u32 t = lo; t < hi; t++) kang_thread(t, nthreads, steps, kxv.data(), kyv.data(), kdv.data(), kstv.data(), kslotv.data(), d.data(), &c, T, T->jx[0], T->jy[0], T->jd[0]);
+      range_kstep(lo, hi, nthreads, steps, kxv.data(), kyv.data(), kdv.data(), kstv.data(), kslotv.data(), d.data(), &c, T);
       slice_dpcnt[i] = c;
     });
     for (u32 i = 0; i < S; i++) {   // slice order = thread order, so the first KANG_MAX_DP are the same ones whatever the thread count
@@ -1262,8 +1327,7 @@ static int run_cctest(Engine& en) {
 }
 
 #if defined(PUZZLEBOX_CPU)
-// The processor's model name (/proc/cpuinfo on Linux, the registry on Windows; "CPU" when neither says) and the OS threads
-// the search uses unless --cpu-threads says otherwise: the logical cores less one, so the computer stays usable.
+// The processor's model name (/proc/cpuinfo on Linux, the registry on Windows; "CPU" when neither says).
 static std::string cpu_model() {
   std::string m;
 #if defined(_WIN32)
@@ -1285,8 +1349,14 @@ static std::string cpu_model() {
   while (!t.empty() && t.back() == ' ') t.pop_back();
   return t.empty() ? "CPU" : t;
 }
+static const char* cpu_paths = "portable";   // which accelerated paths kp_accel_init chose (fe.h)
 static u32 cpu_cores() { return std::max(1u, std::thread::hardware_concurrency()); }
-static u32 cpu_default_threads() { return std::max(1u, cpu_cores() - 1); }
+// The OS threads the search uses unless --cpu-threads says otherwise: the logical cores less one, so the computer stays
+// usable. Measured on a Ryzen 9 7940HS (8 cores, 16 threads, docs/NATIVE.md): one thread per physical core is about 19%
+// slower than every SMT thread but one, a whole core's worth free (14) is within noise of 15, and all 16 are no better than
+// 15. So the SMT siblings are used and the physical-core count would not change the answer: no rule built on it won.
+static u32 cpu_threads_rule(u32 logical) { return std::max(1u, logical - 1); }
+static u32 cpu_default_threads() { return cpu_threads_rule(cpu_cores()); }
 #endif
 
 // --list-devices: one JSON line describing every device this build can use, then exit. No self-test, no allocation.
@@ -1294,8 +1364,8 @@ static int list_devices() {
 #if defined(PUZZLEBOX_VULKAN)
   emit("%s", VkEngine::list_json().c_str());
 #elif defined(PUZZLEBOX_CPU)
-  emit("{\"ev\":\"devices\",\"devices\":[{\"index\":0,\"name\":\"%s\",\"memMB\":0,\"sm\":0,\"pci\":\"\",\"cores\":%u,\"vendor\":\"cpu\",\"cpu\":true}]}",
-       jesc(cpu_model()).c_str(), cpu_cores());
+  emit("{\"ev\":\"devices\",\"devices\":[{\"index\":0,\"name\":\"%s\",\"memMB\":0,\"sm\":0,\"pci\":\"\",\"cores\":%u,\"vendor\":\"cpu\",\"cpu\":true,\"threads\":%u}]}",
+       jesc(cpu_model()).c_str(), cpu_cores(), cpu_default_threads());
 #else
   int n = 0; cudaError_t e = cudaGetDeviceCount(&n);
   if (e != cudaSuccess) { emit("{\"ev\":\"devices\",\"devices\":[],\"error\":\"%s\"}", jesc(cudaGetErrorString(e)).c_str()); return 0; }
@@ -1319,12 +1389,24 @@ int main(int argc, char** argv) {
   Engine en;
 #if defined(PUZZLEBOX_CPU)
   en.be.cpu_threads = cpu_default_threads();
+#ifdef KP_CPU_ACCEL
+  {   // the fast paths, decided before any other flag runs a hash (--ktrace and --kangtest return from inside the loop)
+    bool portable = getenv("PUZZLEBOX_CPU_PORTABLE") && strcmp(getenv("PUZZLEBOX_CPU_PORTABLE"), "1") == 0;
+    for (int i = 1; i < argc; i++) if (strcmp(argv[i], "--no-accel") == 0) portable = true;
+    cpu_paths = kp_accel_init(portable);
+  }
+#endif
 #endif
   for (int i = 1; i < argc; i++) {
     std::string a = argv[i]; auto nx = [&]() { return i + 1 < argc ? std::string(argv[++i]) : std::string("0"); };
     if (a == "--device") device = atoi(nx().c_str());
 #if defined(PUZZLEBOX_CPU)
     else if (a == "--cpu-threads") en.be.cpu_threads = (u32)std::max<long>(1, std::min<long>(atol(nx().c_str()), 256));
+    else if (a == "--no-accel") {}   // read above, before the loop
+    else if (a == "--cpu-rule") {    // --cpu-rule LOGICAL: the default thread count for a processor with that many logical cores (tests)
+      const u32 l = (u32)std::max<long>(1, std::min<long>(atol(nx().c_str()), 4096));
+      emit("{\"ev\":\"cpurule\",\"logical\":%u,\"threads\":%u}", l, cpu_threads_rule(l)); return 0;
+    }
 #endif
     else if (a == "--blocks-per-sm") bps = atoi(nx().c_str());
     else if (a == "--threads") threads_override = atol(nx().c_str());
@@ -1339,7 +1421,7 @@ int main(int argc, char** argv) {
     else if (a == "--kangtest") kangtest_n = atoi(nx().c_str());
     else if (a == "--ktrace") return run_ktrace();
     else if (a == "--seed") difftest_seed = strtoull(nx().c_str(), nullptr, 10);
-    else if (a == "--help") { puts("puzzlebox-cuda [--list-devices] [--device N] [--blocks-per-sm N] [--threads N] [--chunk-batches N] [--target-ms N] [--cpu-threads N (CPU build)] [--selftest-only] [--bench SECONDS]"); return 0; }
+    else if (a == "--help") { puts("puzzlebox-cuda [--list-devices] [--device N] [--blocks-per-sm N] [--threads N] [--chunk-batches N] [--target-ms N] [--cpu-threads N (CPU build)] [--no-accel (CPU build)] [--selftest-only] [--bench SECONDS]"); return 0; }
   }
 #if defined(PUZZLEBOX_CPU)
   const bool cpu_ok = en.be.init(device, bps); en.be.name = cpu_model();
@@ -1358,14 +1440,14 @@ int main(int argc, char** argv) {
   // Real chunk geometry (the self-test used a small span).
   if (!en.be.alloc(en.threads)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return 3; }
   if (!en.build_consts((u128)BATCH_KEYS * en.chunk_batches)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.err).c_str()); return 3; }
-  emit("{\"ev\":\"ready\",\"gpu\":\"%s\",\"selftest\":\"%s\",\"threads\":%u,\"batchKeys\":%d,\"chunkKeys\":\"%s\",\"closest\":%s,\"engine\":\"%s\"}",
+  emit("{\"ev\":\"ready\",\"gpu\":\"%s\",\"selftest\":\"%s\",\"threads\":%u,\"batchKeys\":%d,\"chunkKeys\":\"%s\",\"closest\":%s,\"engine\":\"%s\"%s}",
        jesc(en.be.name).c_str(), jesc(detail).c_str(), en.threads, BATCH_KEYS, dec128((u128)en.threads * en.S).c_str(), KP_CLOSEST ? "true" : "false",
 #if defined(PUZZLEBOX_CPU)
-       "cpu"
+       "cpu", (std::string(",\"cpuPaths\":\"") + cpu_paths + "\"").c_str()
 #elif defined(PUZZLEBOX_VULKAN)
-       "vulkan"
+       "vulkan", ""
 #else
-       "cuda"
+       "cuda", ""
 #endif
   );
   if (selftest_only) return 0;

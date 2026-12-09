@@ -62,6 +62,12 @@ function listDevices(bin, { execFileFn = execFile, timeoutMs = 20000, strict = f
 // An integrated GPU starts switched off when there is a discrete one: it draws on the same power budget as the CPU and
 // drives the display, so it adds little and makes the desktop sluggish. The user can switch it on in the GPU panel.
 const NVIDIA = '10de';
+// The OS threads the CPU worker searches with: the count it names in --list-devices ("threads": it knows the physical cores
+// and SMT), or, from a worker that says nothing, the logical cores less one so the computer stays usable.
+function cpuThreads(cpu) {
+  const named = Math.floor(Number(cpu.threads));
+  return named >= 1 ? Math.min(named, 256) : Math.max(1, cpu.cores - 1);
+}
 async function discoverDevices({ cudaBin, vulkanBin, cpuBin, placeholder = true, list = listDevices } = {}) {
   const cuda = cudaBin ? await list(cudaBin, { strict: true }) : [];
   let vk = vulkanBin ? await list(vulkanBin, { strict: true }) : [];
@@ -83,7 +89,7 @@ async function discoverDevices({ cudaBin, vulkanBin, cpuBin, placeholder = true,
   const found = await list(cpuBin, { strict: true });
   const cpu = { name: 'CPU', memMB: 0, pci: '', ...(found.find((d) => d.cpu) || found[0] || {}) };
   cpu.cores = Math.max(1, Number(cpu.cores) || os.cpus().length);
-  return [{ ...cpu, index: CPU_INDEX, key: 'cpu', cpu: true, backend: 'cpu', bin: cpuBin, device: 0, threads: Math.max(1, cpu.cores - 1), defaultEnabled: !gpus.length }, ...gpus];
+  return [{ ...cpu, index: CPU_INDEX, key: 'cpu', cpu: true, backend: 'cpu', bin: cpuBin, device: 0, threads: cpuThreads(cpu), defaultEnabled: !gpus.length }, ...gpus];
 }
 
 // Temperature and load from nvidia-smi, keyed by PCI bus id (CUDA's device order can differ from nvidia-smi's).

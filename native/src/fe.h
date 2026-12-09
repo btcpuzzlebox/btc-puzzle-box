@@ -25,6 +25,58 @@ typedef uint64_t u64;
 typedef uint32_t u32;
 #include "u128.h"   // u128: unsigned __int128 with GCC/Clang, a two-limb struct with MSVC (Windows)
 
+// CPU speed-ups chosen at run time (cpuid), so one portable x86-64 binary uses SHA-NI and MULX/ADX where the processor has
+// them: GCC and Clang compile the fast functions with a per-function target attribute, MSVC needs nothing. Only the CPU
+// build (and tests/unit_test.cpp, with KP_ACCEL_TEST) has them; the CUDA, Vulkan and ARM builds see none of this.
+#if (defined(PUZZLEBOX_CPU) || defined(KP_ACCEL_TEST)) && !defined(__CUDACC__) && !defined(PUZZLEBOX_VULKAN) && \
+    (defined(__x86_64__) || defined(_M_X64))
+#define KP_CPU_ACCEL 1
+#include <immintrin.h>
+#if defined(_MSC_VER)
+#include <intrin.h>
+#define KP_TARGET(t)
+#define KP_FLATTEN
+#else
+#include <cpuid.h>
+#define KP_TARGET(t) __attribute__((target(t)))
+#define KP_FLATTEN __attribute__((flatten))   // inline everything the function calls, so it is all built for its target
+#define KP_BMI2_BUILD 1
+#endif
+#ifndef KP_SHA_NI
+#define KP_SHA_NI 1   // make SHA_NI=0 / MULX=0: build without one of the two, for an A/B --bench
+#endif
+#ifndef KP_MULX
+#define KP_MULX 1
+#endif
+#if defined(_MSC_VER)
+#define KP_MULX_BUILD 0   // MSVC has no per-function target: the processor's MULX is left alone there
+#else
+#define KP_MULX_BUILD KP_MULX
+#endif
+inline bool kp_use_sha = false, kp_use_mulx = false;   // set once by kp_accel_init, before any thread starts; kp_use_mulx: run the BMI2 builds of the hot loops (worker.cu)
+// Reads cpuid; portable_only (--no-accel, PUZZLEBOX_CPU_PORTABLE=1) leaves both off. Returns the paths in use, "portable" for none.
+inline const char* kp_accel_init(bool portable_only) {
+  bool sha = false, mulx = false;
+  if (!portable_only) {
+    unsigned a = 0, b = 0, c = 0, d = 0, maxleaf = 0, c1 = 0;
+#if defined(_MSC_VER)
+    int r[4]; __cpuid(r, 0); maxleaf = (unsigned)r[0];
+    __cpuid(r, 1); c1 = (unsigned)r[2];
+    if (maxleaf >= 7) { __cpuidex(r, 7, 0); b = (unsigned)r[1]; }
+#else
+    maxleaf = __get_cpuid_max(0, nullptr);
+    if (__get_cpuid(1, &a, &b, &c, &d)) c1 = c;
+    if (maxleaf >= 7) { __cpuid_count(7, 0, a, b, c, d); } else b = 0;
+#endif
+    sha = (b & (1u << 29)) && (c1 & (1u << 19)) && (c1 & (1u << 9));   // SHA extensions + SSE4.1 + SSSE3
+    mulx = (b & (1u << 8)) != 0;                                          // BMI2 (MULX); the compiler emits no ADCX/ADOX, so ADX is not needed
+  }
+  kp_use_sha = sha && KP_SHA_NI; kp_use_mulx = mulx && KP_MULX_BUILD;
+  sha = kp_use_sha; mulx = kp_use_mulx;
+  return sha ? (mulx ? "sha_ni,mulx" : "sha_ni") : (mulx ? "mulx" : "portable");
+}
+#endif
+
 // Field element: 4 little-endian 64-bit limbs, always fully reduced (< p) between operations.
 struct fe { u64 v[4]; };
 struct aff { fe x, y; };
@@ -98,7 +150,7 @@ KP_HD KP_INLINE fe fe_reduce512(const u64 t[8]) {
 
 // 256x256 -> 512 schoolbook, then reduce. (A PTX version with 32-bit carry chains was measured 7% slower in the kangaroo
 // walk on an RTX 4050: nvcc's own code for these 64-bit products is better. 2026-12.)
-KP_HD KP_INLINE fe fe_mul(const fe& a, const fe& b) {
+KP_HD KP_INLINE fe fe_mul_portable(const fe& a, const fe& b) {
   u64 t[8];
   KP_UNROLL for (int i = 0; i < 8; i++) t[i] = 0;
   KP_UNROLL for (int i = 0; i < 4; i++) {
@@ -115,7 +167,7 @@ KP_HD KP_INLINE fe fe_mul(const fe& a, const fe& b) {
 
 // a^2: the 6 cross products once, doubled, plus the 4 squares (10 limb products instead of 16). Checked against
 // fe_mul(a, a) by tests/unit_test.cpp and, on the GPU, by tests/gpu_fe_test.cu.
-KP_HD KP_INLINE fe fe_sqr(const fe& a) {
+KP_HD KP_INLINE fe fe_sqr_portable(const fe& a) {
   u64 t[8];
   KP_UNROLL for (int i = 0; i < 8; i++) t[i] = 0;
   KP_UNROLL for (int i = 0; i < 3; i++) {
@@ -138,6 +190,18 @@ KP_HD KP_INLINE fe fe_sqr(const fe& a) {
   }
   return fe_reduce512(t);
 }
+
+#if defined(KP_CPU_ACCEL) && !defined(_MSC_VER)
+// MULX: the same portable source, compiled for BMI2 by a per-function target attribute. Hand-written intrinsics for
+// fe_mul and fe_sqr, picked per call, measured 15% SLOWER (the call and the lost inlining cost more than MULX saves); a whole
+// hot loop built this way keeps the inlining (see search_range_bmi2 and friends in worker.cu). These two are the
+// field operations on their own, for tests/unit_test.cpp to run against fe_mul_portable and fe_sqr_portable.
+KP_TARGET("bmi2") __attribute__((noinline, flatten)) static fe fe_mul_bmi2(const fe& a, const fe& b) { return fe_mul_portable(a, b); }
+KP_TARGET("bmi2") __attribute__((noinline, flatten)) static fe fe_sqr_bmi2(const fe& a) { return fe_sqr_portable(a); }
+KP_TARGET("bmi2") __attribute__((noinline, flatten)) static fe fe_reduce512_bmi2(const u64 t[8]) { return fe_reduce512(t); }
+#endif
+KP_HD KP_INLINE fe fe_mul(const fe& a, const fe& b) { return fe_mul_portable(a, b); }
+KP_HD KP_INLINE fe fe_sqr(const fe& a) { return fe_sqr_portable(a); }
 
 KP_HD KP_INLINE fe fe_sqr_n(fe a, int n) { for (int i = 0; i < n; i++) a = fe_sqr(a); return a; }
 
@@ -359,7 +423,7 @@ KP_HD KP_INLINE u32 kp_bswap(u32 x) {
 }
 
 // One SHA-256 block, message words already big-endian-loaded in w[0..15].
-KP_HD void sha256_compress(const u32 in[16], u32 out[8]) {
+KP_HD void sha256_compress_portable(const u32 in[16], u32 out[8]) {
   const u32 K[64] = {
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -389,6 +453,53 @@ KP_HD void sha256_compress(const u32 in[16], u32 out[8]) {
   }
   out[0] = a + 0x6a09e667; out[1] = b + 0xbb67ae85; out[2] = c + 0x3c6ef372; out[3] = d + 0xa54ff53a;
   out[4] = e + 0x510e527f; out[5] = f + 0x9b05688c; out[6] = g + 0x1f83d9ab; out[7] = h + 0x5be0cd19;
+}
+
+#ifdef KP_CPU_ACCEL
+// The same block with the SHA-256 instructions (cpuid "sha"). The words are loaded as they are: lane k of each 4-word group
+// is word k, which is the order sha256msg1/msg2 and sha256rnds2 want, so no byte swap. The state starts at the standard
+// initial values in the ABEF/CDGH layout, and the output adds them back, like the portable code does.
+KP_TARGET("sha,sse4.1,ssse3") static void sha256_compress_ni(const u32 in[16], u32 out[8]) {
+  alignas(16) static const u32 K[64] = {
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
+  const __m128i iv_abcd = _mm_set_epi32((int)0xa54ff53a, (int)0x3c6ef372, (int)0xbb67ae85, 0x6a09e667);
+  const __m128i iv_efgh = _mm_set_epi32((int)0x5be0cd19, (int)0x1f83d9ab, (int)0x9b05688c, 0x510e527f);
+  __m128i tmp = _mm_shuffle_epi32(iv_abcd, 0xB1);          // CDAB
+  __m128i s1 = _mm_shuffle_epi32(iv_efgh, 0x1B);           // EFGH
+  __m128i s0 = _mm_alignr_epi8(tmp, s1, 8);                // ABEF
+  s1 = _mm_blend_epi16(s1, tmp, 0xF0);                     // CDGH
+  __m128i m[4];
+  for (int i = 0; i < 4; i++) m[i] = _mm_loadu_si128((const __m128i*)(in + 4 * i));
+  for (int g = 0; g < 16; g++) {
+    if (g >= 4) {   // words 4g..4g+3 from the four groups before
+      __m128i& w = m[g & 3];
+      w = _mm_sha256msg2_epu32(_mm_add_epi32(_mm_sha256msg1_epu32(w, m[(g + 1) & 3]), _mm_alignr_epi8(m[(g + 3) & 3], m[(g + 2) & 3], 4)), m[(g + 3) & 3]);
+    }
+    __m128i k = _mm_add_epi32(m[g & 3], _mm_load_si128((const __m128i*)(K + 4 * g)));
+    s1 = _mm_sha256rnds2_epu32(s1, s0, k);
+    k = _mm_shuffle_epi32(k, 0x0E);
+    s0 = _mm_sha256rnds2_epu32(s0, s1, k);
+  }
+  tmp = _mm_shuffle_epi32(s0, 0x1B);                       // FEBA
+  s1 = _mm_shuffle_epi32(s1, 0xB1);                        // DCHG
+  s0 = _mm_blend_epi16(tmp, s1, 0xF0);                     // DCBA
+  s1 = _mm_alignr_epi8(s1, tmp, 8);                        // HGFE
+  _mm_storeu_si128((__m128i*)out, _mm_add_epi32(s0, iv_abcd));
+  _mm_storeu_si128((__m128i*)(out + 4), _mm_add_epi32(s1, iv_efgh));
+}
+#endif
+KP_HD KP_INLINE void sha256_compress(const u32 in[16], u32 out[8]) {
+#ifdef KP_CPU_ACCEL
+  if (kp_use_sha) { sha256_compress_ni(in, out); return; }
+#endif
+  sha256_compress_portable(in, out);
 }
 
 // SHA-256 of the 33-byte compressed public key (prefix || x big-endian). Output: 8 big-endian words.

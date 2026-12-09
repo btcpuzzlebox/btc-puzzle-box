@@ -26,9 +26,9 @@ const worker = (extra = []) => {
 };
 
 // The CPU build spreads its kangaroos over OS threads (--cpu-threads); the walk, the points and the key found are the same.
-for (const threads of [1, 4])
-test(`the worker's walk finds a random key in a 36-bit range (checked by the reference store), ${threads} CPU thread${threads > 1 ? "s" : ""}`, { skip: !have && "build native/build/puzzlebox-cpu first", timeout: 120000 }, async (t) => {
-  const W = worker(["--cpu-threads", String(threads)]); t.after(() => W.quit());
+for (const [threads, accel] of [[1, []], [4, []], [4, ["--no-accel"]]])
+test(`the worker's walk finds a random key in a 36-bit range (checked by the reference store), ${threads} CPU thread${threads > 1 ? "s" : ""}${accel.length ? ", portable paths" : ""}`, { skip: !have && "build native/build/puzzlebox-cpu first", timeout: 120000 }, async (t) => {
+  const W = worker(["--cpu-threads", String(threads), ...accel]); t.after(() => W.quit());
   await W.next((m) => m.ev === "ready");
   const start = 1n << 35n, end = (1n << 36n) - 1n;
   const k = start + BigInt("0x" + randomBytes(8).toString("hex")) % (end - start + 1n), Q = scalarMul(k);
@@ -160,5 +160,22 @@ test("one kangaroo's walk is the same with several CPU threads, and the threaded
     assert.equal(r.status, 0, r.stderr);
     const m = JSON.parse(r.stdout.trim().split("\n").pop());
     assert.ok(m.compared > 0 && m.mismatches === 0, `--cpu-threads ${n}: ${JSON.stringify(m)}`);
+  }
+});
+
+// The CPU build picks SHA-NI and MULX/ADX from cpuid; --no-accel (and PUZZLEBOX_CPU_PORTABLE=1) keeps the portable code. A
+// kangaroo's walk (kang_thread, traced step by step) must not depend on which one ran; the sessions above also run on the
+// portable paths, and the worker's own host-walk comparison (--kangtest, kinit and kstep) passes on both.
+test("kangaroo output is the same with and without the accelerated CPU paths", { skip: !have && "build first", timeout: 180000 }, () => {
+  const p = kangarooParams({ start: 1n << 35n, end: (1n << 36n) - 1n, kangaroos: 2048 });
+  const d0 = 0x123456789abn, pt = scalarMul(d0), two = (d) => d.toString(16).padStart(64, "0");
+  const input = [hex(pt[0]), hex(pt[1]), two(d0), packState(initialState()), hex(initialState().slot), 800, ...p.jumps.flat().map(hex)].join(" ") + "\n";
+  const walk = (extra, env = {}) => { const r = spawnSync(BIN, [...extra, "--ktrace"], { input, encoding: "utf8", maxBuffer: 1 << 26, env: { ...process.env, ...env } }); assert.equal(r.status, 0, r.stderr); return r.stdout; };
+  const fast = walk([]);
+  assert.equal(walk(["--no-accel"]), fast, "ktrace (kang_thread): same steps, same end point");
+  assert.equal(walk([], { PUZZLEBOX_CPU_PORTABLE: "1" }), fast, "PUZZLEBOX_CPU_PORTABLE=1 is --no-accel");
+  for (const extra of [["--no-accel"], []]) {
+    const r = spawnSync(BIN, ["--threads", "64", "--cpu-threads", "4", "--kangtest", "2", ...extra], { encoding: "utf8", maxBuffer: 1 << 26 });
+    assert.equal(r.status, 0, r.stderr); assert.equal(JSON.parse(r.stdout.trim().split("\n").pop()).mismatches, 0, extra.join(" "));
   }
 });

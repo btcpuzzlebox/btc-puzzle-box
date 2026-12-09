@@ -27,7 +27,7 @@ class W:
 
 ok = lambda c, msg: (print(('PASS ' if c else 'FAIL ') + msg), None if c else sys.exit(1))
 w = W()
-r = w.wait('ready'); ENGINE = r['engine']; ok(r['engine'] in ('cpu', 'cuda') and 'known-answer' in r['selftest'], f"ready: {r['gpu']} / {r['selftest']}")
+r = w.wait('ready'); READY = r; ENGINE = r['engine']; ok(r['engine'] in ('cpu', 'cuda') and 'known-answer' in r['selftest'], f"ready: {r['gpu']} / {r['selftest']}")
 
 key = 0x6ff95d5675a4be277e
 pkh = hash160(key).hex()
@@ -158,4 +158,36 @@ if ENGINE == 'cpu':
         x.p.stdin.close(); x.p.wait(timeout=15); return hit['priv'], (cc['priv'], cc['bits'])
     one, four = cpu_run(1), cpu_run(4)
     ok(int(one[0], 16) == key and one == four, f'--cpu-threads 1 and 4: same hit and same closest call ({one[1]})')
+    # the ready message names the paths; the portable ones (--no-accel, or PUZZLEBOX_CPU_PORTABLE=1) give the same hit and closest call
+    PATHS = {'portable', 'sha_ni', 'mulx', 'sha_ni,mulx'}
+    ok(READY['cpuPaths'] in PATHS, f"ready lists the CPU paths in use: {READY['cpuPaths']}")
+    def accel_run(extra, env=None, n=2):
+        import os
+        x = W(['--cpu-threads', str(n)] + extra) if env is None else None
+        if x is None:
+            old = dict(os.environ); os.environ.update(env)
+            try: x = W(['--cpu-threads', str(n)] + extra)
+            finally: os.environ.clear(); os.environ.update(old)
+        rd = x.wait('ready')
+        x.send(f"start {key-5000:x} {key+5000:x} {pkh} 100"); hit = x.wait('hit', 120); x.wait('stopped', 20)
+        x.send(f"start {key-5000:x} {key+5000:x} {near} 100"); cc = x.wait('cc', 120); x.send('stop'); x.wait('stopped', 20)
+        x.p.stdin.close(); x.p.wait(timeout=15); return rd['cpuPaths'], (hit['priv'], cc['priv'], cc['bits'])
+    pa, ra = accel_run([]); pb, rb = accel_run(['--no-accel']); pc, rc = accel_run([], {'PUZZLEBOX_CPU_PORTABLE': '1'})
+    ok(pb == 'portable' and pc == 'portable', '--no-accel and PUZZLEBOX_CPU_PORTABLE=1 report "portable"')
+    ok(ra == rb == rc and int(ra[0], 16) == key, f'default and portable paths ({pa} / {pb}): same hit and same closest call ({ra[2]} bits)')
+    # one fixed set of logical threads: 1, 7 and 15 OS threads (equal and unequal slices) all give the same result
+    def run_threads(n, extra):
+        x = W(['--cpu-threads', str(n)] + extra); x.wait('ready')
+        x.send(f"start {key-5000:x} {key+5000:x} {pkh} 100"); hit = x.wait('hit', 120); x.wait('stopped', 20)
+        x.send(f"start {key-5000:x} {key+5000:x} {near} 100"); cc = x.wait('cc', 120); x.send('stop'); x.wait('stopped', 20)
+        x.p.stdin.close(); x.p.wait(timeout=15); return hit['priv'], (cc['priv'], cc['bits'])
+    for extra in ([], ['--threads', '9']):
+        res = [run_threads(n, extra) for n in (1, 7, 15)]
+        ok(res[0] == res[1] == res[2] and int(res[0][0], 16) == key, f"--cpu-threads 1, 7 and 15 ({' '.join(extra) or '8 threads'}): same hit and same closest call ({res[0][1]})")
+    # the work is split evenly: the default logical thread count is a multiple of the OS threads
+    def logical(n):
+        out = subprocess.run([BIN, '--selftest-only', '--cpu-threads', str(n)], capture_output=True, text=True, timeout=60).stdout.splitlines()
+        return [json.loads(l) for l in out if '"ready"' in l][0]['threads']
+    sizes = {n: logical(n) for n in (1, 7, 15, 16)}
+    ok(all(t % n == 0 and t >= 64 and t - 64 < n for n, t in sizes.items()), f'default logical threads are a multiple of --cpu-threads: {sizes}')
 print('ALL PROTOCOL TESTS PASSED')

@@ -4,6 +4,7 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#define KP_ACCEL_TEST   // the SHA-NI and MULX/ADX paths of fe.h (x86-64), to run them against the portable ones
 #include "../src/fe.h"
 
 static int hexv(char c) { return c <= '9' ? c - '0' : (c | 32) - 'a' + 10; }
@@ -36,7 +37,20 @@ static u32 cc_bits_ref(const u32 h[5], const u32 t[5]) {
   return n;
 }
 
+#if defined(KP_CPU_ACCEL) && !defined(_MSC_VER)
+// the same field code built for BMI2, as the worker's hot loops are (worker.cu, KP_RANGES)
+KP_TARGET("bmi2") __attribute__((noinline, flatten)) static bool scalar_mul_g_bmi2(const u64 k[4], aff* o) { return scalar_mul_g(k, o); }
+KP_TARGET("bmi2") __attribute__((noinline, flatten)) static fe fe_inv_bmi2(const fe& a) { return fe_inv(a); }
+#endif
+
 int main(int argc, char** argv) {
+#ifdef KP_CPU_ACCEL
+  // the vectors below run on the paths named by the second argument: none (--no-accel) or whatever this processor has;
+  // the accelerated-against-portable section further down runs on either, if the processor has them
+  const char* have = kp_accel_init(false); const bool cpu_sha = kp_use_sha, cpu_mulx = kp_use_mulx;
+  if (argc > 2 && std::string(argv[2]) == "--no-accel") kp_accel_init(true);
+  printf("paths: %s (processor has: %s)\n", kp_use_sha || kp_use_mulx ? (kp_use_sha && kp_use_mulx ? "sha_ni,mulx" : kp_use_sha ? "sha_ni" : "mulx") : "portable", have);
+#endif
   FILE* f = fopen(argc > 1 ? argv[1] : "vectors.txt", "r");
   if (!f) { puts("no vectors file"); return 2; }
   char line[1024]; long n = 0, bad = 0; long cnt[8] = {0};
@@ -144,6 +158,83 @@ int main(int argc, char** argv) {
     }
     printf("closest-call bit count vs byte-wise reference: %ld cases\n", cn);
   }
+#ifdef KP_CPU_ACCEL
+  {   // SHA-NI and MULX/ADX against the portable code: known answers, edge values, random values
+    long an = 0, abad = 0;
+    auto afail = [&](const char* what) { if (abad++ < 5) printf("FAIL ACCEL %s\n", what); };
+    const bool sha_was = kp_use_sha;
+    uint64_t s = 0x9E3779B97F4A7C15ULL;
+    auto rnd = [&]() { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return s; };
+    auto words_hex = [](const u32 w[8]) { std::string h; char t[9]; for (int i = 0; i < 8; i++) { snprintf(t, 9, "%08x", w[i]); h += t; } return h; };
+    // SHA-256, one block each: NIST's "" and "abc" (padded by hand), on both paths
+    u32 blk[16] = {0x80000000u}; u32 o1[8], o2[8];
+    const std::string empty = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    const std::string abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    sha256_compress_portable(blk, o1); an++; if (words_hex(o1) != empty) afail("sha256 \"\" portable");
+    if (cpu_sha) { sha256_compress_ni(blk, o2); an++; if (words_hex(o2) != empty) afail("sha256 \"\" sha_ni"); }
+    memset(blk, 0, sizeof blk); blk[0] = 0x61626380u; blk[15] = 24;
+    sha256_compress_portable(blk, o1); an++; if (words_hex(o1) != abc) afail("sha256 abc portable");
+    if (cpu_sha) { sha256_compress_ni(blk, o2); an++; if (words_hex(o2) != abc) afail("sha256 abc sha_ni"); }
+    // hash160 of the compressed public key of k = 1 (the generator), through hash160_pub on each path
+    {
+      const std::string want = "751e76e8199196d454941c45d1b3a323f1433bd6"; const aff g = secp_g();
+      for (int pass = 0; pass < 2; pass++) {
+        if (pass == 1) { if (!cpu_sha) break; kp_use_sha = true; } else kp_use_sha = false;
+        u32 h[5]; hash160_pub(2 + (u32)(g.y.v[0] & 1), g.x, h);
+        std::string hs; char t[3]; for (int i = 0; i < 5; i++) for (int j = 0; j < 4; j++) { snprintf(t, 3, "%02x", (h[i] >> (8 * j)) & 0xff); hs += t; }
+        an++; if (hs != want) afail(pass ? "hash160_pub(G) sha_ni" : "hash160_pub(G) portable");
+      }
+      kp_use_sha = sha_was;
+    }
+    if (cpu_sha) for (int i = 0; i < 300000; i++) {   // random blocks, and the hash160 chain on random x
+      u32 b[16]; for (int j = 0; j < 16; j++) b[j] = (i % 5 == 0 && j % 2) ? ~0u : (u32)rnd();
+      sha256_compress_portable(b, o1); sha256_compress_ni(b, o2); an++;
+      if (memcmp(o1, o2, sizeof o1)) afail("sha256 random block");
+    }
+    if (cpu_sha) for (int i = 0; i < 20000; i++) {
+      fe x = {{rnd(), rnd(), rnd(), rnd()}}; x.v[3] &= 0x7FFFFFFFFFFFFFFFULL; u32 h1[5], h2[5], p = 2 + (u32)(rnd() & 1);
+      kp_use_sha = false; hash160_pub(p, x, h1); kp_use_sha = true; hash160_pub(p, x, h2); an++;
+      if (memcmp(h1, h2, sizeof h1)) afail("hash160_pub random");
+    }
+    kp_use_sha = sha_was;
+#if !defined(_MSC_VER)
+    if (cpu_mulx) {   // (the BMI2 build of the field code: the portable source compiled for it; not built with MSVC)
+      // field multiply and square: edge values (limbs at 0 and 2^64-1, p-1, p-2, carries) in every pair, then random ones
+      const u64 M = ~0ULL; const u64 P0 = FE_P0;
+      std::vector<fe> E = {
+        {{0, 0, 0, 0}}, {{1, 0, 0, 0}}, {{2, 0, 0, 0}}, {{P0 - 1, M, M, M}}, {{P0 - 2, M, M, M}}, {{P0 - 1, M, M, M}},
+        {{M, M, M, 0}}, {{0, 0, 0, M}}, {{M, 0, 0, 0}}, {{0, M, 0, 0}}, {{0, 0, M, 0}}, {{0, 0, 0, 1ULL << 63}}, {{1, 0, 0, 1ULL << 63}},
+        {{0, 0, 1, 0}}, {{FE_C, 0, 0, 0}}, {{FE_C - 1, 0, 0, 0}}, {{0, 0, 0, 0x8000000000000000ULL - 1}}, {{M, M, 0, 0}}, {{0, 0, M, M}},
+        {{M, 0, M, 0}}, {{0, M, 0, M}}, {{0x0000000100000000ULL, 0, 0, 0}}, {{M - 1, M, M, M - 1}}, {{P0, M, M, M - 1}}};
+      for (const fe& a : E) for (const fe& b : E) {
+        an += 2; if (!fe_eq(fe_mul_bmi2(a, b), fe_mul_portable(a, b))) afail("fe_mul edge");
+        if (!fe_eq(fe_sqr_bmi2(a), fe_sqr_portable(a)) || !fe_eq(fe_sqr_bmi2(a), fe_mul_portable(a, a))) afail("fe_sqr edge");
+      }
+      for (int i = 0; i < 1000000; i++) {
+        fe a = {{rnd(), rnd(), rnd(), rnd()}}, b = {{rnd(), rnd(), rnd(), rnd()}};
+        if (i % 3 == 0) { a.v[1] = a.v[2] = a.v[3] = M; b.v[0] = M; }   // long carry chains
+        if (i % 7 == 0) { b.v[3] = b.v[2] = M; a.v[0] = 0; }
+        if (fe_ge_p(a)) fe_add_c(a);
+        if (fe_ge_p(b)) fe_add_c(b);
+        an += 2; if (!fe_eq(fe_mul_bmi2(a, b), fe_mul_portable(a, b))) afail("fe_mul random");
+        if (!fe_eq(fe_sqr_bmi2(a), fe_sqr_portable(a)) || !fe_eq(fe_sqr_bmi2(a), fe_mul_portable(a, a))) afail("fe_sqr random");
+      }
+      for (int i = 0; i < 200000; i++) {   // the reduction on its own, any 512-bit value
+        u64 t[8]; for (int j = 0; j < 8; j++) t[j] = (i % 4 == 0) ? M : (i % 4 == 1 && j < 4) ? 0 : rnd();
+        an++; if (!fe_eq(fe_reduce512_bmi2(t), fe_reduce512(t))) afail("fe_reduce512 random");
+      }
+      // a whole point multiplication and inversion, the BMI2 build against the portable one
+      for (int i = 0; i < 30; i++) {
+        u64 k[4] = {rnd(), rnd(), rnd() >> (i % 40), 0}; aff r1, r2;
+        bool b1 = scalar_mul_g(k, &r1), b2 = scalar_mul_g_bmi2(k, &r2);
+        an++; if (b1 != b2 || !fe_eq(r1.x, r2.x) || !fe_eq(r1.y, r2.y) || !fe_eq(fe_inv(r1.x), fe_inv_bmi2(r1.x))) afail("scalar_mul_g / fe_inv");
+      }
+    }
+#endif
+    printf("accelerated paths (%s) against the portable code: %ld cases, %ld failures\n", have, an, abad);
+    bad += abad;
+  }
+#endif
   printf("checked %ld vectors (fe ops %ld, neg %ld, inv %ld, scalar-mul %ld, sha %ld, rmd %ld, hash160 %ld, reduce512 %ld): %ld failures\n",
          n, cnt[0], cnt[1], cnt[2], cnt[3], cnt[4], cnt[5], cnt[6], cnt[7], bad);
   return bad ? 1 : 0;

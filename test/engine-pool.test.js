@@ -301,6 +301,7 @@ test('vanity with only Vulkan GPUs says it needs an NVIDIA GPU', async () => {
 });
 
 // ---- the CPU as a search device: first in the list, index -1, settings under "cpu", off beside a GPU
+const CPU_BIN = path.join(__dirname, '..', 'native', 'build', 'puzzlebox-cpu');
 const CPU = { index: 0, name: 'Ryzen 9 7940HS', memMB: 0, pci: '', cpu: true, cores: 16, vendor: 'cpu' };
 const cpuList = (byBin) => lists({ cpu: [CPU], ...byBin });
 const mkd = async (devs, opts = {}) => {   // a pool of fake engines over discovered devices, keyed by pool index
@@ -359,6 +360,28 @@ test('the CPU worker is started with --cpu-threads and no --device', async () =>
   const args = (d) => pool.makeEngine(d).args;
   assert.deepEqual(args(devs[0]), ['--threads', '8', '--cpu-threads', '15']);
   assert.deepEqual(args(devs[1]), ['--threads', '8', '--device', '0']);
+});
+test('the CPU thread default is the worker\'s own ("threads" in --list-devices), else the logical cores less one; --cpu-threads carries it', async () => {
+  const threads = async (cpu) => (await discoverDevices({ cpuBin: 'cpu', list: lists({ cpu: [cpu] }) }))[0].threads;
+  assert.equal(await threads({ ...CPU, threads: 8 }), 8, 'the worker names 8 (8 cores, 16 threads)');
+  assert.equal(await threads({ ...CPU, threads: 1 }), 1);
+  assert.equal(await threads({ ...CPU, threads: 999 }), 256, 'no more than --cpu-threads accepts');
+  assert.equal(await threads(CPU), 15, 'an older worker names none: the logical cores less one');
+  assert.equal(await threads({ ...CPU, threads: 0 }), 15);
+  assert.equal(await threads({ ...CPU, cores: 1 }), 1);
+  const devs = await discoverDevices({ cpuBin: 'cpu', list: lists({ cpu: [{ ...CPU, threads: 8 }] }) });
+  const pool = new EnginePool({ bin: 'x', args: ['--threads', '8'], devices: devs, statsEveryMs: 0, log: () => {} });
+  assert.deepEqual(pool.makeEngine(devs[0]).args, ['--threads', '8', '--cpu-threads', '8'], 'passed through to the worker');
+  devs[0].threads = 3;   // a user's choice in the panel
+  assert.deepEqual(pool.makeEngine(devs[0]).args, ['--threads', '8', '--cpu-threads', '3']);
+});
+// the worker's own rule (cpu_threads_rule), through its --cpu-rule hook: the logical cores less one, at least one
+test('the CPU worker\'s default thread rule: the logical cores less one, at least one', { skip: !fs.existsSync(CPU_BIN) && 'build native/build/puzzlebox-cpu first' }, () => {
+  const { spawnSync } = require('node:child_process');
+  const rule = (l) => JSON.parse(spawnSync(CPU_BIN, ['--cpu-rule', String(l)], { encoding: 'utf8' }).stdout).threads;
+  assert.deepEqual([1, 2, 4, 8, 16, 64].map(rule), [1, 1, 3, 7, 15, 63]);
+  const dev = JSON.parse(spawnSync(CPU_BIN, ['--list-devices'], { encoding: 'utf8' }).stdout).devices[0];
+  assert.equal(dev.threads, rule(dev.cores), 'and --list-devices names it');
 });
 test('the CPU takes part in puzzle scans and kangaroo searches, sits out vanity, and is listed with cpu: true and its threads', async () => {
   const devs = await discoverDevices({ cudaBin: 'cuda', cpuBin: 'cpu', list: cpuList({ cuda: [RTX] }) });

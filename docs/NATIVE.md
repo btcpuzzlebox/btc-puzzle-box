@@ -59,6 +59,38 @@ about 0.5% or more and most pairs won. The kept ones can be switched off for a n
 | Early reject in the Vulkan engine | RTX 4050: +0.15% median; Radeon 780M: **−17%** | dropped: not in `vulkan/` |
 | Closest call on CUDA (`KP_CLOSEST`, 2026-12-09): MODE 0 hashes every key fully, giving up the word-2 early stop, then a prefix test against `cc_min` and an `atomicMax` on the rare key that passes it | **−0.66% median** (0.50 to 0.82%), 8 of 8 pairs slower; about 341.5 against 343.6 M keys/s | kept: under the 1% line, so `KP_CLOSEST` stays 1 (`make CLOSEST=0` builds without it) |
 
+### CPU speed-ups measured (Ryzen 9 7940HS laptop, 8 cores / 16 threads, 2026-12-09)
+
+`puzzlebox-cpu --bench 5 --cpu-threads N`, alternating A/B pairs (6 to 8 per row, keys/s = total over seconds), the median of the
+pairs' relative differences. Same keep rule as the GPU table: about +0.5% median or more, or dropped. One portable x86-64
+binary: the fast paths are picked from cpuid at start-up, with no `-march` (per-function `target("sha,sse4.1")` and
+`target("bmi2")`). `make SHA_NI=0` and `make MULX=0` build without one of them, for the A/B. The machine was otherwise
+idle, except where noted; another process shared it for part of the first two measurements of the day, so those rows are
+the least certain. The last row was re-measured afterwards on a quiet machine (load average under 2, nothing of this project running).
+
+| Change | Result | |
+|--------|--------|--|
+| SHA-NI `sha256_compress` (`sha256_compress_ni`), 1 thread, against the portable code | +28.8% median, 6 of 6 pairs (about 1.91 → 2.46 M keys/s) | kept |
+| MULX for the field code: the whole hot loops (`search_thread`, `kang_thread`, `kang_init_one`, `init_thread`) built a second time with `target("bmi2")` and `flatten`, picked once per slice; 1 thread, alone | +4.9% median, 6 of 6 pairs | kept |
+| The same, on top of SHA-NI | +2.7% median, 7 of 8 pairs (two pairs hit by another process) | kept |
+| MULX as hand-written intrinsics in `fe_mul` and `fe_sqr`, picked on every call | **−14.7% median**, 5 of 5 pairs slower | dropped: the call and the lost inlining cost more than MULX saves |
+| ADX (ADCX/ADOX) | not used: the compiler emits no ADCX or ADOX from the portable source, only MULX (and MULX alone is the gain above) | the MULX build needs only the BMI2 bit, so a Haswell-class CPU (BMI2, no ADX) gets it too |
+| Persistent thread pool and equal slices (64 logical threads, 15 slices of 4 or 5, became 75 in 15 slices of 5), 15 threads, no other change | +6.8% median, 6 of 6 pairs | kept |
+| The accelerated paths' dispatch in the portable build (`PUZZLEBOX_CPU_PORTABLE=1`), against the build before this change, 1 thread | −1.1% median | accepted: the portable path only runs when asked for |
+| Everything, against the build before this change, 15 threads (about 13.3 → 19.9 M keys/s), re-measured on a quiet machine | +49.6% median, 6 of 6 pairs; 1 thread +30% (about 2.0 → 2.6 M keys/s), 4 of 4 | |
+
+The logical thread count (the work split) is 64 raised to a multiple of `--cpu-threads`, so the key layout of a search follows the
+thread setting (75 logical threads at 15 OS threads); with `--threads N` fixed, the output is the same for any `--cpu-threads`.
+
+The Windows CPU build (`cl`, MSVC) has SHA-NI the same way (cpuid through `__cpuid`, the intrinsics need no flag there) but not the MULX build: MSVC has
+no per-function target, so it keeps the portable field code. That part is written, not run: no Windows machine was available.
+
+Default thread count (all changes on, `--cpu-threads N`, median of 3 runs, M keys/s): 6: 12.3, 8 (one per physical core): 15.1, 10: 14.5,
+12: 16.2, 14: 18.2, 15: 18.8, 16: 18.8. The SMT siblings are worth about 25%; 14 (a whole core's worth free), 15 and 16 are
+within noise of each other. The rule stays "logical cores less one" (measured on this one processor only; re-check it on a CPU with no SMT or with
+efficiency cores before changing it): nothing built on the physical-core count measured better,
+and one free thread keeps the desktop usable.
+
 The closest-call pairs: 8 alternating `--bench 30` pairs of `build/puzzlebox-cuda` and a `CLOSEST=0` build (same flags
 otherwise), each run followed by 5 s of rest, the SM clock and throttle reasons logged once a second. The clock stayed
 between 1965 and 2100 MHz in every run and the only throttle reason was the power cap (0x4, normal on this laptop), so no
@@ -138,8 +170,13 @@ memory and PCI bus id).
 - A GPU that fails for good (self-test, driver) is taken out and the others carry on.
 - The CPU is one more device in the pool, listed first in the GPU panel: `puzzlebox-cpu`, the portable x86-64 CPU build
   (`make -C native cpu`, `-O2`, no `-march`), runs `--cpu-threads N` OS threads (default: logical cores less one, at least
-  one). Its loops over "GPU threads" are cut into contiguous slices, one per thread, and their hits, closest call and
-  distinguished points are merged in slice order, so the result is the same whatever N is. `--list-devices` on it gives
+  one; the worker names it as `"threads"` in `--list-devices` and the app passes it back). Its loops over "GPU threads"
+  are cut into contiguous slices, one per thread, on a pool of OS threads made once and reused by every launch. The
+  logical thread count (64 unless `--threads` says otherwise) is raised to a multiple of N, so the slices are equal.
+  Their hits, closest call and distinguished points are merged in slice order, so the result is the same whatever N
+  is. At start-up the worker reads cpuid and uses SHA-NI for SHA-256 and the compiler's MULX for the field code where
+  the processor has them (the ready message says which: `"cpuPaths":"sha_ni,mulx"`); `--no-accel` or
+  `PUZZLEBOX_CPU_PORTABLE=1` forces the portable code, and the results are identical either way. `--list-devices` on it gives
   the processor's model name (`/proc/cpuinfo`, or the registry on Windows), `cores`, `"vendor":"cpu"` and `"cpu":true`.
   The pool gives it the reserved index -1 and the settings key `cpu` (GPU indices and saved GPU settings do not change);
   it is off by default beside a GPU and on when it is the only device. It takes part in puzzle scans and kangaroo searches,

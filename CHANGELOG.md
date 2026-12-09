@@ -6,6 +6,12 @@ the version number.
 
 ## Unreleased
 
+- **Faster CPU search**: the processor search is about 50% faster on a recent PC (a Ryzen 9 7940HS: 13.3 to 19.9 million
+  keys/s on 15 threads). The worker uses the processor's SHA-256 instructions and MULX where it has them, picked when it
+  starts, so it is still one build that runs on any 64-bit PC; the work is split into equal slices over threads that are
+  now made once instead of on every launch. Every result is the same as before, on any thread count and with or without
+  the fast paths (`--no-accel` or `PUZZLEBOX_CPU_PORTABLE=1` turns them off). The number of threads it uses is unchanged:
+  the logical cores less one, which measured as good as any other choice. Measured in docs/NATIVE.md.
 - **CPU as a search device**: the GPU panel gets a CPU row above the GPUs. Switch it on and the processor searches the
   puzzle too, alongside any GPUs (scan and kangaroo puzzles; the vanity search stays CUDA only). It is off while a GPU is
   there, and on when there is none, so a computer with no usable GPU now searches natively instead of falling back to the

@@ -1,11 +1,13 @@
 # Native worker build.
 #   make            GPU worker  -> build/puzzlebox-cuda   (needs the CUDA toolkit: nvcc)
 #   make cpu        CPU worker -> build/puzzlebox-cpu (no GPU/CUDA needed; the tests' worker, and the release's: the processor as a search
-#                   device, --cpu-threads N. Portable x86-64: -O2 and no -march, so it runs on any 64-bit PC)
+#                   device, --cpu-threads N. Portable x86-64: -O2 and no -march, so it runs on any 64-bit PC;
+#                   SHA-NI and MULX/ADX are picked from cpuid at start-up, --no-accel or PUZZLEBOX_CPU_PORTABLE=1 turns them off)
 #   make vulkan     Vulkan worker for AMD and Intel GPUs -> build/puzzlebox-vulkan (needs glslang-tools, spirv-tools and
 #                   libvulkan-dev; the shaders in vulkan/ are compiled to SPIR-V and embedded in the binary)
 #   make vktest     on every Vulkan GPU: the GPU-vs-CPU differential test, then the self-test (VKALLOW_CPU=1 adds llvmpipe)
-#   make test       unit tests + protocol tests against the CPU worker (no GPU needed)
+#   make test       unit tests (the vectors on the fast CPU paths, then on the portable ones, and the two against each other) +
+#                   protocol tests against the CPU worker (no GPU needed)
 #   make gputest    GPU field arithmetic (multiply, square, safegcd inverse, ...) against the CPU code, and the closest call
 #                   (worker --cctest: GPU record against the CPU, with and without KP_CLOSEST) (needs nvcc and a GPU)
 #   make info       compile the GPU worker with register/spill statistics
@@ -19,6 +21,7 @@
 #             EARLY_REJECT=0 FUSED_INV=0 (build the #71 scan without one of its speedups, for an A/B
 #             --bench; each is on unless given as 0, see src/kernels.h)   CLOSEST=0 (CUDA/CPU: no closest call, the scan
 #             hashes with the word-2 early stop again; the worker's ready message says "closest":false)
+#             SHA_NI=0 MULX=0 (CPU build: leave out the SHA-NI or the MULX/ADX path, for an A/B --bench)
 # A change of any of these rebuilds (build/flags.*), so a tuning run never compares a binary with itself.
 NVCC  ?= nvcc
 HALF  ?= 256
@@ -36,7 +39,9 @@ NVFLAGS = -O3 -std=c++17 -DBATCH_HALF=$(HALF) $(ABDEFS) $(GENCODE) \
           $(if $(CCBIN),-ccbin $(CCBIN)) $(if $(REGS),-maxrregcount=$(REGS)) -Xcompiler -pthread
 # U128=struct: use the Windows 128-bit type (src/u128.h) in a Linux build, to test it with the whole suite
 U128DEF = $(if $(filter struct,$(U128)),-DPUZZLEBOX_U128_STRUCT)
-CPUFLAGS = -O2 -std=c++17 -DPUZZLEBOX_CPU -DBATCH_HALF=$(HALF) $(ABDEFS) -pthread -w -x c++ $(U128DEF)
+# CPU build only: SHA_NI=0 / MULX=0 leave out the SHA-NI or MULX/ADX path (build/puzzlebox-cpu then never picks it), for an A/B --bench
+CPUDEFS = $(foreach v,SHA_NI MULX,$(if $($(v)),$(if $(filter 0 1,$($(v))),-DKP_$(v)=$($(v)),$(error $(v)=$($(v)): give 0 or 1))))
+CPUFLAGS = -O2 -std=c++17 -DPUZZLEBOX_CPU -DBATCH_HALF=$(HALF) $(ABDEFS) $(CPUDEFS) -pthread -w -x c++ $(U128DEF)
 SRC = src/worker.cu src/kernels.h src/kangaroo.h src/fe.h src/kat.h src/vkat.h src/lowkat.h src/bkat.h
 # sanitize: this machine's GPU generation (nvidia-smi), unless ARCH is given; -lineinfo puts file:line in the reports
 SANARCH = $(or $(ARCH),$(shell nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -1 | tr -d '. '))
@@ -82,7 +87,7 @@ vktest: vulkan
 	tests/vktest.sh build/puzzlebox-vulkan
 test: cpu
 	cd tests && g++ -O2 -std=c++17 -w -o u128_test u128_test.cpp && ./u128_test
-	cd tests && python3 gen_vectors.py vectors.txt && g++ -O2 -std=c++17 -w $(U128DEF) -o unit_test unit_test.cpp && ./unit_test vectors.txt
+	cd tests && python3 gen_vectors.py vectors.txt && g++ -O2 -std=c++17 -w $(U128DEF) -o unit_test unit_test.cpp && ./unit_test vectors.txt && ./unit_test vectors.txt --no-accel
 	cd tests && python3 protocol_test.py ../build/puzzlebox-cpu
 	g++ $(filter-out -DKP_%,$(CPUFLAGS)) -DKP_EARLY_REJECT=0 -DKP_FUSED_INV=0 -o build/puzzlebox-cpu-ab0 src/worker.cu
 	build/puzzlebox-cpu-ab0 --selftest-only --threads 8 --chunk-batches 2 | grep -q '"ev":"ready"' && echo "PASS self-test with EARLY_REJECT=0 FUSED_INV=0"
