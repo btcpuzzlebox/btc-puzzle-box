@@ -21,7 +21,7 @@ export class NativeCoordinator {
   }
 
   // The worker is already up and has passed its self-test by the time the page loads.
-  async setup() { await this.api.info(); }
+  async setup() { this.info = await this.api.info(); }
 
   notify(msg, isError = false) {
     try { globalThis.dispatchEvent?.(new CustomEvent("puzzlebox-native-message", { detail: { msg, isError } })); } catch { /* UI only */ }
@@ -59,8 +59,19 @@ export class NativeCoordinator {
                 dispatchKeys: m.launch,
                 chunkPriv: BigInt("0x" + m.chunk),
                 chunkSpan: BigInt(m.span),
+                // the chunk's layout, for the live key stream: thread t has checked [chunk + t*S, chunk + t*S + chunkDone)
+                // (absent from an older worker)
+                chunkThreads: Number.isInteger(m.threads) && m.threads > 0 ? m.threads : undefined,
+                chunkDone: /^\d+$/.test(String(m.cdone ?? "")) ? BigInt(m.cdone) : undefined,
               });
               break;
+            case "cc": {
+              // the closest call (native/src/worker.cu): the page checks it again before keeping it (closest-call.js). A bad line
+              // is dropped; nothing here may touch the search
+              if (!/^[0-9a-f]{1,64}$/i.test(String(m.priv)) || !Number.isInteger(m.bits)) break;
+              opts.onClosest?.({ type: "closest", priv: BigInt("0x" + m.priv), bits: m.bits });
+              break;
+            }
             case "kstats":
               opts.onKangaroo?.(m);
               opts.onProgress?.({

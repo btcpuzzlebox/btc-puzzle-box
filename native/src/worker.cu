@@ -9,7 +9,7 @@
 //                                   kreseed <index>...  (kangaroos that merged with one of their own kind)
 //                                   stop | throttle <percent> | pause | resume | quit
 //                                   (pause: a kangaroo herd stops walking but stays in GPU memory; resume carries on)
-//   stdout (one JSON object per line): ready | progress | hit | vhit | kready | dp | kprogress | stopped | error | fatal | reject | log
+//   stdout (one JSON object per line): ready | progress | hit | cc | vhit | kready | dp | kprogress | stopped | error | fatal | reject | log
 //
 // Built three ways from this single file:  nvcc -> GPU engine (CUDA);  g++ -DPUZZLEBOX_CPU -> CPU reference engine
 // (used by the tests; identical kernels, run sequentially);  g++ -DPUZZLEBOX_VULKAN -> Vulkan engine for AMD and Intel
@@ -107,7 +107,7 @@ struct Backend {
   bool set_consts(const SearchConsts& c) { return vkok(vk.set_consts(c)); }
   bool init_chunk(const aff& base, u32 n, u32 tid_base) { return vkok(vk.init_chunk(base, n, tid_base)); }
   bool launch(u64 batch0, u32 nb, u32 n, u32 tid_base, float* ms, int mode = 0) { return vkok(vk.launch(batch0, nb, n, tid_base, ms, mode)); }
-  bool read_hits(std::vector<HitRec>& out) { return vkok(vk.read_hits(out)); }
+  bool read_hits(std::vector<HitRec>& out, CcRec* cc = nullptr) { return vkok(vk.read_hits(out, cc)); }
   bool read_state(u32 tid, fe* x, fe* y) { return vkok(vk.read_state(tid, x, y)); }
   bool kalloc(u32 n) { return vkok(vk.kalloc(n)); }
   bool kset_tab(const KangTab& c) { return vkok(vk.kset_tab(c)); }
@@ -157,7 +157,7 @@ struct Backend {
     cudaError_t e;
     if ((e = cudaMalloc(&dx, (size_t)n * sizeof(fe))) != cudaSuccess) return fail("cudaMalloc state", e);
     if ((e = cudaMalloc(&dy, (size_t)n * sizeof(fe))) != cudaSuccess) return fail("cudaMalloc state", e);
-    if ((e = cudaMalloc(&dhits, MAX_HITS * sizeof(HitRec))) != cudaSuccess) return fail("cudaMalloc hits", e);
+    if ((e = cudaMalloc(&dhits, (MAX_HITS + 1) * sizeof(HitRec))) != cudaSuccess) return fail("cudaMalloc hits", e);   // + the CcRec
     if ((e = cudaMalloc(&dcnt, sizeof(u32))) != cudaSuccess) return fail("cudaMalloc cnt", e);
     cap = n; return true;
   }
@@ -171,6 +171,7 @@ struct Backend {
   }
   bool launch(u64 batch0, u32 nb, u32 n, u32 tid_base, float* ms, int mode = 0) {
     cudaError_t e = cudaMemset(dcnt, 0, sizeof(u32)); if (e != cudaSuccess) return fail("memset", e);
+    e = cudaMemset(dhits + MAX_HITS, 0, sizeof(CcRec)); if (e != cudaSuccess) return fail("memset", e);   // the closest call restarts every launch
     cudaEventRecord(e0);
     const unsigned grid = (n + KP_BLOCK - 1) / KP_BLOCK;
     if (mode == 0)      k_search<0><<<grid, KP_BLOCK>>>(n, tid_base, batch0, nb, dx, dy, dhits, dcnt);
@@ -182,8 +183,11 @@ struct Backend {
     e = cudaEventSynchronize(e1); if (e != cudaSuccess) return fail("k_search", e);
     cudaEventElapsedTime(ms, e0, e1); return true;
   }
-  bool read_hits(std::vector<HitRec>& out) {
+  bool read_hits(std::vector<HitRec>& out, CcRec* cc = nullptr) {
     out.clear(); u32 c = 0;
+    if (cc) {
+      cudaError_t e = cudaMemcpy(cc, dhits + MAX_HITS, sizeof(CcRec), cudaMemcpyDeviceToHost); if (e != cudaSuccess) return fail("read closest call", e);
+    }
     cudaError_t e = cudaMemcpy(&c, dcnt, sizeof(c), cudaMemcpyDeviceToHost); if (e != cudaSuccess) return fail("read count", e);
     if (c == 0) return true;
     if (c > MAX_HITS) c = MAX_HITS;
@@ -267,11 +271,11 @@ struct Backend {
 #else  // ---------------- CPU reference backend: same kernels, run one thread after another
   std::vector<fe> sx, sy; std::vector<HitRec> hits; u32 cnt = 0;
   bool init(int, int) { name = "CPU reference engine (no GPU)"; default_threads = 64; st_small = 40; st_big = 512; return true; }
-  bool alloc(u32 n) { if (n > cap) { sx.assign(n, fe_zero()); sy.assign(n, fe_zero()); cap = n; } hits.assign(MAX_HITS, HitRec{0, 0, 0}); return true; }
+  bool alloc(u32 n) { if (n > cap) { sx.assign(n, fe_zero()); sy.assign(n, fe_zero()); cap = n; } hits.assign(MAX_HITS + 1, HitRec{0, 0, 0}); return true; }
   bool set_consts(const SearchConsts& c) { c_consts = c; return true; }
   bool init_chunk(const aff& base, u32 n, u32 tid_base) { for (u32 t = 0; t < n; t++) init_thread(t, tid_base, base, sx.data(), sy.data()); return true; }
   bool launch(u64 batch0, u32 nb, u32 n, u32 tid_base, float* ms, int mode = 0) {
-    cnt = 0; double t0 = now_s();
+    cnt = 0; memset(hits.data() + MAX_HITS, 0, sizeof(CcRec)); double t0 = now_s();
     for (u32 t = 0; t < n; t++) {
       if (mode == 0)      search_thread<0>(t, tid_base, batch0, nb, sx.data(), sy.data(), hits.data(), &cnt);
       else if (mode == 1) search_thread<1>(t, tid_base, batch0, nb, sx.data(), sy.data(), hits.data(), &cnt);
@@ -280,7 +284,10 @@ struct Backend {
     }
     *ms = (float)((now_s() - t0) * 1000.0); return true;
   }
-  bool read_hits(std::vector<HitRec>& out) { out.assign(hits.begin(), hits.begin() + std::min<u32>(cnt, MAX_HITS)); return true; }
+  bool read_hits(std::vector<HitRec>& out, CcRec* cc = nullptr) {
+    if (cc) memcpy(cc, hits.data() + MAX_HITS, sizeof(CcRec));
+    out.assign(hits.begin(), hits.begin() + std::min<u32>(cnt, MAX_HITS)); return true;
+  }
   bool read_state(u32 tid, fe* x, fe* y) { *x = sx[tid]; *y = sy[tid]; return true; }
   // ---- kangaroo
   std::vector<fe> kxv, kyv; std::vector<u64> kdv, kslotv; std::vector<u32> kstv; std::vector<DpRec> kdpv; u32 kcntv = 0;
@@ -324,6 +331,7 @@ struct Engine {
   u64 B[4] = {0, 0, 0, 0};    // 256-bit base added to every key position (zero for the puzzle search; random for vanity)
   bool consts_ready = false;
   std::string err;
+  Engine() { consts.cc_min = CC_OFF; }   // the closest call is off until a puzzle session turns it on
 
   bool build_consts(u128 span) {
     S = span;
@@ -371,6 +379,19 @@ struct Engine {
 
   // key for a hit record
   u128 hit_key(u128 chunk_start, const HitRec& h) const { return chunk_start + (u128)h.tid * S + h.off; }
+
+  // The closest call the GPU reported for a launch, checked on the CPU: the key of its tid/off is rehashed and its matching
+  // bits counted. True only for a record inside this chunk whose recomputed count is the one the GPU claimed, at least
+  // `cc_min` and above the session's `best`; a torn tid/off (two threads that raced) fails here and is dropped.
+  bool cc_verify(u128 chunk_start, const CcRec& r, u32 cc_min, u32 best, const u32 target[5], u128* key, u32* bits) const {
+    if (r.bits < cc_min || r.bits <= best || r.bits > 160 || r.tid >= threads || r.off >= (u64)S) return false;
+    const u128 k = chunk_start + (u128)r.tid * S + r.off;
+    u64 kk[4]; limbs128(k, kk); aff a; if (!scalar_mul_g(kk, &a)) return false;
+    u32 h[5]; hash160_pub(2u + (u32)(a.y.v[0] & 1), a.x, h);
+    const u32 n = cc_bits(h, target);
+    if (n != r.bits) return false;
+    *key = k; *bits = n; return true;
+  }
 
   static bool key_matches(u128 key, const u32 target[5]) {
     u64 k[4]; limbs128(key, k); aff a; if (!scalar_mul_g(k, &a)) return false;
@@ -717,6 +738,8 @@ static bool run_session(Engine& en, const Cmd& cmd) {
   const u128 chunk_keys = (u128)en.threads * en.S;
   if (cmd.rs < MIN_KEY) { emit("{\"ev\":\"error\",\"msg\":\"range start must be >= 2^16 for the native engine\"}"); return true; }
   if (cmd.re < cmd.rs || range < chunk_keys) { emit("{\"ev\":\"error\",\"msg\":\"range smaller than one chunk (%s keys)\"}", dec128(chunk_keys).c_str()); return true; }
+  u32 cc_best = 0;   // the session's closest call so far: a key is reported only when it beats this (and reaches CC_FLOOR)
+  en.consts.cc_min = KP_CLOSEST ? CC_FLOOR : CC_OFF;
   if (!en.upload_target(cmd.pkh)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
   g_duty = cmd.duty;
 
@@ -730,8 +753,8 @@ static bool run_session(Engine& en, const Cmd& cmd) {
       const u32 nb = (u32)std::min<u64>(iters, en.chunk_batches - done);
       float ms = 0;
       if (!en.be.launch(done, nb, en.threads, 0, &ms)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
-      std::vector<HitRec> hits;
-      if (!en.be.read_hits(hits)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
+      std::vector<HitRec> hits; CcRec cc{0, 0, 0};
+      if (!en.be.read_hits(hits, &cc)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
       done += nb; total += (u128)en.threads * nb * BATCH_KEYS;
       for (const HitRec& h : hits) {
         u128 key = en.hit_key(chunk_start, h);
@@ -740,6 +763,16 @@ static bool run_session(Engine& en, const Cmd& cmd) {
           g_stop = true; emit("{\"ev\":\"stopped\",\"reason\":\"hit\"}"); return true;
         }
         emit("{\"ev\":\"reject\",\"msg\":\"GPU reported a key that failed CPU verification\",\"priv\":\"%s\"}", hex128(key).c_str());
+      }
+      // the closest call: at most one key per launch, checked here before the page ever sees it. A record that fails the
+      // check (a torn tid/off, a key outside the range) is dropped without a word: it is not a rejected hit.
+      if (KP_CLOSEST && cc.bits >= en.consts.cc_min) {
+        u128 key = 0; u32 n = 0;
+        if (en.cc_verify(chunk_start, cc, en.consts.cc_min, cc_best, cmd.pkh, &key, &n) && key >= cmd.rs && key <= cmd.re) {
+          emit("{\"ev\":\"cc\",\"priv\":\"%s\",\"bits\":%u}", hex128(key).c_str(), n);
+          cc_best = n; en.consts.cc_min = std::max<u32>(CC_FLOOR, n + 1);
+          if (!en.be.set_consts(en.consts)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
+        }
       }
       // keep each launch near target_ms (responsive stop, no display watchdog), grow/shrink smoothly
       double want = ms > 0.01f ? (double)iters * en.target_ms / ms : (double)iters * 2;
@@ -753,9 +786,9 @@ static bool run_session(Engine& en, const Cmd& cmd) {
         last_prog = t; double rate = 0;
         if (win.size() >= 2 && win.back().first - win.front().first >= 1.0)
           rate = (double)(win.back().second - win.front().second) / (win.back().first - win.front().first);
-        emit("{\"ev\":\"progress\",\"total\":\"%s\",\"rate\":%.0f,\"chunk\":\"%s\",\"span\":\"%s\",\"launch\":%llu}",
+        emit("{\"ev\":\"progress\",\"total\":\"%s\",\"rate\":%.0f,\"chunk\":\"%s\",\"span\":\"%s\",\"launch\":%llu,\"threads\":%u,\"cdone\":\"%s\"}",
              dec128(total).c_str(), rate, hex128(chunk_start).c_str(), dec128(chunk_keys).c_str(),
-             (unsigned long long)((u128)en.threads * iters * BATCH_KEYS));
+             (unsigned long long)((u128)en.threads * iters * BATCH_KEYS), en.threads, dec128((u128)done * BATCH_KEYS).c_str());
       }
     }
   }
@@ -1125,6 +1158,62 @@ static int run_difftest(Engine& en, int n, u64 seed) {
 }
 #endif
 
+// --cctest: the closest call, GPU against CPU. A key inside a small window gives the target (its last hash160 word
+// flipped, so nothing matches exactly): the best count anywhere in the window is that key's, and the GPU's atomicMax
+// must land on exactly the CPU's maximum, with cc_min low enough that thousands of keys race for the record. The record's
+// tid/off may be torn by that race; the CPU check then drops it, and one trial in a few must come through whole. A cc_min
+// above the maximum reports nothing, and a build without KP_CLOSEST never reports anything. The torn-record dropping is also
+// simulated on the host (a shifted off, a tid out of range, an inflated count).
+static int run_cctest(Engine& en) {
+  const u32 n = 16; const u128 span = (u128)BATCH_KEYS;
+  en.threads = n;
+  if (!en.build_consts(span) || !en.be.alloc(n)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.err + en.be.err).c_str()); return 3; }
+  const u128 chunk_start = ((u128)1 << 60) + 12345;
+  const u128 plant = chunk_start + (u128)11 * span + 200;          // somewhere in thread 11
+  u32 target[5];
+  { u64 k[4]; limbs128(plant, k); aff a; scalar_mul_g(k, &a); hash160_pub(2u + (u32)(a.y.v[0] & 1), a.x, target); }
+  target[4] ^= 0x00010000u;                                          // byte 18 of the hash: 144 + 7 = 151 matching bits at most
+  // CPU: the count of every key in the window
+  u32 cpu_max = 0, plant_bits = 0;
+  for (u128 key = chunk_start; key < chunk_start + (u128)n * span; key++) {
+    u64 k[4]; limbs128(key, k); aff a; if (!scalar_mul_g(k, &a)) continue;
+    u32 h[5]; hash160_pub(2u + (u32)(a.y.v[0] & 1), a.x, h);
+    const u32 b = cc_bits(h, target); cpu_max = std::max(cpu_max, b); if (key == plant) plant_bits = b;
+  }
+  bool ok = cpu_max == plant_bits && plant_bits >= 140;
+  std::string why = ok ? "" : "CPU reference: the planted key is not the closest in its window; ";
+  int whole = 0; const int trials = 6;
+  for (int t = 0; ok && t < trials; t++) {
+    en.consts.cc_min = 1;                                            // far below anything: thousands of keys race
+    if (!en.upload_target(target) || !en.init_chunk(chunk_start, n)) { ok = false; why += en.err + en.be.err; break; }
+    float ms; std::vector<HitRec> hits; CcRec cc{0, 0, 0};
+    if (!en.be.launch(0, 1, n, 0, &ms) || !en.be.read_hits(hits, &cc)) { ok = false; why += en.be.err; break; }
+    if (!hits.empty()) { ok = false; why += "a hit on a target no key matches; "; break; }
+    if (!KP_CLOSEST) { if (cc.bits) { ok = false; why += "a build without KP_CLOSEST reported a closest call; "; } continue; }
+    if (cc.bits != cpu_max) { ok = false; why += "GPU count " + std::to_string(cc.bits) + " != CPU maximum " + std::to_string(cpu_max) + "; "; break; }
+    u128 key = 0; u32 bits = 0;
+    if (en.cc_verify(chunk_start, cc, 1, 0, target, &key, &bits)) { if (key == plant && bits == cpu_max) whole++; else { ok = false; why += "verified a record for the wrong key; "; } }
+    // a cc_min above the maximum: nothing is reported
+    en.consts.cc_min = cpu_max + 1;
+    if (!en.upload_target(target) || !en.init_chunk(chunk_start, n) || !en.be.launch(0, 1, n, 0, &ms) || !en.be.read_hits(hits, &cc)) { ok = false; why += en.be.err; break; }
+    if (cc.bits != 0) { ok = false; why += "reported below cc_min; "; }
+  }
+  if (ok && KP_CLOSEST && whole == 0) { ok = false; why += "no trial gave a whole record; "; }
+  if (ok && KP_CLOSEST) {   // torn records, simulated
+    CcRec good{cpu_max, 11, (u64)(plant - chunk_start - (u128)11 * span)};
+    u128 key = 0; u32 bits = 0;
+    CcRec torn_off = good; torn_off.off += 1; CcRec torn_tid = good; torn_tid.tid = 3;
+    CcRec lie = good; lie.bits = cpu_max + 1; CcRec far = good; far.tid = n; CcRec low = good;
+    if (!en.cc_verify(chunk_start, good, 24, 0, target, &key, &bits) || key != plant || bits != cpu_max) { ok = false; why += "simulation: a whole record was refused; "; }
+    if (en.cc_verify(chunk_start, torn_off, 24, 0, target, &key, &bits) || en.cc_verify(chunk_start, torn_tid, 24, 0, target, &key, &bits) ||
+        en.cc_verify(chunk_start, lie, 24, 0, target, &key, &bits) || en.cc_verify(chunk_start, far, 24, 0, target, &key, &bits) ||
+        en.cc_verify(chunk_start, low, 24, cpu_max, target, &key, &bits)) { ok = false; why += "simulation: a torn, inflated or non-improving record was believed; "; }
+  }
+  emit("{\"ev\":\"cctest\",\"gpu\":\"%s\",\"closest\":%s,\"cpuMax\":%u,\"wholeRecords\":%d,\"trials\":%d,\"ok\":%s,\"why\":\"%s\"}",
+       jesc(en.be.name).c_str(), KP_CLOSEST ? "true" : "false", cpu_max, whole, trials, ok ? "true" : "false", jesc(why).c_str());
+  return ok ? 0 : 5;
+}
+
 // --list-devices: one JSON line describing every device this build can use, then exit. No self-test, no allocation.
 static int list_devices() {
 #if defined(PUZZLEBOX_VULKAN)
@@ -1150,7 +1239,7 @@ static int list_devices() {
 
 int main(int argc, char** argv) {
   int device = 0, bps = 0; long threads_override = 0; bool selftest_only = false; int bench_s = 0;
-  int difftest_n = 0, kangtest_n = 0; u64 difftest_seed = (u64)std::random_device{}();
+  int difftest_n = 0, kangtest_n = 0; bool cctest = false; u64 difftest_seed = (u64)std::random_device{}();
   Engine en;
   for (int i = 1; i < argc; i++) {
     std::string a = argv[i]; auto nx = [&]() { return i + 1 < argc ? std::string(argv[++i]) : std::string("0"); };
@@ -1164,6 +1253,7 @@ int main(int argc, char** argv) {
     else if (a == "--bench") bench_s = atoi(nx().c_str());
     else if (a == "--list-devices") return list_devices();
     else if (a == "--difftest") difftest_n = atoi(nx().c_str());
+    else if (a == "--cctest") cctest = true;
     else if (a == "--kangtest") kangtest_n = atoi(nx().c_str());
     else if (a == "--ktrace") return run_ktrace();
     else if (a == "--seed") difftest_seed = strtoull(nx().c_str(), nullptr, 10);
@@ -1177,11 +1267,12 @@ int main(int argc, char** argv) {
   if (kangtest_n > 0) return run_kangtest(en, kangtest_n, difftest_seed);
   std::string detail;
   if (!selftest(en, &detail)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc("self-test failed: " + detail).c_str()); return 3; }
+  if (cctest) return run_cctest(en);
   // Real chunk geometry (the self-test used a small span).
   if (!en.be.alloc(en.threads)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return 3; }
   if (!en.build_consts((u128)BATCH_KEYS * en.chunk_batches)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.err).c_str()); return 3; }
-  emit("{\"ev\":\"ready\",\"gpu\":\"%s\",\"selftest\":\"%s\",\"threads\":%u,\"batchKeys\":%d,\"chunkKeys\":\"%s\",\"engine\":\"%s\"}",
-       jesc(en.be.name).c_str(), jesc(detail).c_str(), en.threads, BATCH_KEYS, dec128((u128)en.threads * en.S).c_str(),
+  emit("{\"ev\":\"ready\",\"gpu\":\"%s\",\"selftest\":\"%s\",\"threads\":%u,\"batchKeys\":%d,\"chunkKeys\":\"%s\",\"closest\":%s,\"engine\":\"%s\"}",
+       jesc(en.be.name).c_str(), jesc(detail).c_str(), en.threads, BATCH_KEYS, dec128((u128)en.threads * en.S).c_str(), KP_CLOSEST ? "true" : "false",
 #if defined(PUZZLEBOX_CPU)
        "cpu"
 #elif defined(PUZZLEBOX_VULKAN)

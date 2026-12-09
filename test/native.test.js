@@ -31,6 +31,26 @@ test('ready, search, hit', { skip: !have && 'build native/build/puzzlebox-cpu fi
   await eng.shutdown();
 });
 
+test('closest call: ready says closest, progress carries the chunk layout, cc reports the key and never logs it', { skip: !have && 'build first' }, async () => {
+  const logs = [];
+  const eng = new NativeEngine({ bin: BIN, args: ARGS, log: (l) => logs.push(String(l)) });
+  const info = await eng.start();
+  assert.equal(info.closest, true);
+  const NEAR = PKH.slice(0, -2) + '71';                                     // KEY's hash with its last bit flipped: 159 bits match
+  const cc = once(eng, (m) => m.ev === 'cc');
+  const prog = once(eng, (m) => m.ev === 'progress');
+  eng.startSearch({ rangeStart: RS, rangeEnd: RE, pkh: NEAR });
+  const m = await cc;
+  assert.equal(BigInt('0x' + m.priv), KEY); assert.equal(m.bits, 159);
+  const p = await prog;
+  assert.equal(p.threads, 8); assert.match(p.cdone, /^\d+$/); assert.ok(BigInt(p.cdone) > 0n);
+  assert.equal(BigInt(p.span), BigInt(p.threads) * 2n * BigInt(info.batchKeys), 'span = threads x chunk batches x batch keys');
+  eng.stopSearch(); await once(eng, (x) => x.ev === 'stopped');
+  await eng.shutdown();
+  assert.ok(logs.some((l) => /closest call reported \(key not logged\)/.test(l)));
+  assert.ok(!logs.some((l) => l.toLowerCase().includes(KEY.toString(16))), 'the key is never logged');
+});
+
 test('worker killed mid-search is restarted and the search RESUMES', { skip: !have && 'build first' }, async () => {
   const eng = new NativeEngine({ bin: BIN, args: ARGS, backoffMs: 100, log: quiet });
   await eng.start();

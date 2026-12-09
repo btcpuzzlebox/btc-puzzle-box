@@ -73,7 +73,7 @@ static bool vk_load_instance(VkInstance i) {
 // Push constants: the layout of `pc` in native/vulkan/common.glsl (std430).
 struct VkPush { u32 n, tid_base; u64 batch0; u32 nb, mode, pad0, pad1; fe bx, by; };
 static_assert(sizeof(VkPush) == 96, "push constant layout must match common.glsl");
-struct VkHits { u32 count, pad; HitRec rec[MAX_HITS]; };   // binding 3 in common.glsl
+struct VkHits { u32 count, pad; HitRec rec[MAX_HITS]; CcRec cc; };   // binding 3 in common.glsl
 struct VkDps { u32 count, pad; DpRec rec[KANG_MAX_DP]; };  // binding 8 in kangaroo.glsl
 // Descriptor bindings: 0 SearchConsts, 1 sx, 2 sy, 3 hits (scan, difftest); 4 KangTab, 5 kx, 6 ky, 7 kd, 8 dps, 9 walk state,
 // 10 loop slot (kangaroo).
@@ -295,11 +295,13 @@ struct VkEngine {
   bool launch(u64 batch0, u32 nb, u32 n, u32 tid_base, float* ms, int mode) {
     if (mode != 0) return fail("vanity address search needs the CUDA engine (not in the Vulkan engine yet)");
     static_cast<VkHits*>(hits.map)->count = 0;
+    static_cast<VkHits*>(hits.map)->cc = CcRec{0, 0, 0};   // the closest call restarts every launch
     VkPush pc{}; pc.n = n; pc.tid_base = tid_base; pc.batch0 = batch0; pc.nb = nb;
     return dispatch(p_search, pc, n, ms);
   }
-  bool read_hits(std::vector<HitRec>& out) {
+  bool read_hits(std::vector<HitRec>& out, CcRec* cc = nullptr) {
     const VkHits* h = static_cast<const VkHits*>(hits.map);
+    if (cc) *cc = h->cc;
     out.assign(h->rec, h->rec + std::min<u32>(h->count, MAX_HITS)); return true;
   }
   bool read_state(u32 tid, fe* x, fe* y) {

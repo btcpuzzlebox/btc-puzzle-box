@@ -556,6 +556,17 @@ KP_HD KP_INLINE bool hash160_pub_match(u32 prefix, const fe& x, const u32 target
          0xC3D2E1F0u + al + br == target[3] && 0x67452301u + bl + cr == target[4];
 }
 
+// Closest call: how many leading bits of hash160 `h` equal those of `target`, reading the 20 bytes in order, most
+// significant bit first (0..160). Both are 5 little-endian words, like hash160_pub's output; the byte swap puts byte 0
+// of each word in the top bits. Host and device, so the GPU's count and the CPU check cannot drift apart.
+KP_HD KP_INLINE u32 cc_bits(const u32 h[5], const u32 target[5]) {
+  for (int i = 0; i < 5; i++) {
+    const u32 d = kp_bswap(h[i]) ^ kp_bswap(target[i]);
+    if (d) return (u32)(32 * i + kp_clz((uint32_t)d));
+  }
+  return 160;
+}
+
 // ------------------------------------------------------------------ vanity helpers (P2PKH address pieces)
 // Checksum of the mainnet P2PKH payload 0x00||hash160: the first 4 bytes of SHA256(SHA256(payload)), as one
 // big-endian word. `h` is hash160 as 5 little-endian words (the hash160_pub output).

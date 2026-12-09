@@ -5,8 +5,15 @@
 //
 // facts (any subset): { searching: bool, puzzle, method: "scan" | "kangaroo", lifetimeKeys: bigint | number,
 //   share: the searched share of the puzzle's range, drillOk, vanityFound: count, benchmarked,
-//   kangarooRun: an id that changes with every search start, jumpsSession: the kangaroo jumps of that run (bigint string) }
+//   kangarooRun: an id that changes with every search start, jumpsSession: the kangaroo jumps of that run (bigint string),
+//   closestBits: the best closest call (matching leading hash bits) of a real puzzle, never the practice one (the store keeps
+//   the best), closestTwin: a closest call's address starts with the same 4 characters as the target's (real puzzles
+//   only), streamAddress: a key-stream address, checked when it is noted and never stored, date: { month, day } }
+// Every achievement has a tier (Common to Mythic) and a figure: its odds, or the effort on a laptop RTX 4050 (about
+// 3.3e8 keys a second on puzzle #71). Hidden ones show as ??? with their tier until earned.
 // A kangaroo jump counts like a key checked toward the four key milestones, and only there (lifetimeKeys stays scan-only).
+
+import { PRACTICE_PUZZLE } from "./puzzle-table.js";
 
 const STORE_KEY = "puzzlebox.achievements";
 const GAP_MS = 60_000;      // a progress gap longer than this ends a session (sleep, a stop the page missed)
@@ -18,8 +25,41 @@ const keysSum = (f) => big(f.lifetimeKeys) + big(f.jumps);
 const keysAt = (n) => ({ need: (f) => keysSum(f) >= n, progress: (f) => Math.min(1, Number(keysSum(f)) / Number(n)) });
 const secondsAt = (field, n) => ({ need: (f) => (f[field] || 0) >= n, progress: (f) => Math.min(1, (f[field] || 0) / n) });
 
-// mark: the short text on the badge
-export const ACHIEVEMENTS = [
+const closestAt = (bits) => ({ need: (f) => (f.closestBits || 0) >= bits, progress: (f) => Math.min(1, (f.closestBits || 0) / bits) });
+
+export const TIERS = ["Common", "Rare", "Epic", "Legendary", "Mythic"];
+
+// tier and figure per achievement: the one table to change
+export const TIER_TABLE = {
+  "first-search": ["Common", "Takes a minute"],
+  "keys-1e9": ["Common", "About 3 seconds on a laptop RTX 4050"],
+  "keys-1e12": ["Rare", "About 50 minutes on a laptop RTX 4050"],
+  "keys-1e15": ["Epic", "About 5 weeks on a laptop RTX 4050"],
+  "keys-1e17": ["Mythic", "About 10 years on a laptop RTX 4050"],
+  "one-in-a-million": ["Epic", "Odds: 1 in a million"],
+  "marathon": ["Rare", "24 hours on end"],
+  "week": ["Rare", "7 days of searching"],
+  "month": ["Epic", "30 days of searching"],
+  "night-owl": ["Common", "One night, between midnight and 5"],
+  "explorer": ["Common", "Three puzzles, a minute each"],
+  "kangaroo": ["Common", "A few minutes, on a public-key puzzle"],
+  "drill": ["Common", "A few minutes"],
+  "benchmark": ["Common", "A minute"],
+  "vanity": ["Rare", "Seconds for a short pattern, years for a long one"],
+  "close-36": ["Common", "Odds: 1 in 69 billion keys"],
+  "close-42": ["Rare", "Odds: 1 in 4.4 trillion keys"],
+  "close-46": ["Epic", "Odds: 1 in 70 trillion keys"],
+  "close-50": ["Legendary", "Odds: 1 in 1.1 quadrillion keys"],
+  "close-54": ["Mythic", "Odds: 1 in 18 quadrillion keys"],
+  "signature": ["Rare", "Odds: about 1 in 6,000 addresses"],
+  "boxed": ["Epic", "Odds: 1 in 195,112 addresses"],
+  "twin": ["Common", "Any closest call of 24 bits or more"],
+  "anniversary": ["Rare", "One day a year"],
+  "counting-up": ["Rare", "About 4 days on a laptop RTX 4050"],
+};
+
+// mark: the short text on the badge. tier and figure come from TIER_TABLE (below the list).
+const ENTRIES = [
   { id: "first-search", mark: "GO", title: "First light", how: "Start your first search.", need: (f) => !!f.searching },
   { id: "keys-1e9", mark: "1B", title: "Billion", how: "Check a billion keys, or make a billion kangaroo jumps, across all your searches.", ...keysAt(10n ** 9n) },
   { id: "keys-1e12", mark: "1T", title: "Trillion", how: "Check a trillion keys, or make a trillion kangaroo jumps.", ...keysAt(10n ** 12n) },
@@ -38,11 +78,30 @@ export const ACHIEVEMENTS = [
   { id: "drill", mark: "OK", title: "Fire drill", how: "Pass the claim drill (Manage backup and drill).", need: (f) => !!f.drillOk },
   { id: "benchmark", mark: "B", title: "Tuned", how: "Run the benchmark in Options.", need: (f) => !!f.benchmarked },
   { id: "vanity", mark: "V", title: "Vanity", how: "Find a vanity address.", need: (f) => (f.vanityFound || 0) >= 1 },
+  // closest calls: the best of all real puzzles (never the practice puzzle), in matching leading bits of the hash
+  { id: "close-36", mark: "36b", title: "Lookalike", how: "Get a closest call of 36 bits.", ...closestAt(36) },
+  { id: "close-42", mark: "42b", title: "Close shave", how: "Get a closest call of 42 bits.", ...closestAt(42) },
+  { id: "close-46", mark: "46b", title: "Near miss", how: "Get a closest call of 46 bits.", ...closestAt(46) },
+  { id: "close-50", mark: "50b", title: "Whisker", how: "Get a closest call of 50 bits.", ...closestAt(50) },
+  { id: "close-54", mark: "54b", title: "Eclipse", how: "Get a closest call of 54 bits.", ...closestAt(54) },
+  // hidden until earned
+  { id: "signature", mark: "BTC", hidden: true, title: "Signature", how: "See an address with BTC in it go by in the live key stream.",
+    need: (f) => typeof f.streamAddress === "string" && f.streamAddress.includes("BTC") },
+  { id: "boxed", mark: "1Box", hidden: true, title: "Boxed", how: "See an address that starts with 1Box go by in the live key stream.",
+    need: (f) => typeof f.streamAddress === "string" && f.streamAddress.startsWith("1Box") },
+  { id: "twin", mark: "=4", hidden: true, title: "Twin", how: "Get a closest call whose address starts with the same 4 characters as the puzzle's.",
+    need: (f) => !!f.closestTwin },
+  { id: "anniversary", mark: "15/1", hidden: true, title: "Anniversary", how: "Be searching on 15 January.",
+    need: (f) => !!f.searching && !!f.date && f.date.month === 1 && f.date.day === 15 },
+  { id: "counting-up", mark: "123T", hidden: true, title: "Counting up", how: "Pass 123,456,789,012,345 keys checked in all, while searching.",
+    need: (f) => !!f.searching && big(f.lifetimeKeys) > 123456789012345n },
 ];
+export const ACHIEVEMENTS = ENTRIES.map((a) => ({ ...a, tier: TIER_TABLE[a.id][0], figure: TIER_TABLE[a.id][1] }));
 
 // The store, pure enough to test: { unlocked: { [id]: ms }, totalSeconds, longestSession, puzzles: [n], lifetimeKeys, share, jumps }
-export function createAchievements({ storage = globalThis.localStorage, now = () => Date.now(), hour = () => new Date().getHours() } = {}) {
-  let st = { unlocked: {}, totalSeconds: 0, longestSession: 0, puzzles: [], lifetimeKeys: "0", share: 0, jumps: "0" };
+export function createAchievements({ storage = globalThis.localStorage, now = () => Date.now(), hour = () => new Date().getHours(),
+  date = () => { const d = new Date(); return { month: d.getMonth() + 1, day: d.getDate() }; } } = {}) {
+  let st = { unlocked: {}, totalSeconds: 0, longestSession: 0, puzzles: [], lifetimeKeys: "0", share: 0, jumps: "0", closestBits: 0 };
   try {
     // each field only if it has the right shape, so one bad field does not cost the rest
     const s = JSON.parse(storage.getItem(STORE_KEY) || "null");
@@ -53,6 +112,7 @@ export function createAchievements({ storage = globalThis.localStorage, now = ()
       if (Array.isArray(s.puzzles)) st.puzzles = s.puzzles.filter(Number.isInteger);
       if (big(s.lifetimeKeys) > 0n) st.lifetimeKeys = String(big(s.lifetimeKeys));
       if (big(s.jumps) > 0n) st.jumps = String(big(s.jumps));
+      if (Number.isInteger(s.closestBits) && s.closestBits > 0 && s.closestBits <= 160) st.closestBits = s.closestBits;
     }
   } catch { /* storage off or corrupt: start afresh */ }
   let lastSeen = 0, session = 0, savedAt = 0, latest = {}, lastRun, lastJumps = 0n;
@@ -83,8 +143,13 @@ export function createAchievements({ storage = globalThis.localStorage, now = ()
         lastJumps = j;
       }
       if (typeof facts.share === "number" && facts.share > (st.share || 0)) st.share = facts.share;
-      latest = { ...latest, ...facts };
-      const f = { ...latest, ...st, hour: hour() };
+      // the practice puzzle's closest call never counts (a fact that names it is ignored, as is a twin of it)
+      const practice = facts.puzzle === PRACTICE_PUZZLE;
+      if (Number.isInteger(facts.closestBits) && facts.closestBits <= 160 && !practice && facts.closestBits > st.closestBits) st.closestBits = facts.closestBits;
+      // one-off facts are looked at when noted and not kept: the next note starts without them
+      const { streamAddress, closestTwin, ...kept } = facts;
+      latest = { ...latest, ...kept };
+      const f = { ...latest, ...st, hour: hour(), date: facts.date || date(), streamAddress, closestTwin: !!closestTwin && !practice };
       const fresh = [];
       for (const a of ACHIEVEMENTS) {
         if (st.unlocked[a.id]) continue;
@@ -96,10 +161,13 @@ export function createAchievements({ storage = globalThis.localStorage, now = ()
     },
     // every achievement with when it was earned (null: not yet) and, for a counted one, how far along it is (0..1)
     list() {
-      const f = { ...latest, ...st, hour: hour() };
+      const f = { ...latest, ...st, hour: hour(), date: date() };
       return ACHIEVEMENTS.map((a) => {
         let p = null; try { p = a.progress ? a.progress(f) : null; } catch { p = null; }
-        return { id: a.id, mark: a.mark, title: a.title, how: a.how, at: st.unlocked[a.id] || null, progress: st.unlocked[a.id] ? 1 : p };
+        const at = st.unlocked[a.id] || null;
+        const hidden = !!a.hidden && !at;   // not earned: nothing but the tier says what it is
+        return { id: a.id, mark: hidden ? "?" : a.mark, title: hidden ? "???" : a.title, how: hidden ? "Hidden: keep searching." : a.how, at, progress: at ? 1 : hidden ? null : p,
+                 tier: a.tier, figure: a.figure, hidden: !!a.hidden };
       });
     },
     flush: () => save(true),
@@ -123,7 +191,9 @@ function render() {
     const mark = Object.assign(document.createElement("span"), { className: "ach-mark", textContent: a.mark });
     mark.setAttribute("aria-hidden", "true");
     const body = Object.assign(document.createElement("div"), { className: "ach-body" });
+    li.dataset.tier = a.tier.toLowerCase();
     body.append(Object.assign(document.createElement("h3"), { className: "ach-title", textContent: a.title }),
+      Object.assign(document.createElement("p"), { className: "ach-tier", textContent: `${a.tier}: ${a.figure}` }),
       Object.assign(document.createElement("p"), { className: "ach-how", textContent: a.at ? `${a.how} Earned ${new Date(a.at).toLocaleDateString()}.` : a.how }));
     if (!a.at && typeof a.progress === "number" && a.progress > 0) {
       const bar = Object.assign(document.createElement("div"), { className: "ach-bar" });

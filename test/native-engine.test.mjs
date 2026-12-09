@@ -28,6 +28,24 @@ test("translates start parameters and progress", async () => {
   nc.stop(); f.emit({ ev: "stopped", reason: "stop" }); await p; assert.equal(nc.running, false); assert.ok(!f.listening());
 });
 
+test("progress carries the chunk layout; a cc line becomes a closest call; bad cc lines are dropped", async () => {
+  const addr = await privToAddress(KEY);
+  const f = fakeApi(); const nc = new NativeCoordinator(f.api);
+  const prog = [], cc = [];
+  const p = nc.start({ rangeStart: KEY - 10n, rangeEnd: KEY + 10n, targetAddress: addr, onProgress: (x) => prog.push(x), onClosest: (x) => cc.push(x), onHit: () => assert.fail() });
+  await tick();
+  f.emit({ ev: "progress", total: "5", rate: 1, chunk: "6ff95d5675", span: "4112", launch: 99, threads: 8, cdone: "1026" });
+  f.emit({ ev: "progress", total: "6", rate: 1, chunk: "1", span: "1", launch: 1 });   // an older worker: no layout
+  f.emit({ ev: "cc", priv: "6ff95d5675a4be277e", bits: 41 });
+  for (const bad of [{ priv: "zz", bits: 41 }, { priv: "1", bits: "41" }, { priv: "", bits: 30 }, { bits: 30 }, { priv: "1", bits: 30.5 }]) f.emit({ ev: "cc", ...bad });
+  await tick();
+  assert.equal(prog[0].chunkThreads, 8); assert.equal(prog[0].chunkDone, 1026n);
+  assert.equal(prog[1].chunkThreads, undefined); assert.equal(prog[1].chunkDone, undefined);
+  assert.deepEqual(cc, [{ type: "closest", priv: KEY, bits: 41 }]);
+  assert.equal(nc.running, true, "a closest call never ends or restarts the search");
+  nc.stop(); f.emit({ ev: "stopped", reason: "stop" }); await p;
+});
+
 test("verified hit is reported once, with the JS-reference address, and ends the search", async () => {
   const addr = await privToAddress(KEY);
   const f = fakeApi(); const nc = new NativeCoordinator(f.api); const hits = [];

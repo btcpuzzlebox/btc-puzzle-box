@@ -17,12 +17,13 @@ layout(local_size_x_id = 0) in;   // the host picks the workgroup size (the GPU'
 layout(std430, set = 0, binding = 0) readonly buffer Consts {
   FE kg_x[KG_ENTRIES]; FE kg_y[KG_ENTRIES];
   FE off_x[OFF_BITS]; FE off_y[OFF_BITS];
-  uint target[5];
+  uint target[5]; uint cc_min;
 } C;
 layout(std430, set = 0, binding = 1) buffer StateX { FE sx[]; };
 layout(std430, set = 0, binding = 2) buffer StateY { FE sy[]; };
 struct HitRec { uint tid; uint pad; uint64_t off; };
-layout(std430, set = 0, binding = 3) buffer Hits { uint hit_count; uint pad_; HitRec hits[MAX_HITS]; };
+// the closest call (CcRec in kernels.h) follows the hits
+layout(std430, set = 0, binding = 3) buffer Hits { uint hit_count; uint pad_; HitRec hits[MAX_HITS]; uint cc_bits; uint cc_tid; uint64_t cc_off; };
 
 layout(push_constant) uniform Push {
   uint n; uint tid_base; uint64_t batch0;

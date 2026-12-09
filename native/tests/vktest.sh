@@ -13,4 +13,5 @@ for d in $(seq 0 $((n - 1))); do
   "$bin" --device "$d" --difftest "${VKDIFF_N:-4096}"
   "$bin" --device "$d" --kangtest "${VKKANG_LAUNCHES:-4}"
   "$bin" --device "$d" --selftest-only
+  cc="$("$bin" --device "$d" --cctest)"; echo "$cc"; echo "$cc" | grep -q '"ok":true'   # the closest call, GPU against CPU
 done

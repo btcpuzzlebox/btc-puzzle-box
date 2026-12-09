@@ -250,7 +250,8 @@ class EnginePool extends EventEmitter {
   _info() {
     const ready = this.gpus.filter((g) => g.state !== 'failed' && g.info);
     const first = ready[0] && ready[0].info;
-    return { ...(first || {}), gpu: ready.length > 1 ? `${ready.length} GPUs: ${ready.map((g) => g.name).join(', ')}` : (first ? first.gpu : ''), gpus: this.gpuList() };
+    return { ...(first || {}), gpu: ready.length > 1 ? `${ready.length} GPUs: ${ready.map((g) => g.name).join(', ')}` : (first ? first.gpu : ''), gpus: this.gpuList(),
+             closest: ready.some((g) => g.info.closest === true) };   // the page's closest-call panel: at least one GPU reports it
   }
 
   async shutdown() {

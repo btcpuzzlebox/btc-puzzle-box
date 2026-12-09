@@ -57,6 +57,14 @@ about 0.5% or more and most pairs won. The kept ones can be switched off for a n
 | Both, against neither (about 668 → 686 M keys/s) | +2.6% median, 6 of 6 pairs | |
 | L1 carveout: `cudaFuncAttributePreferredSharedMemoryCarveout = 0` on the scan kernel | −0.1% median, 2 of 6 pairs | dropped: A is far larger than L1 |
 | Early reject in the Vulkan engine | RTX 4050: +0.15% median; Radeon 780M: **−17%** | dropped: not in `vulkan/` |
+| Closest call on CUDA (`KP_CLOSEST`, 2026-12-09): MODE 0 hashes every key fully, giving up the word-2 early stop, then a prefix test against `cc_min` and an `atomicMax` on the rare key that passes it | **−0.66% median** (0.50 to 0.82%), 8 of 8 pairs slower; about 341.5 against 343.6 M keys/s | kept: under the 1% line, so `KP_CLOSEST` stays 1 (`make CLOSEST=0` builds without it) |
+
+The closest-call pairs: 8 alternating `--bench 30` pairs of `build/puzzlebox-cuda` and a `CLOSEST=0` build (same flags
+otherwise), each run followed by 5 s of rest, the SM clock and throttle reasons logged once a second. The clock stayed
+between 1965 and 2100 MHz in every run and the only throttle reason was the power cap (0x4, normal on this laptop), so no
+pair was thrown out. The cost is the work the early reject skipped (the last 3 left and 4 right RIPEMD-160 steps and the
+final adds, for the 2^32-1 of 2^32 keys it stopped at word 2), not the atomics: they fire for about one key in 2^24 at the
+start of a session and ever more rarely after. Vulkan never had the early reject, so it has the closest call for free.
 
 Not worth trying again: a PTX field multiply (RCKangaroo's: +0.3%, noise; an earlier generic one: −7%), and a hand-written
 hash160 (nvcc's is already at the instruction count of a minimal one). Shared memory cannot hold A (about 6 field elements

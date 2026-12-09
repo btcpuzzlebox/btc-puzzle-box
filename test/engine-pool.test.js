@@ -10,7 +10,7 @@ const { EnginePool, listDevices, discoverDevices, readGpuSensors, readHwmonSenso
 
 class FakeEngine extends EventEmitter {
   constructor(dev, { fail = false } = {}) { super(); this.dev = dev; this.calls = []; this.fail = fail; this.duty = null; }
-  start() { return this.fail ? new Promise(() => {}) : Promise.resolve({ ev: 'ready', gpu: this.dev.name, selftest: 'ok', engine: 'cuda' }); }
+  start() { return this.fail ? new Promise(() => {}) : Promise.resolve({ ev: 'ready', gpu: this.dev.name, selftest: 'ok', engine: 'cuda', closest: true }); }
   startSearch(p) { this.calls.push(['start', p]); this.duty = p.throttle; }
   startVanity(plan, duty) { this.calls.push(['vanity', plan.want]); this.duty = duty; }
   startKangaroo(k, duty) { this.calls.push(['kangaroo']); this.kind = 'kangaroo'; this.duty = duty; }
@@ -49,6 +49,17 @@ test('every enabled GPU searches; progress is summed, and a worker restart is ne
   assert.equal(p.at(-1).rate, 160, 'speeds of the running GPUs add up');
   const g = pool.gpuList();
   assert.deepEqual(g.map((x) => x.total), ['1000', '1000', '0']);
+});
+
+test('a closest call and the chunk layout of every GPU reach the page; the pool says closest when a GPU does', async () => {
+  const { pool, engines, events } = mk(); await pool.start(); pool.startSearch(P);
+  engines[1].say({ ev: 'progress', total: '10', rate: 5, chunk: 'ab', span: '4112', threads: 16, cdone: '513' });
+  engines[0].say({ ev: 'cc', priv: 'abc', bits: 41 });
+  assert.equal(pool.info.closest, true);
+  const prog = events.find((e) => e.m.ev === 'progress').m;
+  assert.equal(prog.threads, 16); assert.equal(prog.cdone, '513'); assert.equal(prog.gpu, 1);
+  const cc = events.find((e) => e.m.ev === 'cc').m;
+  assert.deepEqual([cc.priv, cc.bits, cc.gpu], ['abc', 41, 0]);
 });
 
 test('the first hit stops every other GPU and is reported once', async () => {

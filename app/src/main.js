@@ -25,6 +25,9 @@ import { testPipelineWGSL }  from "./shaders/test_pipeline.js";
 import { searchWGSL }        from "./shaders/search.js";
 import { createLifetimeCounter } from "./lifetime.js";
 import { noteFact } from "./achievements.js";
+import { createClosestCall, expectedBits } from "./closest-call.js";
+import { createKeyStream, renderStream, matchChars } from "./key-stream.js";
+import { privToAddressFast } from "./reference/address.js";
 import { initGpuPanel } from "./gpu-panel.js";
 import { initPuzzlePicker } from "./puzzle-picker.js";
 import { createSolvedWatch } from "./solved-watch.js";
@@ -216,6 +219,31 @@ addEventListener("pagehide", () => { lifetime.flush(); coverage.flush(); });
 showLifetime();   // module scripts run after the DOM is parsed, so the tile exists; shown even if the GPU check fails
 // Search record for the chosen puzzle: keys checked across sessions and where the chunks landed (app/src/coverage.js).
 const coverage = createCoverage({ storage: lifetimeStore, puzzle: PUZZLE_NUMBER, address: TARGET_ADDRESS, rangeStart: RANGE_START, rangeEnd: RANGE_END });
+// Closest call (closest-call.js) under the record, and the live key stream in the Live panel: scan puzzles only. The closest
+// call needs the native engine (the panel says so on WebGPU, or when the engine was built without it); the stream runs on the
+// native engine alone. Kangaroo puzzles have neither. Neither ever touches the search: every failure is silent.
+const kangarooPuzzle = SEARCH_METHOD === "kangaroo";
+const closest = kangarooPuzzle ? null : createClosestCall({ storage: lifetimeStore, puzzle: PUZZLE_NUMBER, targetAddress: TARGET_ADDRESS });
+let closestState = typeof window !== "undefined" && window.puzzleboxNative ? "ok" : "webgpu";
+let closestShownBits = -1;   // what the panel's keys note was drawn for, so it is redrawn only when that changes
+const showClosest = (force = false) => {
+  const panel = document.getElementById("closest-call");
+  if (!closest || !panel) return;
+  panel.hidden = false;
+  const keys = coverage.stats().keys;
+  const eb = expectedBits(keys);
+  if (!force && eb === closestShownBits) return;
+  closestShownBits = eb;
+  try { closest.render(document.getElementById("cc-body"), { state: closestState, keys }); } catch (e) { console.warn("closest call:", e); }
+};
+if (closest && closestState === "ok") {
+  window.puzzleboxNative.info().then((i) => { if (i && i.closest === false) { closestState = "off"; showClosest(true); } }).catch(() => {});
+}
+const keyStream = !kangarooPuzzle && closestState === "ok"
+  ? createKeyStream({ derive: privToAddressFast, targetAddress: TARGET_ADDRESS, onChange: (lines) => { try { renderStream(document.getElementById("ks-list"), lines); } catch { /* UI only */ } } })
+  : null;
+// a sampled address can earn the hidden "Signature" and "Boxed" achievements (not on the practice puzzle)
+keyStream?.onAddress((address) => { if (!PRACTICE) noteFact({ streamAddress: address }); });
 let coverageDrawnAt = 0;
 let coverageRate = 0;   // keys/s of the running (or last) search, for the per-day / per-year chance
 const showCoverage = (force = false) => {
@@ -247,8 +275,10 @@ const showCoverage = (force = false) => {
   const empty = s.keys === 0n && !(coverageRate > 0);
   document.getElementById("coverage")?.classList.toggle("cov-is-empty", empty);
   const note = document.getElementById("cov-empty"); if (note) note.hidden = !empty;
+  showClosest();
 };
 showCoverage(true);
+showClosest(true);
 // "How to read this" in the record's heading opens the note on the bars, and closes it again
 {
   const btn = document.getElementById("cov-read"), note = document.getElementById("cov-note");
@@ -1079,6 +1109,7 @@ const wireSearch = () => {
     kangarooRunId++;
     terminalLog(`SEARCH START range=0x${rangeStart.toString(16)}..0x${rangeEnd.toString(16)} target=${targetAddress}`);
     liveRung.resume();
+    if (keyStream) { const ks = document.getElementById("key-stream"); if (ks) ks.hidden = false; }
     lifetime.startSession();
     coverage.startSession();
     // (fee quotes are for the claim only)
@@ -1093,7 +1124,20 @@ const wireSearch = () => {
             noteFact({ searching: true, puzzle: PUZZLE_NUMBER, method: "kangaroo", kangarooRun: kangarooRunId, jumpsSession: st.jumpsSession });
           }
         } } : {}),
-        onProgress: ({ totalChecked, rate, dispatchKeys, chunkPriv, chunkSpan }) => {
+        // a key from the native engine that came close to the target: checked again here (closest-call.js) before it is kept
+        onClosest: async ({ priv, bits }) => {
+          try {
+            if (!closest) return;
+            const gen = keyStream?.generation;   // a Stop while the key is being checked drops its stream line
+            const r = await closest.offer({ priv, bits });
+            if (!r.improved) return;
+            showClosest(true);
+            keyStream?.addClosest(r.record, gen);
+            // the practice puzzle keeps its closest call but it never counts toward achievements; a toast only when one unlocks
+            if (!PRACTICE) noteFact({ puzzle: PUZZLE_NUMBER, closestBits: r.record.bits, closestTwin: matchChars(r.record.address, TARGET_ADDRESS) >= 4 });
+          } catch (e) { console.warn("closest call:", e); }
+        },
+        onProgress: ({ totalChecked, rate, dispatchKeys, chunkPriv, chunkSpan, chunkThreads, chunkDone }) => {
           // rate is null until the first dispatch lands in the rolling window.
           $("m-rate").textContent = rate === null ? "—" : fmtBig(Math.floor(rate));
           $("m-total").textContent = fmtBig(totalChecked);
@@ -1101,6 +1145,7 @@ const wireSearch = () => {
             lifetime.observe(totalChecked); showLifetime();
             if (rate > 0) coverageRate = rate;
             coverage.observe({ sessionTotal: totalChecked, chunkStart: chunkPriv }); showCoverage();
+            keyStream?.observe({ chunkPriv, chunkSpan, chunkThreads, chunkDone });
           }
           // Achievements, once a second at most: the practice range is too small for its share to mean anything, and
           // kangaroo jumps are not keys checked (onKangaroo reports them, for the milestones only)
@@ -1208,6 +1253,7 @@ const wireSearch = () => {
     } finally {
       feeTracker.stop();
       noteFact({ searching: false });
+      if (keyStream) { keyStream.stop(); const ks = document.getElementById("key-stream"); if (ks) ks.hidden = true; }
       lifetime.flush();
       coverage.flush(); showCoverage(true);
       liveRung.pause();

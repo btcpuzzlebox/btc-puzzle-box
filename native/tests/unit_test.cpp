@@ -26,6 +26,16 @@ static bool h160_match_agrees(u32 prefix, const fe& x) {
   return true;
 }
 
+// cc_bits against a byte-wise reference: the 20 bytes in order, the bits of each from the most significant down.
+static u32 cc_bits_ref(const u32 h[5], const u32 t[5]) {
+  u32 n = 0;
+  for (int byte = 0; byte < 20; byte++) {
+    const unsigned a = (h[byte / 4] >> (8 * (byte % 4))) & 0xFF, b = (t[byte / 4] >> (8 * (byte % 4))) & 0xFF;
+    for (int bit = 7; bit >= 0; bit--) { if (((a >> bit) & 1) != ((b >> bit) & 1)) return n; n++; }
+  }
+  return n;
+}
+
 int main(int argc, char** argv) {
   FILE* f = fopen(argc > 1 ? argv[1] : "vectors.txt", "r");
   if (!f) { puts("no vectors file"); return 2; }
@@ -101,6 +111,38 @@ int main(int argc, char** argv) {
       hm++;
     }
     printf("early-reject hash160 compare vs hash160_pub: %ld random keys, plus every H160 vector\n", hm);
+  }
+  // closest call: cc_bits against the byte-wise reference (random hashes, equal hashes, a difference in one bit anywhere,
+  // in byte 19 only), and the host-side recompute of a real key's hash160 agreeing with hash160_pub
+  {
+    long cn = 0; u64 s = 0x9e3779b97f4a7c15ULL;
+    auto rnd = [&]() { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return s; };
+    auto check = [&](const u32 h[5], const u32 t[5], int want) {
+      const u32 got = cc_bits(h, t);
+      if (got != cc_bits_ref(h, t) || (want >= 0 && got != (u32)want)) { if (bad++ < 5) printf("FAIL CCBITS got %u want %d ref %u\n", got, want, cc_bits_ref(h, t)); }
+      cn++;
+    };
+    u32 z[5] = {0, 0, 0, 0, 0}, ones[5] = {~0u, ~0u, ~0u, ~0u, ~0u};
+    check(z, z, 160); check(ones, ones, 160); check(z, ones, 0);
+    for (int bit = 0; bit < 160; bit++) {   // flip bit `bit` (counted from the first byte's top bit): that many bits match
+      u32 t[5]; memcpy(t, z, sizeof t);
+      const int byte = bit / 8, inbyte = 7 - bit % 8;
+      t[byte / 4] ^= (u32)1 << (8 * (byte % 4) + inbyte);
+      check(z, t, bit);
+    }
+    { u32 t[5] = {0, 0, 0, 0, 0}; t[4] = 0x01000000u; check(z, t, 152 + 7); t[4] = 0x80000000u; check(z, t, 152); }   // a difference only in byte 19
+    for (int i = 0; i < 200000; i++) {
+      u32 h[5], t[5]; for (int w = 0; w < 5; w++) { h[w] = (u32)rnd(); t[w] = (i & 1) ? h[w] : (u32)rnd(); }
+      if (i & 1) t[rnd() % 5] ^= (u32)1 << (rnd() % 32);
+      if (i % 7 == 0) { h[0] = t[0]; h[1] = t[1]; }
+      check(h, t, -1);
+    }
+    for (int i = 0; i < 64; i++) {   // the recompute the worker does: key -> hash160 -> count, against the target of the key itself
+      fe k = {{rnd(), rnd() & 0xFFFF, 0, 0}}; aff a; if (!scalar_mul_g(k.v, &a)) continue;
+      u32 h[5], t[5]; hash160_pub(2 + (u32)(a.y.v[0] & 1), a.x, h); memcpy(t, h, sizeof t);
+      check(h, t, 160); t[2] ^= 0x00010000u; check(h, t, 87);   // byte 10, lowest bit
+    }
+    printf("closest-call bit count vs byte-wise reference: %ld cases\n", cn);
   }
   printf("checked %ld vectors (fe ops %ld, neg %ld, inv %ld, scalar-mul %ld, sha %ld, rmd %ld, hash160 %ld, reduce512 %ld): %ld failures\n",
          n, cnt[0], cnt[1], cnt[2], cnt[3], cnt[4], cnt[5], cnt[6], cnt[7], bad);

@@ -150,6 +150,17 @@ columns, brighter = more chunks). It is a record only: the search still picks ch
 so large that searching a chunk twice is practically impossible (#71 is about 10^11 chunks; a year on one laptop GPU
 is about a million). Kept in localStorage per puzzle (`puzzlebox.coverage.<N>`).
 
+## Closest call
+
+Under the search record, a scan search on the native engine (CUDA or Vulkan) shows your **closest call**: of all the keys
+checked, the one whose address came nearest the puzzle's, measured in matching leading bits of the 20-byte hash160 (0 to
+160), with its key (Copy), its address and when it was found. Anyone can check it. It is a curiosity, not progress: that
+address is empty and worth nothing, and after K keys about log2(K) bits is expected by luck alone. The worker reports a key
+only when it beats the session's best and reaches 24 bits; the page checks it again with its own code before keeping it.
+Kept per puzzle in localStorage (`closestCall:v1:<N>`). The Live panel also shows a ticker of real keys the GPU just checked,
+and the Achievements tab has tiers (Common to Mythic) with their odds, closest-call milestones and a few hidden ones. A
+CUDA build can drop it for speed (`make CLOSEST=0`, see docs/NATIVE.md).
+
 ## Kangaroo mode (public-key puzzles)
 
 Puzzles #135-#160 had their public key revealed on chain (a small spend from each address shows it). With the public key,

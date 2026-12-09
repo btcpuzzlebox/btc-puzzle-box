@@ -5,7 +5,8 @@
 #                   libvulkan-dev; the shaders in vulkan/ are compiled to SPIR-V and embedded in the binary)
 #   make vktest     on every Vulkan GPU: the GPU-vs-CPU differential test, then the self-test (VKALLOW_CPU=1 adds llvmpipe)
 #   make test       unit tests + protocol tests against the CPU worker (no GPU needed)
-#   make gputest    GPU field arithmetic (multiply, square, safegcd inverse, ...) against the CPU code (needs nvcc and a GPU)
+#   make gputest    GPU field arithmetic (multiply, square, safegcd inverse, ...) against the CPU code, and the closest call
+#                   (worker --cctest: GPU record against the CPU, with and without KP_CLOSEST) (needs nvcc and a GPU)
 #   make info       compile the GPU worker with register/spill statistics
 #   make sanitize   the CUDA kernels under NVIDIA Compute Sanitizer (memcheck, racecheck, synccheck, initcheck; tests/sanitize.sh):
 #                   fails on any error or leak. Built with -lineinfo for this machine's GPU only (or ARCH=NN); SANBENCH=20 seconds
@@ -15,7 +16,8 @@
 #             the driver's compiler, slower to start the first time)   ARCH=89 (one generation only: a faster local build)
 #             CCBIN=g++-14 (host compiler, if nvcc rejects your default gcc as too new)   REGS=N (-maxrregcount)
 #             EARLY_REJECT=0 FUSED_INV=0 (build the #71 scan without one of its speedups, for an A/B
-#             --bench; each is on unless given as 0, see src/kernels.h)
+#             --bench; each is on unless given as 0, see src/kernels.h)   CLOSEST=0 (CUDA/CPU: no closest call, the scan
+#             hashes with the word-2 early stop again; the worker's ready message says "closest":false)
 # A change of any of these rebuilds (build/flags.*), so a tuning run never compares a binary with itself.
 NVCC  ?= nvcc
 HALF  ?= 256
@@ -26,9 +28,9 @@ GENCODE = -gencode arch=compute_$(ARCH),code=sm_$(ARCH) -gencode arch=compute_$(
 else
 GENCODE = $(foreach a,$(ARCHS),-gencode arch=compute_$(a),code=sm_$(a)) -gencode arch=compute_$(PTX),code=compute_$(PTX)
 endif
-# the scan's A/B switches, passed only when given (unset: the source's default, on); anything but 0 or 1 is an error,
+# the scan's A/B switches (and the closest-call switch), passed only when given (unset: the source's default, on); anything but 0 or 1 is an error,
 # so a stray FUSED_INV=no in the environment cannot quietly build the slower scan
-ABDEFS = $(foreach v,EARLY_REJECT FUSED_INV,$(if $($(v)),$(if $(filter 0 1,$($(v))),-DKP_$(v)=$($(v)),$(error $(v)=$($(v)): give 0 or 1))))
+ABDEFS = $(foreach v,EARLY_REJECT FUSED_INV CLOSEST,$(if $($(v)),$(if $(filter 0 1,$($(v))),-DKP_$(v)=$($(v)),$(error $(v)=$($(v)): give 0 or 1))))
 NVFLAGS = -O3 -std=c++17 -DBATCH_HALF=$(HALF) $(ABDEFS) $(GENCODE) \
           $(if $(CCBIN),-ccbin $(CCBIN)) $(if $(REGS),-maxrregcount=$(REGS)) -Xcompiler -pthread
 # U128=struct: use the Windows 128-bit type (src/u128.h) in a Linux build, to test it with the whole suite
@@ -83,8 +85,14 @@ test: cpu
 	cd tests && python3 protocol_test.py ../build/puzzlebox-cpu
 	g++ $(filter-out -DKP_%,$(CPUFLAGS)) -DKP_EARLY_REJECT=0 -DKP_FUSED_INV=0 -o build/puzzlebox-cpu-ab0 src/worker.cu
 	build/puzzlebox-cpu-ab0 --selftest-only --threads 8 --chunk-batches 2 | grep -q '"ev":"ready"' && echo "PASS self-test with EARLY_REJECT=0 FUSED_INV=0"
-gputest: tests/gpu_fe_test.cu src/fe.h src/u128.h Makefile build/flags.cuda
+	build/puzzlebox-cpu --cctest | grep -q '"ok":true' && echo "PASS closest call (CPU engine)"
+	g++ $(filter-out -DKP_%,$(CPUFLAGS)) -DKP_CLOSEST=0 -o build/puzzlebox-cpu-cc0 src/worker.cu
+	build/puzzlebox-cpu-cc0 --cctest | grep -q '"closest":false.*"ok":true' && echo "PASS no closest call reported with CLOSEST=0 (CPU engine)"
+gputest: tests/gpu_fe_test.cu src/fe.h src/u128.h Makefile build/flags.cuda build/puzzlebox-cuda
 	$(NVCC) $(NVFLAGS) -o build/gpu_fe_test tests/gpu_fe_test.cu && build/gpu_fe_test
+	build/puzzlebox-cuda --cctest | tee build/cctest.out && grep -q '"ok":true' build/cctest.out
+	$(NVCC) $(filter-out -DKP_CLOSEST=%,$(NVFLAGS)) -DKP_CLOSEST=0 -o build/puzzlebox-cuda-cc0 src/worker.cu
+	build/puzzlebox-cuda-cc0 --cctest | tee build/cctest0.out && grep -q '"closest":false.*"ok":true' build/cctest0.out
 sanitize: build/sanitize/puzzlebox-cuda build/sanitize/gpu_fe_test
 	tests/sanitize.sh build/sanitize
 build/sanitize/puzzlebox-cuda: $(SRC) Makefile build/flags.sanitize

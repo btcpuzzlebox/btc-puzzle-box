@@ -1,6 +1,6 @@
 // CPU end-to-end: privkey -> compressed P2PKH ("1...") or P2WPKH ("bc1q...") address.
 
-import { scalarMul, compressPubkey } from "./secp.js";
+import { scalarMul, scalarMulFast, compressPubkey } from "./secp.js";
 import { ripemd160 } from "./ripemd160.js";
 import { encodeP2PKH } from "./base58.js";
 import { encodeP2WPKH } from "./bech32.js";
@@ -21,3 +21,9 @@ export const privToAddress = async (privBigInt) => {
 };
 
 export const privToP2wpkhAddress = async (privBigInt) => encodeP2WPKH(await privToPkh(privBigInt));
+
+// The same address, by the Jacobian multiplication: for the live key stream, which derives a couple of addresses a second.
+export const privToAddressFast = async (privBigInt) => {
+  const sha = await sha256(compressPubkey(scalarMulFast(privBigInt)));
+  return encodeP2PKH(ripemd160(sha));
+};

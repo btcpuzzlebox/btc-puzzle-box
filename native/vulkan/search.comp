@@ -1,7 +1,8 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 // The puzzle search (kernels.h search_thread, MODE 0): batches of BATCH_KEYS keys around a centre, one field inversion
-// per batch (Montgomery's trick), hash160 of every key compared with the target.
+// per batch (Montgomery's trick), hash160 of every key compared with the target. Closest call as in kernels.h check_key:
+// a 32-bit atomicMax on the count of matching leading bits (no int64 atomics), the winner writing tid and off.
 #include "common.glsl"
 
 void check_key(uint ltid, uint64_t off, FE x, FE y) {
@@ -10,6 +11,17 @@ void check_key(uint ltid, uint64_t off, FE x, FE y) {
   if (h[0] == C.target[0] && h[1] == C.target[1] && h[2] == C.target[2] && h[3] == C.target[3] && h[4] == C.target[4]) {
     uint i = atomicAdd(hit_count, 1u);
     if (i < MAX_HITS) { hits[i].tid = ltid; hits[i].pad = 0u; hits[i].off = off; }
+  }
+  // cheap prefix test of the top word against cc_min, then count the matching bits
+  uint d = bswap32(h[0]) ^ bswap32(C.target[0]);
+  uint m = C.cc_min;
+  if (m >= 32u ? d == 0u : (m == 0u || (d >> (32u - m)) == 0u)) {
+    uint n = 160u;
+    for (int i = 0; i < 5; i++) {
+      uint x = bswap32(h[i]) ^ bswap32(C.target[i]);
+      if (x != 0u) { n = uint(32 * i + 31 - findMSB(x)); break; }
+    }
+    if (n >= m && atomicMax(cc_bits, n) < n) { cc_tid = ltid; cc_off = off; }
   }
 }
 

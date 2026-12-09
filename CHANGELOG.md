@@ -6,6 +6,15 @@ the version number.
 
 ## Unreleased
 
+- **Closest call, live key stream, more achievements** (native engine, scan puzzles): under the search record the app
+  shows the checked key whose address came nearest the puzzle's, in matching leading bits out of 160, with its key
+  (Copy), its address and when it was found. The worker and then the page each check it before it is kept, and it is
+  kept per puzzle across sessions and GPUs. It does not change the search or its odds: that address is empty, and after
+  K keys about log2(K) bits is expected anyway. The Live panel gets a ticker of real keys the GPU just checked, two a
+  second, with the characters each address shares with the target highlighted. The Achievements tab gives every
+  achievement a tier (Common to Mythic) with its odds or effort, adds closest-call milestones at 36, 42, 46, 50 and 54
+  bits, and five hidden ones. Everything you had earned stays. The CUDA scan now hashes every key fully for this, which
+  costs about 0.7% of its speed (measured, docs/NATIVE.md); the Vulkan engine loses nothing.
 - **Found keys sealed on Windows**: a key the app finds is now sealed to your Windows account, in its FOUND-KEY file
   and in the claim record, as the claim key already was; only you, on this computer, can open it. As on Linux, a key
   is written plain first and sealed only after checking that the sealed copy opens again, so it can never be lost.

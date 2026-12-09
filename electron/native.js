@@ -72,6 +72,7 @@ class NativeEngine extends EventEmitter {
         break;
       case 'fatal': this.log(`[native] fatal: ${msg.msg}`); this.fatalMsg = msg.msg; break;
       case 'hit': this.desired = null; this.kind = null; this.log('[native] hit reported (key not logged)'); break;
+      case 'cc': this.log('[native] closest call reported (key not logged)'); break;
       case 'vhit':
         this.log('[native] vanity candidate reported (key not logged)');
         if (this.vanity) { this.vanity.found++; this.desired = this._vanityLine(); }

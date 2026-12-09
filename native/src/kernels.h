@@ -24,11 +24,16 @@
 #ifndef KP_BLOCK
 #define KP_BLOCK 128
 #endif
-// A/B switches for the puzzle scan, each on unless built with =0 (make EARLY_REJECT=0 FUSED_INV=0):
+// A/B switches for the puzzle scan, each on unless built with =0 (make EARLY_REJECT=0 FUSED_INV=0 CLOSEST=0):
 //   KP_EARLY_REJECT  the hash compare stops at a word-2 mismatch (hash160_pub_match in fe.h)
+//   KP_CLOSEST       the closest call: MODE 0 hashes every key fully (no word-2 early stop) and reports the key whose hash160
+//                    shares the most leading bits with the target (see check_key). Overrides KP_EARLY_REJECT in MODE 0.
 //   KP_FUSED_INV     the backward walk of the batch inversion and the key loop are one pass (A holds only the prefix products)
 #ifndef KP_EARLY_REJECT
 #define KP_EARLY_REJECT 1
+#endif
+#ifndef KP_CLOSEST
+#define KP_CLOSEST 1
 #endif
 #ifndef KP_FUSED_INV
 #define KP_FUSED_INV 1
@@ -38,6 +43,7 @@ struct SearchConsts {
   fe kg_x[KG_ENTRIES], kg_y[KG_ENTRIES];
   fe off_x[OFF_BITS], off_y[OFF_BITS];   // (2^b * S) * G, used to place thread t's start point
   u32 target[5];                          // hash160, little-endian words
+  u32 cc_min;                             // closest call: a key is reported from this many matching leading bits on (session best + 1, at least CC_FLOOR)
   // vanity mode only (never read by the puzzle kernel):
   u32 plo[MAX_WIN][5], phi[MAX_WIN][5];   // prefix windows on hash160 (any one matches), big-endian words (word 0 most significant)
   u32 nwin, nres;
@@ -50,13 +56,20 @@ struct SearchConsts {
   u32 lrow[MAX_LIN][5];                   // big-endian words, like plo/phi
 };
 struct HitRec { u32 tid; u32 pad; u64 off; };   // off = key offset inside the thread's span
+// The launch's closest call, kept next to the hits: the best bit count any key reached, and (when two threads raced) the
+// tid/off of one of them. The host recomputes the count from the key, so a torn pair is dropped, never believed.
+struct CcRec { u32 bits, tid; u64 off; };
+#define CC_FLOOR 24    // fewer matching bits than this is never reported
+#define CC_OFF 255     // cc_min that no key can reach (160 bits at most): the closest call is off
 
 KP_CONST SearchConsts c_consts;
 
 #ifdef __CUDA_ARCH__   // (the host pass of a CUDA build counts like the CPU build: kangaroo.h walks on the host too)
 #define kp_atomic_add(p, v) atomicAdd((p), (v))
+#define kp_atomic_max(p, v) atomicMax((p), (v))
 #else
 #define kp_atomic_add(p, v) ((*(p))++)
+KP_INLINE u32 kp_atomic_max(u32* p, u32 v) { const u32 old = *p; if (v > old) *p = v; return old; }
 #endif
 
 // Vanity predicate, shared by the GPU kernel and the CPU verification so they cannot disagree.
@@ -99,19 +112,34 @@ KP_HD KP_INLINE bool vanity_match(const SearchConsts& c, int mode, const u32 h[5
   return false;
 }
 
-// MODE 0: exact hash160 (the puzzle search), by hash160_pub_match: it stops early when word 2 cannot match, and
-// compares all 5 words otherwise.
+// MODE 0: exact hash160 (the puzzle search). With KP_CLOSEST the key is hashed fully (hash160_pub) and the 5 words compared;
+// a cheap test of the top word against cc_min then decides whether it is worth counting the matching bits (a hit already
+// passed it: all 160 bits match). Without KP_CLOSEST, hash160_pub_match stops early when word 2 cannot match.
+// The closest call goes to the CcRec at hits[MAX_HITS]: atomicMax on the bit count, and the winner writes tid/off.
 // MODE 1/2/3: vanity address search, see vanity_match.
 template <int MODE>
 KP_DEV KP_INLINE void check_key(u32 ltid, u64 off, const fe& x, const fe& y, HitRec* hits, u32* hit_count) {
   const u32 prefix = 2u + (u32)(y.v[0] & 1u);
   bool match;
-  if (MODE == 0 && KP_EARLY_REJECT) match = hash160_pub_match(prefix, x, c_consts.target);
+  if (MODE == 0 && !KP_CLOSEST && KP_EARLY_REJECT) match = hash160_pub_match(prefix, x, c_consts.target);
   else {
     u32 h[5];
     hash160_pub(prefix, x, h);
-    if (MODE == 0) match = h[0] == c_consts.target[0] && h[1] == c_consts.target[1] && h[2] == c_consts.target[2] &&
-                           h[3] == c_consts.target[3] && h[4] == c_consts.target[4];
+    if (MODE == 0) {
+      match = h[0] == c_consts.target[0] && h[1] == c_consts.target[1] && h[2] == c_consts.target[2] &&
+              h[3] == c_consts.target[3] && h[4] == c_consts.target[4];
+#if KP_CLOSEST
+      // cheap prefix test: the first cc_min bits (cc_min >= 32: the whole top word) must already agree
+      const u32 d = kp_bswap(h[0]) ^ kp_bswap(c_consts.target[0]), m = c_consts.cc_min;
+      if (m >= 32 ? d == 0 : (m == 0 || (d >> (32 - m)) == 0)) {
+        const u32 n = cc_bits(h, c_consts.target);
+        if (n >= m) {
+          CcRec* cc = reinterpret_cast<CcRec*>(hits + MAX_HITS);
+          if (kp_atomic_max(&cc->bits, n) < n) { cc->tid = ltid; cc->off = off; }
+        }
+      }
+#endif
+    }
     else match = vanity_match(c_consts, MODE, h);
   }
   if (match) {

@@ -101,6 +101,16 @@ KP_HD KP_INLINE int kp_popcount32(uint32_t v) {
   return __builtin_popcount(v);
 #endif
 }
+// count of leading zero bits of a 32-bit word; v must not be 0
+KP_HD KP_INLINE int kp_clz(uint32_t v) {
+#if defined(__CUDA_ARCH__)
+  return __clz((int)v);
+#elif defined(_MSC_VER)
+  unsigned long i; _BitScanReverse(&i, v); return 31 - (int)i;
+#else
+  return __builtin_clz(v);
+#endif
+}
 // count of leading zero bits; v must not be 0
 inline int kp_clz64(u64 v) {
 #if defined(_MSC_VER)

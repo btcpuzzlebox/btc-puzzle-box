@@ -69,6 +69,36 @@ export const scalarMul = (k, point = [Gx, Gy]) => {
   return R;
 };
 
+// The same k*G as scalarMul, in Jacobian coordinates: one field inversion at the end instead of one per step. About
+// five times faster, which is what lets the page derive a sampled key's address a couple of times a second without
+// noticing (key-stream.js). scalarMul stays the plain reference; test/closest-call.test.mjs checks the two agree.
+export const scalarMulFast = (k) => {
+  const kk = mod(k, N);
+  if (kk === 0n) return null;
+  let X = Gx, Y = Gy, Z = 1n;
+  for (let i = kk.toString(2).length - 2; i >= 0; i--) {
+    // double (a = 0)
+    const A = X * X % P, B = Y * Y % P, C = B * B % P;
+    const D = 2n * (((X + B) * (X + B) - A - C) % P) % P, E = 3n * A % P, F = E * E % P;
+    const X3 = mod(F - 2n * D), Y3 = mod(E * (D - X3) - 8n * C), Z3 = 2n * Y * Z % P;
+    X = X3; Y = Y3; Z = Z3;
+    if ((kk >> BigInt(i)) & 1n) {
+      // add the affine point G (mixed addition)
+      const Z1Z1 = Z * Z % P, U2 = Gx * Z1Z1 % P, S2 = Gy * Z % P * Z1Z1 % P, H = mod(U2 - X);
+      if (H === 0n) {
+        if (mod(S2 - Y) === 0n) throw new Error("scalarMulFast: doubling case"); // never for k < N
+        return null;
+      }
+      const HH = H * H % P, I = 4n * HH % P, J = H * I % P, r = 2n * mod(S2 - Y) % P, V = X * I % P;
+      const X4 = mod(r * r - J - 2n * V), Y4 = mod(r * (V - X4) - 2n * Y * J), Z4 = mod((Z + H) * (Z + H) - Z1Z1 - HH);
+      X = X4; Y = Y4; Z = Z4;
+    }
+  }
+  const zi = modInv(Z);
+  const zi2 = zi * zi % P;
+  return [X * zi2 % P, Y * zi2 % P * zi % P];
+};
+
 export const compressPubkey = (point) => {
   if (point === null) throw new Error("point at infinity");
   const [x, y] = point;
