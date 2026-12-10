@@ -61,9 +61,10 @@ test('key files: private, never overwritten, listed newest first, junk ignored',
   assert.deepEqual(listVanityKeys(path.join(dir, 'missing')), []);
 });
 
-test('end to end with the real worker: recomputed plan, verified keys saved to files BEFORE the page hears of them', { skip: !have && 'build native/build/puzzlebox-cpu first' }, async () => {
+test('end to end with the real worker: recomputed plan, verified keys saved to files BEFORE the page hears of them', { skip: !have && 'build native/build/puzzlebox-cpu first' }, async (t) => {
   const dir = tmp(), ipc = mkIpc(), sent = [], logs = [];
   const eng = new NativeEngine({ bin: BIN, args: ARGS, log: (l) => logs.push(l) });
+  t.after(() => eng.shutdown());   // also when an assertion fails: a live worker keeps the run open
   await eng.start();
   const wc = { isDestroyed: () => false, send: (ch, m) => sent.push({ ch, m, filesThen: m.ev === 'vfound' ? fs.readdirSync(path.join(dir, 'vanity-keys')).length : null }) };
   setupVanity({ ipcMain: ipc, engine: eng, appDir: ROOT, getVanityWebContents: () => wc, isTrustedUrl: (u) => u.startsWith('http://127.0.0.1:1/vanity.html'), userDataDir: dir, log: (l) => logs.push(l) });
@@ -107,12 +108,12 @@ test('end to end with the real worker: recomputed plan, verified keys saved to f
   await ipc.call('vanity:stop');                          // must not stop a puzzle search
   assert.equal(eng.desired !== null, true);
   eng.stopSearch();
-  await eng.shutdown();
 });
 
-test('a vanity search stops on request, and its late "stopped" cannot end a puzzle search that follows', { skip: !have && 'build first' }, async () => {
+test('a vanity search stops on request, and its late "stopped" cannot end a puzzle search that follows', { skip: !have && 'build first' }, async (t) => {
   const dir = tmp(), ipc = mkIpc(), sent = [];
   const eng = new NativeEngine({ bin: BIN, args: ARGS, log: () => {} });
+  t.after(() => eng.shutdown());   // also when an assertion fails: a live worker keeps the run open
   await eng.start();
   setupVanity({ ipcMain: ipc, engine: eng, appDir: ROOT, getVanityWebContents: () => ({ isDestroyed: () => false, send: (c, m) => sent.push(m) }), isTrustedUrl: () => true, userDataDir: dir });
   await ipc.call('vanity:start', { suffix: 'abcdef', want: 1 });
@@ -124,7 +125,7 @@ test('a vanity search stops on request, and its late "stopped" cannot end a puzz
   eng.startSearch({ rangeStart: '1' + '0'.repeat(16), rangeEnd: '2' + '0'.repeat(16), pkh: '0'.repeat(39) + '1' });
   eng._handle({ ev: 'stopped', kind: 'vanity', reason: 'stop' });   // a stale vanity event
   assert.equal(eng.kind, 'puzzle'); assert.ok(eng.desired);
-  eng.stopSearch(); await eng.shutdown();
+  eng.stopSearch();
 });
 
 test('after a crash a vanity search resumes asking only for what is left', () => {
@@ -185,17 +186,18 @@ test('packaged app: page modules are imported from app.asar.unpacked', () => {
   assert.ok(fs.existsSync(path.join(ROOT, 'app/src/reference/address.js')));
 });
 
-test('end to end, ignoring case: any spelling counts, every key is verified and the file says so', { skip: !have && 'build first' }, async () => {
+test('end to end, ignoring case: any spelling counts, every key is verified and the file says so', { skip: !have && 'build first' }, async (t) => {
   const dir = tmp(), ipc = mkIpc(), sent = [];
   const eng = new NativeEngine({ bin: BIN, args: ARGS, log: () => {} });
+  t.after(() => eng.shutdown());   // also when an assertion fails: a live worker keeps the run open
   await eng.start();
   setupVanity({ ipcMain: ipc, engine: eng, appDir: ROOT, getVanityWebContents: () => ({ isDestroyed: () => false, send: (c, m) => sent.push(m) }), isTrustedUrl: () => true, userDataDir: dir });
   const done = once(eng, (m) => m.ev === 'stopped' && m.kind === 'vanity');
-  const r = await ipc.call('vanity:start', { prefix: '', suffix: 'aB', want: 4, ignoreCase: true });
+  const r = await ipc.call('vanity:start', { prefix: '', suffix: 'aB', want: 12, ignoreCase: true });
   assert.equal(r.ignoreCase, true);
   await done; await sleep(200);
   const found = sent.filter((m) => m.ev === 'vfound');
-  assert.equal(found.length, 4);
+  assert.equal(found.length, 12);
   const { privToAddress } = await loadAddr();
   const spellings = new Set();
   for (const m of found) {
@@ -203,9 +205,8 @@ test('end to end, ignoring case: any spelling counts, every key is verified and 
     assert.equal(await privToAddress(BigInt('0x' + m.priv)), m.addr);
     assert.match(fs.readFileSync(m.file, 'utf8'), /pattern: prefix=- suffix=aB ignore-case=yes/);
   }
-  assert.ok(spellings.size >= 2, `expected more than one spelling among 4 hits, got ${[...spellings]}`);
+  assert.ok(spellings.size >= 2, `expected more than one spelling among 12 hits, got ${[...spellings]}`);
   const l = await ipc.call('vanity:list'); assert.match(l[0].pattern, /ignore-case=yes/);
-  await eng.shutdown();
 });
 
 // ---------------------------------------------------------------- bech32 (bc1q)
@@ -255,9 +256,10 @@ test('bc1q engine lines: validated, resumed with what is left, throttle never co
   }
 });
 
-test('end to end, bc1q, with the real worker: prefix + suffix, verified by the reference bech32 encoder, saved first', { skip: !have && 'build first' }, async () => {
+test('end to end, bc1q, with the real worker: prefix + suffix, verified by the reference bech32 encoder, saved first', { skip: !have && 'build first' }, async (t) => {
   const dir = tmp(), ipc = mkIpc(), sent = [];
   const eng = new NativeEngine({ bin: BIN, args: ARGS, log: () => {} });
+  t.after(() => eng.shutdown());   // also when an assertion fails: a live worker keeps the run open
   await eng.start();
   setupVanity({ ipcMain: ipc, engine: eng, appDir: ROOT, getVanityWebContents: () => ({ isDestroyed: () => false, send: (c, m) => sent.push({ m, files: m.ev === 'vfound' ? fs.readdirSync(path.join(dir, 'vanity-keys')).length : null }) }), isTrustedUrl: () => true, userDataDir: dir });
   await assert.rejects(ipc.call('vanity:start', { type: 'p2wpkh', prefix: 'b', want: 1 }), /cannot appear in a bc1q address/);
@@ -277,12 +279,12 @@ test('end to end, bc1q, with the real worker: prefix + suffix, verified by the r
     }
   }
   assert.equal((await ipc.call('vanity:list')).length, 3);
-  await eng.shutdown();
 });
 
-test('bc1q, real worker killed mid-search: restarted, resumed with what is left, every key verified and saved', { skip: !have && 'build first' }, async () => {
+test('bc1q, real worker killed mid-search: restarted, resumed with what is left, every key verified and saved', { skip: !have && 'build first' }, async (t) => {
   const dir = tmp(), ipc = mkIpc(), sent = [], lines = [];
   const eng = new NativeEngine({ bin: BIN, args: ARGS, backoffMs: 100, log: () => {} });
+  t.after(() => eng.shutdown());   // also when an assertion fails: a live worker keeps the run open
   await eng.start();
   const write = eng._write.bind(eng); eng._write = (l) => { lines.push(l); return write(l); };
   setupVanity({ ipcMain: ipc, engine: eng, appDir: ROOT, getVanityWebContents: () => ({ isDestroyed: () => false, send: (c, m) => sent.push(m) }), isTrustedUrl: () => true, userDataDir: dir });
@@ -313,7 +315,6 @@ test('bc1q, real worker killed mid-search: restarted, resumed with what is left,
   }
   assert.equal(new Set(found.map((m) => m.addr)).size, found.length, 'no key reported twice');
   assert.equal(sent.filter((m) => m.ev === 'reject').length, 0);
-  await eng.shutdown();
 });
 
 test('a kangaroo search holds the GPU too: the vanity tab sees it as busy and cannot start over it', async () => {
