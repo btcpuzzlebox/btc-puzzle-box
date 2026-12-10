@@ -21,8 +21,8 @@ const worker = (extra = []) => {
   const w = spawn(BIN, ["--threads", "64", ...extra], { stdio: ["pipe", "pipe", "ignore"] });
   let buf = ""; const subs = new Set();
   w.stdout.on("data", (d) => { buf += d; let i; while ((i = buf.indexOf("\n")) >= 0) { const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); for (const f of subs) f(m); } });
-  const next = (pred, ms = 60000) => new Promise((res, rej) => { const t = setTimeout(() => { subs.delete(f); rej(new Error("timeout")); }, ms); const f = (m) => { if (pred(m)) { clearTimeout(t); subs.delete(f); res(m); } }; subs.add(f); });
-  return { w, send: (l) => w.stdin.write(l + "\n"), on: (f) => { subs.add(f); return () => subs.delete(f); }, next, quit: () => { try { w.stdin.write("quit\n"); w.stdin.end(); } catch {} } };
+  const next = (pred, ms = 60000) => new Promise((res, rej) => { const t = setTimeout(() => { subs.delete(f); rej(new Error("timeout")); }, ms); t.unref(); const f = (m) => { if (pred(m)) { clearTimeout(t); subs.delete(f); res(m); } }; subs.add(f); });
+  return { w, send: (l) => { if (!w.stdin.writableEnded) w.stdin.write(l + "\n"); }, on: (f) => { subs.add(f); return () => subs.delete(f); }, next, quit: () => { try { w.stdin.write("quit\n"); w.stdin.end(); } catch {} } };
 };
 
 // The CPU build spreads its kangaroos over OS threads (--cpu-threads); the walk, the points and the key found are the same.
@@ -57,6 +57,7 @@ test("pause keeps the herd: no new herd, no jumps while paused, and the key is s
   const p = kangarooParams({ start, end, kangaroos: 64 * 32 });
   const store = new DpStore({ Q, centre: p.centre, paramsId: p.paramsId });
   let readies = 0, done = false;
+  t.after(() => { done = true; });   // a timed-out test must also end the pause loop below, or the run never ends
   const found = new Promise((res) => W.on((m) => {
     if (m.ev === "kready") readies++;
     if (m.ev !== "dp") return;

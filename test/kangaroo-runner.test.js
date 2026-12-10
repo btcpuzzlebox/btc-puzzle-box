@@ -18,7 +18,7 @@ const compressed = (s, P) => (P[1] & 1n ? '03' : '02') + P[0].toString(16).padSt
 // (the workers run four CPU threads each: the kangaroo trace is the same as with one)
 const pool2 = () => new EnginePool({ bin: BIN, args: ['--threads', '16', '--cpu-threads', '4'], devices: [{ index: 0, name: 'cpu A' }, { index: 1, name: 'cpu B' }], log: () => {}, statsEveryMs: 0 });
 const ready = async (pool) => { await pool.start(); for (let i = 0; i < 600 && !pool.gpuList().every((g) => g.state === 'ready'); i++) await new Promise((r) => setTimeout(r, 100)); };
-const waitFor = (pool, pred, ms = 90000) => new Promise((res, rej) => { const t = setTimeout(() => { pool.off('event', h); rej(new Error('timeout')); }, ms); const h = (m) => { if (pred(m)) { clearTimeout(t); pool.off('event', h); res(m); } }; pool.on('event', h); });
+const waitFor = (pool, pred, ms = 90000) => new Promise((res, rej) => { const t = setTimeout(() => { pool.off('event', h); rej(new Error('timeout')); }, ms); t.unref(); const h = (m) => { if (pred(m)) { clearTimeout(t); pool.off('event', h); res(m); } }; pool.on('event', h); });
 
 test('two workers find a planted key; the store is on disk; a stored collision is found on resume', { skip: !have && 'build first', timeout: 240000 }, async (t) => {
   const s = await secp();

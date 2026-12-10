@@ -17,23 +17,25 @@ const RS = (KEY - 5000n).toString(16), RE = (KEY + 5000n).toString(16);
 const once = (eng, pred, ms = 60000) => new Promise((res, rej) => {
   const t = setTimeout(() => { eng.off('event', h); rej(new Error('timeout')); }, ms);
   const h = (m) => { if (pred(m)) { clearTimeout(t); eng.off('event', h); res(m); } };
+  t.unref();   // a wait left over by a failed test must not hold the run open
   eng.on('event', h);
 });
 const quiet = () => {};
 
-test('ready, search, hit', { skip: !have && 'build native/build/puzzlebox-cpu first' }, async () => {
+test('ready, search, hit', { skip: !have && 'build native/build/puzzlebox-cpu first' }, async (t) => {
   const eng = new NativeEngine({ bin: BIN, args: ARGS, log: quiet });
+  t.after(() => eng.shutdown());   // also when an assertion fails: a live worker keeps the run open
   const info = await eng.start();
   assert.match(info.selftest, /known-answer/);
   const hit = once(eng, (m) => m.ev === 'hit');
   eng.startSearch({ rangeStart: RS, rangeEnd: RE, pkh: PKH });
   assert.equal(BigInt('0x' + (await hit).priv), KEY);
-  await eng.shutdown();
 });
 
-test('closest call: ready says closest, progress carries the chunk layout, cc reports the key and never logs it', { skip: !have && 'build first' }, async () => {
+test('closest call: ready says closest, progress carries the chunk layout, cc reports the key and never logs it', { skip: !have && 'build first' }, async (t) => {
   const logs = [];
   const eng = new NativeEngine({ bin: BIN, args: ARGS, log: (l) => logs.push(String(l)) });
+  t.after(() => eng.shutdown());   // also when an assertion fails: a live worker keeps the run open
   const info = await eng.start();
   assert.equal(info.closest, true);
   const NEAR = PKH.slice(0, -2) + '71';                                     // KEY's hash with its last bit flipped: 159 bits match
@@ -51,8 +53,9 @@ test('closest call: ready says closest, progress carries the chunk layout, cc re
   assert.ok(!logs.some((l) => l.toLowerCase().includes(KEY.toString(16))), 'the key is never logged');
 });
 
-test('worker killed mid-search is restarted and the search RESUMES', { skip: !have && 'build first' }, async () => {
+test('worker killed mid-search is restarted and the search RESUMES', { skip: !have && 'build first' }, async (t) => {
   const eng = new NativeEngine({ bin: BIN, args: ARGS, backoffMs: 100, log: quiet });
+  t.after(() => eng.shutdown());   // also when an assertion fails: a live worker keeps the run open
   await eng.start();
   eng.startSearch({ rangeStart: RS, rangeEnd: RE, pkh: OTHER });          // never hits
   await once(eng, (m) => m.ev === 'progress');
@@ -61,17 +64,16 @@ test('worker killed mid-search is restarted and the search RESUMES', { skip: !ha
   assert.match((await status).msg, /restarting.*resuming/);
   await once(eng, (m) => m.ev === 'ready');
   await once(eng, (m) => m.ev === 'progress');                              // searching again without any new command
-  await eng.shutdown();
 });
 
-test('stop clears the resume intent (no search after a restart)', { skip: !have && 'build first' }, async () => {
+test('stop clears the resume intent (no search after a restart)', { skip: !have && 'build first' }, async (t) => {
   const eng = new NativeEngine({ bin: BIN, args: ARGS, backoffMs: 100, log: quiet });
+  t.after(() => eng.shutdown());   // also when an assertion fails: a live worker keeps the run open
   await eng.start();
   eng.startSearch({ rangeStart: RS, rangeEnd: RE, pkh: OTHER });
   await once(eng, (m) => m.ev === 'progress');
   eng.stopSearch(); await once(eng, (m) => m.ev === 'stopped');
   assert.equal(eng.desired, null);
-  await eng.shutdown();
 });
 
 test('invalid parameters never reach the worker', () => {

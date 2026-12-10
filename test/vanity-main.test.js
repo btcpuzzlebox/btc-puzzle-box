@@ -18,8 +18,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const once = (eng, pred, ms = 90000) => new Promise((res, rej) => {
   const t = setTimeout(() => { eng.off('event', h); rej(new Error('timeout')); }, ms);
   const h = (m) => { if (pred(m)) { clearTimeout(t); eng.off('event', h); res(m); } };
+  t.unref();   // a wait left over by a failed test must not hold the run open
   eng.on('event', h);
 });
+// the page's "stopped" follows the last key: checking and saving them can take longer than any fixed pause
+const delivered = async (sent) => { for (let i = 0; i < 400 && !sent.some((s) => (s.m || s).ev === 'stopped'); i++) await sleep(25); };
 const trustedEvt = { senderFrame: { url: 'http://127.0.0.1:1/vanity.html' } };
 const mkIpc = () => { const h = {}; return { handle: (n, f) => { h[n] = f; }, call: (n, ...a) => h[n](trustedEvt, ...a), callAs: (n, e, ...a) => h[n](e, ...a), h }; };
 const loadAddr = () => import(require('node:url').pathToFileURL(path.join(ROOT, 'app/src/reference/address.js')).href);
@@ -83,7 +86,7 @@ test('end to end with the real worker: recomputed plan, verified keys saved to f
   // the GPU runs one search at a time
   assert.throws(() => eng.startSearch({ rangeStart: '1', rangeEnd: 'ff', pkh: '0'.repeat(40) }), /vanity address search is running/);
   await assert.rejects(ipc.call('vanity:start', { suffix: 'Cd', want: 1 }), /already running/);
-  await done; await sleep(200);
+  await done; await delivered(sent);
 
   const found = sent.filter((s) => s.m.ev === 'vfound');
   assert.equal(found.length, 2);
@@ -195,7 +198,7 @@ test('end to end, ignoring case: any spelling counts, every key is verified and 
   const done = once(eng, (m) => m.ev === 'stopped' && m.kind === 'vanity');
   const r = await ipc.call('vanity:start', { prefix: '', suffix: 'aB', want: 12, ignoreCase: true });
   assert.equal(r.ignoreCase, true);
-  await done; await sleep(200);
+  await done; await delivered(sent);
   const found = sent.filter((m) => m.ev === 'vfound');
   assert.equal(found.length, 12);
   const { privToAddress } = await loadAddr();
@@ -268,7 +271,7 @@ test('end to end, bc1q, with the real worker: prefix + suffix, verified by the r
     const done = once(eng, (m) => m.ev === 'stopped' && m.kind === 'vanity');
     const r = await ipc.call('vanity:start', { type: 'p2wpkh', ...o });
     assert.equal(r.type, 'p2wpkh');
-    await done; await sleep(200);
+    await done; await delivered(sent);
     const found = sent.filter((s) => s.m.ev === 'vfound');
     assert.equal(found.length, o.want);
     const { privToP2wpkhAddress } = await loadAddr();
@@ -297,7 +300,7 @@ test('bc1q, real worker killed mid-search: restarted, resumed with what is left,
   const done = once(eng, (m) => m.ev === 'stopped' && m.kind === 'vanity', 180000);
   eng.proc.kill('SIGKILL');
   assert.match((await status).msg, /resuming/);
-  await done; await sleep(300);
+  await done; await delivered(sent);
   assert.notEqual(eng.proc.pid, pid, 'a new worker process');
   const starts = lines.filter((l) => l.startsWith('vanitybech '));
   assert.ok(starts.length >= 2, 'the search was sent again after the restart');
