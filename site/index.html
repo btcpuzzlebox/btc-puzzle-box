@@ -13,13 +13,13 @@
   "url": "https://btcpuzzlebox.github.io/btc-puzzle-box/"
 }
 </script>
-<meta name="description" content="A free, open-source desktop app for Ubuntu and Windows that searches the 2015 Bitcoin puzzles on your graphics card (NVIDIA, AMD or Intel) and, if it finds a key, claims the prize privately to your own address.">
+<meta name="description" content="A free, open-source desktop app for Ubuntu and Windows that searches the 2015 Bitcoin puzzles on your graphics card (NVIDIA, AMD or Intel), and your processor if you like. If it finds a key, it claims the prize privately to your own address.">
 <link rel="canonical" href="https://btcpuzzlebox.github.io/btc-puzzle-box/">
 <!-- link previews (bitcointalk, Reddit, X, Telegram, Discord): absolute URLs, the image is 1200x630 -->
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="BTC Puzzle Box">
 <meta property="og:title" content="BTC Puzzle Box: search the Bitcoin puzzles on your GPU">
-<meta property="og:description" content="Free, open-source desktop app for Ubuntu and Windows. Searches the 2015 Bitcoin puzzles on your NVIDIA, AMD or Intel GPU and claims the prize privately to your own address.">
+<meta property="og:description" content="Free, open-source desktop app for Ubuntu and Windows. Searches the 2015 Bitcoin puzzles on your NVIDIA, AMD or Intel GPU, and your CPU if you like, and claims the prize privately to your own address.">
 <meta property="og:url" content="https://btcpuzzlebox.github.io/btc-puzzle-box/">
 <meta property="og:image" content="https://btcpuzzlebox.github.io/btc-puzzle-box/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -54,8 +54,8 @@
 
 <section id="overview" class="sec hero" aria-labelledby="hero-title">
   <h1 id="hero-title">Point your graphics card at a Bitcoin puzzle.</h1>
-  <p class="hero-sub">BTC Puzzle Box is a free desktop app for Ubuntu and Windows that searches the 2015 Bitcoin puzzles on your graphics card: NVIDIA, AMD or Intel.
-    If it ever finds a key, it builds the claim on your computer and sends the whole prize to your own address, privately.</p>
+  <p class="hero-sub">BTC Puzzle Box is a free desktop app for Ubuntu and Windows that searches the 2015 Bitcoin puzzles on your graphics card (NVIDIA, AMD or Intel), and on your processor if you like.
+    If it ever finds a key, it builds the claim on your computer and sends the whole prize, minus the network fee, privately to your own address.</p>
   <div class="hero-actions">
     <a class="btn btn-primary" href="https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest" data-goatcounter-click="github-repo">Download</a>
     <a class="btn btn-secondary" href="#install">How to install</a>
@@ -75,11 +75,11 @@
   <h2 id="shots-title">What it looks like</h2>
   <figure>
     <img src="screenshots/search.png" width="1280" height="820" loading="lazy" alt="The Search tab during a search: the payout address and Stop button, the search record drawn to scale, and the live figures.">
-    <figcaption>The Search tab: where you have searched so far, drawn to scale, and your chance per day and per year at this speed.</figcaption>
+    <figcaption>The Search tab: where you have searched so far, drawn to scale, and your chance in the next hour, day and year at this speed.</figcaption>
   </figure>
   <figure>
     <img src="screenshots/live.png" width="1280" height="820" loading="lazy" alt="Closest call with the five nearest keys, the devices card with the CPU and each GPU's speed, and the odds race with a bar for this device.">
-    <figcaption>Live figures, each GPU with its speed, and the odds with a bar for your own GPU.</figcaption>
+    <figcaption>Closest call, the CPU and each GPU with its speed, and the odds with a bar for your own GPU.</figcaption>
   </figure>
 </section>
 
@@ -88,11 +88,13 @@
   <dl class="rows">
     <div><dt>Native CUDA engine</dt><dd>Searches on NVIDIA cards, RTX 20 series or newer, with every GPU in the computer. Each GPU can have its own load.</dd></div>
     <div><dt>Native Vulkan engine</dt><dd>AMD and Intel GPUs search natively too, on Ubuntu and Windows, the puzzles and kangaroo mode alike. The vanity search still needs an NVIDIA card.</dd></div>
+    <div><dt>Your processor too</dt><dd>The CPU can search alongside the GPUs: switch it on in the app's <strong>Devices</strong> card. It is much slower than a GPU.</dd></div>
     <div><dt>WebGPU engine</dt><dd>For any other graphics card. It works almost everywhere, much more slowly.</dd></div>
-    <div><dt>Puzzles #71 to #120</dt><dd>Pick any puzzle that still holds a prize. Its address comes from the 2015 transaction that created the puzzles, checked against the chain.</dd></div>
-    <div><dt>Kangaroo mode</dt><dd>Puzzles #135 to #160 revealed their public keys, so Pollard's kangaroo needs far fewer steps. The work adds up across sessions and restarts.</dd></div>
+    <div><dt>Puzzles #71 to #120</dt><dd>Pick any puzzle that still holds a prize. Its address comes from the 2015 transaction that created the puzzles, checked against the chain. Practice puzzle #39, already solved, lets you watch a search find a key; claiming is disabled for it.</dd></div>
+    <div><dt>Kangaroo mode</dt><dd>Puzzles #135 to #160 revealed their public keys, so Pollard's kangaroo needs far fewer steps. The work adds up across sessions and restarts. It needs a native engine (CUDA, Vulkan or CPU).</dd></div>
     <div><dt>Vanity addresses</dt><dd>Finds a Bitcoin address (<code>1…</code> or <code>bc1q…</code>) with the start or end you choose, and saves each key to its own file.</dd></div>
-    <div><dt>Search record</dt><dd>Keys checked across every session, their share of the range, and so the chance the key would have turned up by now.</dd></div>
+    <div><dt>Search record</dt><dd>Keys checked across every session, drawn to scale against the range, and your chance of finding the key in the next hour, day and year.</dd></div>
+    <div><dt>Closest call</dt><dd>The five checked keys whose addresses came nearest the puzzle's, with a native engine. A curiosity, not progress: it brings you no nearer the key.</dd></div>
     <div><dt>Runs in the tray</dt><dd>Close the window and the search keeps going at full speed. The tray icon shows when it is searching.</dd></div>
   </dl>
 </section>
@@ -101,8 +103,8 @@
   <h2 id="how-title">How it works</h2>
   <ol class="steps">
     <li><h3>Enter your payout address</h3><p>Any Bitcoin address of your own. There is no built-in address: Start refuses to run without a valid one.</p></li>
-    <li><h3>Press Start</h3><p>Your GPU checks keys from the puzzle's range. Close the window and it keeps searching from the tray.</p></li>
-    <li><h3>A key turns up</h3><p>The app checks it again on the CPU, saves a copy, and signs the claim on your computer.</p></li>
+    <li><h3>Press Start</h3><p>Your graphics card checks keys from the puzzle's range, with the processor's help if you switch it on. Close the window and it keeps searching from the tray.</p></li>
+    <li><h3>A key turns up</h3><p>The app checks it again on the CPU, saves it, and signs the claim on your computer.</p></li>
     <li><h3>The prize goes to you</h3><p>The claim pays everything, minus the network fee, to your address in one output, and the app watches the chain until it confirms.</p></li>
   </ol>
   <p class="note">Want to see the claim work first? The claim drill runs the real claim code on a throwaway key, offline and with no money involved.</p>
@@ -113,9 +115,10 @@
   <p class="lede">A puzzle key is a race: once it is public, anyone can try to spend the prize first. So the app never shows it to the world.</p>
   <dl class="rows">
     <div><dt>The key stays here</dt><dd>A key found never leaves your computer. Signing happens on it, with nothing sent to a server.</dd></div>
+    <div><dt>Sealed where it can be</dt><dd>A key found, and your claim key, are sealed to your Windows account, or on Ubuntu with your login keyring. Without a keyring they are kept unencrypted on your computer. Vanity key files are never sealed.</dd></div>
     <div><dt>Submitted privately</dt><dd>The claim goes to two private mining pools (Rebar Shield and MARA Slipstream), never the public mempool, where it could be front-run.</dd></div>
     <div><dt>A backup copy, encrypted</dt><dd>If this computer dies mid-claim, an encrypted copy of the signed claim (never the key) waits on Nostr relays, readable only with your install's own claim key.</dd></div>
-    <div><dt>No account, no server</dt><dd>The app has no server of its own. To claim a prize it talks to public block explorers (mempool.space, blockstream.info), the two pools and Nostr relays. Only when you press <strong>Check for updates</strong> does it ask GitHub for the latest release. Nothing else leaves your computer.</dd></div>
+    <div><dt>No account, no server</dt><dd>The app has no server of its own. It asks public block explorers (mempool.space, blockstream.info) about puzzle addresses (balances, whether someone else is spending your puzzle's prize, its outputs) and for network fee rates. To claim a prize it talks to those explorers, the two pools and Nostr relays; <strong>Check for backup copies</strong> asks the relays too. Only when you press <strong>Check for updates</strong> does it ask GitHub for the latest release. Nothing else leaves your computer.</dd></div>
   </dl>
 </section>
 
@@ -144,10 +147,10 @@
       <h3>What you need</h3>
       <ul class="plain">
         <li>Windows 10 or 11, 64-bit.</li>
-        <li>A graphics card with its driver installed: NVIDIA RTX 20 series or newer for the CUDA engine, or an AMD or Intel GPU for the Vulkan engine. Without either the app searches through WebGPU (Direct3D 12), much more slowly.</li>
+        <li>A graphics card with its driver installed: NVIDIA RTX 20 series or newer for the CUDA engine, or an AMD or Intel GPU for the Vulkan engine. Without either the app can still search, much more slowly: through WebGPU (Direct3D 12), or on the processor with Engine set to Native.</li>
         <li>A Bitcoin address of your own for the payout.</li>
       </ul>
-      <p class="os-preview">The Windows build is a preview: it has had less use than the Ubuntu one.</p>
+      <p class="os-preview">The Windows build is a preview: it has had less use than the Ubuntu one, and key sealing is not yet tested on a real Windows PC.</p>
     </div>
     <ol class="steps steps-compact">
       <li><h3>Download</h3><p>From the <a href="https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest" data-goatcounter-click="github-repo">latest release</a>, get the installer
@@ -168,7 +171,7 @@ Select-String setup.exe .\SHA256SUMS</code></pre>
       <h3>What you need</h3>
       <ul class="plain">
         <li>Ubuntu 24.04 or newer, 64-bit.</li>
-        <li>A graphics card with its driver installed: NVIDIA RTX 20 series or newer (<code>nvidia-smi</code> lists it) for the CUDA engine, or an AMD or Intel GPU for the Vulkan engine. Without either the app still searches through WebGPU, much more slowly.</li>
+        <li>A graphics card with its driver installed: NVIDIA RTX 20 series or newer (<code>nvidia-smi</code> lists it) for the CUDA engine, or an AMD or Intel GPU for the Vulkan engine. Without either the app can still search, much more slowly: through WebGPU, or on the processor with Engine set to Native.</li>
         <li>A Bitcoin address of your own for the payout (<code>1…</code>, <code>3…</code>, <code>bc1q…</code> or <code>bc1p…</code>).</li>
       </ul>
     </div>
