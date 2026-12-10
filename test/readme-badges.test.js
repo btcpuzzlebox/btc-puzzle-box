@@ -38,6 +38,7 @@ test('traffic.yml has two daily schedules', () => {
   const parts = crons.map((c) => c.match(/^(\d+) (\d+) \* \* \*$/));
   assert.ok(parts.every(Boolean), 'each cron is M H * * *');
   assert.notStrictEqual(parts[0][2], parts[1][2], 'the two runs are at different hours');
+  assert.ok(parts.every((p) => Number(p[2]) >= 11), 'both runs come after the ~11:00 UTC Insights update');
   assert.match(yml, /^\s*workflow_dispatch:/m);
 });
 
