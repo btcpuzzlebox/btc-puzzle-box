@@ -30,6 +30,7 @@ import { createKeyStream, matchChars } from "./key-stream.js";
 import { privToAddressFast } from "./reference/address.js";
 import { initGpuPanel } from "./gpu-panel.js";
 import { initPuzzlePicker } from "./puzzle-picker.js";
+import { isBrowserMode, desktopFetch, hideNativeOnly, showFoundKey, showNoWebGpu } from "./browser-mode.js";
 import { createSolvedWatch } from "./solved-watch.js";
 import { cachedUtxos } from "./puzzle-select.js";
 import { createCoverage, coveredShare, describeChance, wordCount, chanceWithin, DAY_S, YEAR_S } from "./coverage.js";
@@ -72,7 +73,7 @@ const terminalLog = (line) => {
   if (!CONSOLE_MODE) return;
   console.log(`[PuzzleBox] ${line}`);
   try {
-    fetch("/__puzzlebox_log", {
+    desktopFetch("/__puzzlebox_log", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ line: `[PuzzleBox] ${line}` }),
@@ -106,6 +107,7 @@ const showInitFailure = (e) => {
     return;
   }
   const refused = isDeviceRefusal(e);
+  showNoWebGpu();   // a plain browser: one line first, "Use a recent Chrome or Edge, or get the desktop app"
   setGpuStatus(refused ? GPU_STATUS_DEVICE_REFUSED : GPU_STATUS_NO_WEBGPU);
   $("gpu-status").hidden = false;
   setGpuInfo(refused ? `FAILED: ${e.message}` : describeWebGPUFailure(e.message));
@@ -354,10 +356,8 @@ try {
   console.groupEnd();
 })();
 
-// Surface which cached build is live. The service-worker cache name embeds
-// sw.js's VERSION (`puzzlecrack-<VERSION>`) and `activate` deletes all others,
-// so reading it back tells you at a glance whether a device is on the latest
-// deploy — useful when a test device is serving a stale cache.
+// Surface which cached build is live, if a cache of ours exists (an older install's service worker left one named
+// `puzzlecrack-<VERSION>`; nothing creates it now). Blank otherwise.
 const showBuildVersion = async () => {
   const el = $("build-version");
   if (!el || !("caches" in window)) return;
@@ -427,7 +427,7 @@ let adapterRef = null;
 const NATIVE_ENGINE = typeof window !== "undefined" && !!window.puzzleboxNative;
 if (NATIVE_ENGINE) initGpuPanel().catch((e) => console.warn("GPU panel:", e));
 let claimSetup = null;   // this install's claim key: the backup copy's recipient, and the reminder to copy the key
-initClaimSetup().then((c) => { claimSetup = c; }).catch((e) => console.warn("claim key setup:", e));
+if (!isBrowserMode()) initClaimSetup().then((c) => { claimSetup = c; }).catch((e) => console.warn("claim key setup:", e));   // a browser has no claim key
 // Claim drill: the real claim code run offline in the main process (electron/claim-drill.js), result shown here.
 if (NATIVE_ENGINE && typeof window.puzzleboxNative.claimDrill === "function") {
   const box = document.getElementById("drill"), btn = document.getElementById("drill-run"), res = document.getElementById("drill-result"), rep = document.getElementById("drill-report");
@@ -443,7 +443,7 @@ if (NATIVE_ENGINE && typeof window.puzzleboxNative.claimDrill === "function") {
     for (const id of ["claim-checks", "claim-manage"]) { const e = document.getElementById(id); if (e) e.hidden = false; }
   };
   showDrill(null);
-  fetch("/__install.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((i) => { if (i && i.lastDrill) showDrill(i.lastDrill); }).catch(() => {});
+  desktopFetch("/__install.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((i) => { if (i && i.lastDrill) showDrill(i.lastDrill); }).catch(() => {});
   let report = null;
   btn?.addEventListener("click", async () => {
     btn.disabled = true; rep.hidden = true; res.className = "drill-result"; res.textContent = "Running the claim drill…";
@@ -1054,7 +1054,8 @@ const wireSearch = () => {
     stopBtn.disabled  = true;     // re-enabled after preflight finishes
 
     // A valid payout address is required: there is no built-in fallback. The address used at Start is kept for the claim.
-    {
+    // (A plain browser claims nothing, so it asks for none.)
+    if (!isBrowserMode()) {
       const pay = $("user-payout-address").value.trim();
       // checksum included: a typo is caught now, not when a key is found and the claim cannot be built to it
       if (!(await isValidBitcoinAddress(pay))) {
@@ -1102,7 +1103,7 @@ const wireSearch = () => {
     // address. Don't surface the install CTA the instant cracking starts — it
     // reads as too sudden. The first such start arms it (revealed when the user
     // next returns to the tab); a second start reveals it right away.
-    if (isLikelyBitcoinAddress($("user-payout-address").value.trim())) noteSearchStarted();
+    if (!isBrowserMode() && isLikelyBitcoinAddress($("user-payout-address").value.trim())) noteSearchStarted();
 
     coordinator.throttlePct = THROTTLE_PCT;
     if (THROTTLE_PCT < 100) terminalLog(`Throttle: GPU duty cycle ${THROTTLE_PCT}%`);
@@ -1185,6 +1186,13 @@ const wireSearch = () => {
             return;
           }
           const hex = priv.toString(16).padStart(64, "0");
+          // A plain browser never stores, seals or claims a key: it is shown once, here, and that is all it does with it.
+          // This stays above every path below that saves or sends (saveRecoveredKey, claimBegin, runClaim).
+          if (isBrowserMode()) {
+            showFoundKey({ hex, addr, puzzle: PUZZLE_NUMBER, secs: ((performance.now() - startTs) / 1000).toFixed(1) }, { setBanner });
+            coordinator?.stop();   // a found key ends the search; the key's box stays
+            return;
+          }
           terminalLog(`HIT verified priv=0x${hex} address=${addr}`);
           // Always log the privkey first, before anything else can fail.
           console.log("=== PRIZE PRIVATE KEY (save this immediately) ===");
@@ -1283,7 +1291,7 @@ const wireSearch = () => {
     // Persist what the user types (link-param prefills assign .value and so
     // never fire this — only the device owner's own typing updates storage).
     const typed = $("user-payout-address").value.trim();
-    try {
+    if (!isBrowserMode()) try {
       if (typed) localStorage.setItem(PAYOUT_KEY, typed);
       else localStorage.removeItem(PAYOUT_KEY);
     } catch { /* storage unavailable (private mode) — field still works */ }
@@ -1302,14 +1310,15 @@ const applyDesktopWording = () => {
 
 const main = async () => {
   applyDesktopWording();
+  if (isBrowserMode()) hideNativeOnly();
   // The claim's third-party libraries: check them now (locally, no network, when vendored), not on the day a key is found.
   // A claim watch in progress when the app last closed continues here (read-only; nothing is re-submitted).
-  try {
+  if (!isBrowserMode()) try {
     const w = createClaimWatch({ storage: window.localStorage, onEvent: onClaimEvent });
     if (w.resume()) claimWatch = w;
   } catch (e) { terminalLog(`claim watch could not resume: ${e.message}`); }
 
-  claimLibsPreflight().then((r) => {
+  if (!isBrowserMode()) claimLibsPreflight().then((r) => {
     if (r.mode === "vendored") {
       terminalLog(`Claim libraries: vendored and verified (${Object.entries(r.versions || {}).map(([k, v]) => `${k} ${v}`).join(", ")})`);
     } else if (r.mode === "cdn") {
@@ -1325,19 +1334,14 @@ const main = async () => {
   }).catch((e) => terminalLog(`ERROR claim libraries preflight: ${e.message}`));
 
 
-  // Register the service worker so the app shell + esm.sh modules are cached
-  // for offline use. First visit must be online to populate the cache.
-  if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("./sw.js").catch((e) => console.warn("SW registration failed:", e));
-    // Refresh the build badge once the SW is active (the cache exists by then).
-    navigator.serviceWorker.ready.then(showBuildVersion).catch(() => {});
-  }
+  // No service worker is registered: nothing is cached for offline use.
   showBuildVersion();
 
   // Capture (and suppress) the browser's install prompt now, so it's ready if
   // the user reaches a successful search start. Must be registered early — the
-  // beforeinstallprompt event can fire before init finishes.
-  wireInstallPrompt();
+  // beforeinstallprompt event can fire before init finishes. Not in a plain
+  // browser: its offer (an app that works offline) needs a service worker.
+  if (!isBrowserMode()) wireInstallPrompt();
 
   // Tab-visibility notice. Registered early and always: the title and favicon
   // swap has to be armed before any search starts.
@@ -1360,7 +1364,7 @@ const main = async () => {
     }
     return ` Both private submissions failed (${s.error}). Submit the tx hex yourself privately via slipstream.mara.com.`;
   };
-  wireAutoDrain((result) => {
+  if (!isBrowserMode()) wireAutoDrain((result) => {   // (a plain browser has no queued claims)
     for (const b of result.relayed) {
       const accepted = b.relayResult.perRelay.filter((r) => r.ok).length;
       setBanner(`Backup copy of queued claim ${b.txid} sent to your claim key (${accepted} relay${accepted === 1 ? "" : "s"} accepted); ${b.userAmount.toLocaleString()} sats → ${b.userAddress}.${submitNote(b.submit)}`);
@@ -1447,7 +1451,7 @@ const main = async () => {
   // Restore the last-typed payout address so a returning visitor can press
   // Start without re-entering it. An explicit ?pay= share param wins for this
   // load (the share mechanic), but doesn't overwrite the stored value.
-  try {
+  if (!isBrowserMode()) try {
     const savedPay = localStorage.getItem(PAYOUT_KEY);
     if (savedPay) $("user-payout-address").value = savedPay;
   } catch { /* storage unavailable — start with an empty field */ }

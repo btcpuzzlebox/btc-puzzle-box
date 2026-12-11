@@ -32,7 +32,7 @@ test("payout address: checksums are checked (BIP173/BIP350 vectors, base58check)
 test("Start refuses an address that fails its checksum, and says so under the field", () => {
   assert.match(page, /if \(!\(await isValidBitcoinAddress\(pay\)\)\) \{\s*payoutProblem\(/);
   assert.match(page, /help\.setAttribute\("role", "alert"\)/);
-  assert.match(html, /<p id="payout-help" class="field-help" aria-live="polite">/);
+  assert.match(html, /<p id="payout-help" class="field-help" aria-live="polite"[^>]*>/);
 });
 
 test("the desktop app swaps browser wording for its own; FAQ text fits both", () => {

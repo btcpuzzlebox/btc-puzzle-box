@@ -540,3 +540,8 @@ button:active:not(:disabled) { transform: translateY(1px); }
   #test-results td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); font-weight: 700; }
   #test-results td.got { color: var(--soft); }
 }
+
+/* A key found in a plain browser (browser-mode.js): its own box, never replaced by a banner. */
+.found-key { margin: 16px 0; padding: 16px; border: 2px solid currentColor; border-radius: 8px; }
+.found-key h2 { margin: 0 0 8px; font-size: 1.1rem; }
+.found-key code { display: block; margin: 8px 0; overflow-wrap: anywhere; user-select: all; }

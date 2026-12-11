@@ -4,6 +4,13 @@ What changed in each release, for people who use the app. The release script (`n
 section for the version it releases as the GitHub release notes, so write it before releasing: rename *Unreleased* to
 the version number.
 
+## Unreleased
+
+- **Try it in your browser**: the web page now has a "Try it in your browser" button that opens the real WebGPU scan
+  at `/app/`. It is much slower than the desktop app and finds keys but does not claim them: a found key is shown once
+  on the page, nothing is saved, signed or sent. Kangaroo puzzles, vanity search and the native-only panels need the
+  desktop app. The desktop app is unchanged.
+
 ## 5.0.0
 
 The processor joins the search, the Search tab is redone around what is happening now, and the CUDA scan is faster.

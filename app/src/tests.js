@@ -1,4 +1,5 @@
 // Browser-side test runner. Each test produces a row in the test results table.
+import { desktopFetch } from "./browser-mode.js";
 
 import { runComputeOnce, bigIntToLimbBytes, limbBytesToBigInt, currentGpuPhase } from "./webgpu.js";
 import { testBigintWGSL } from "./shaders/test_bigint.js";
@@ -799,7 +800,7 @@ const consoleBridge = (line) => {
   // Send test progress back to the local launcher. Fire-and-forget so a logging failure can
   // never interfere with a WebGPU test.
   try {
-    fetch("/__puzzlebox_log", {
+    desktopFetch("/__puzzlebox_log", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ line: `[PuzzleBox] ${line}` }),

@@ -9,3 +9,4 @@ native/tests/build.log
 native/tests/__pycache__/
 design-mockups/
 .claude/
+site/app/

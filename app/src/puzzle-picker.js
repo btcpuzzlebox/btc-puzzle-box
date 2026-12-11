@@ -5,6 +5,7 @@ import { PUZZLES } from "./puzzle-table.js";
 import { PUZZLE_NUMBER, TARGET_ADDRESS } from "./config.js";
 import { loadBalances, choosePuzzle, captureUtxos } from "./puzzle-select.js";
 import { shortTime, liveRung } from "./odds-race.js";
+import { isBrowserMode } from "./browser-mode.js";
 
 const SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹";
 const sup = (n) => String(n).split("").map((d) => SUP[+d]).join("");
@@ -85,7 +86,7 @@ export const initPuzzlePicker = ({ storage = window.localStorage, isSearching = 
   const label = (n) => {
     if (PUZZLES.get(n).practice) return `#${n} · already solved, claim disabled${n === PUZZLE_NUMBER ? "  (searching this)" : ""}`;
     const b = balances.get(n);
-    const how = PUZZLES.get(n).method === "kangaroo" ? " · kangaroo" : "";
+    const how = PUZZLES.get(n).method === "kangaroo" ? (isBrowserMode() ? " · needs the desktop app" : " · kangaroo") : "";
     return `#${n} · ${b === undefined ? "…" : b === null ? "balance unknown" : b === 0n ? "solved / empty" : `${btc(b)} BTC`}${how}${n === PUZZLE_NUMBER ? "  (searching this)" : ""}`;
   };
   const practiceGroup = document.createElement("optgroup"); practiceGroup.label = "Practice (already solved)";
@@ -93,6 +94,7 @@ export const initPuzzlePicker = ({ storage = window.localStorage, isSearching = 
   sel.append(practiceGroup, realGroup);   // practice first in the list; the choice itself still defaults to #71
   for (const [n, { practice }] of PUZZLES) {
     const o = document.createElement("option"); o.value = String(n); o.textContent = label(n); (practice ? practiceGroup : realGroup).append(o);
+    if (isBrowserMode() && PUZZLES.get(n).method === "kangaroo") o.disabled = true;   // kangaroo needs the desktop app's native engine
   }
   sel.value = String(PUZZLE_NUMBER);
   applyPuzzleText(PUZZLE_NUMBER);
@@ -101,7 +103,7 @@ export const initPuzzlePicker = ({ storage = window.localStorage, isSearching = 
   loadBalances({ storage, onEach: (n, sats) => {
     balances.set(n, sats);
     const o = sel.querySelector(`option[value="${n}"]`);
-    if (o) { o.textContent = label(n); o.disabled = sats === 0n && n !== PUZZLE_NUMBER && !PUZZLES.get(n).practice; }
+    if (o) { o.textContent = label(n); o.disabled = (sats === 0n && n !== PUZZLE_NUMBER && !PUZZLES.get(n).practice) || (isBrowserMode() && PUZZLES.get(n).method === "kangaroo"); }
     if (n === PUZZLE_NUMBER && sats !== null) applyPuzzleText(n, sats);
   } }).then(() => {
     const cur = balances.get(PUZZLE_NUMBER);

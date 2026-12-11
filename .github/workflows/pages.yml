@@ -4,13 +4,15 @@
 # It also builds the APT repository at /apt from the latest release's .deb (never committed: it lives only in the
 # deployed artifact). Signing needs two repository secrets: APT_GPG_KEY (the armored private key) and
 # APT_GPG_KEY_ID (its id or email); without them /apt is left out and the page deploys as before.
+# The browser version: app/ is copied to /app at deploy time (never committed twice), so "Try it in your browser" on the
+# page runs the real WebGPU scan. It stores, signs and claims nothing; see app/src/browser-mode.js.
 # Users: curl the key from /apt/btc-puzzle-box.asc to /etc/apt/keyrings/, then
 #   deb [signed-by=/etc/apt/keyrings/btc-puzzle-box.asc] https://<pages domain>/apt ./
 name: Web page
 on:
   push:
     branches: [main]
-    paths: ["site/**", ".github/workflows/pages.yml"]
+    paths: ["site/**", "app/**", ".github/workflows/pages.yml"]
   release:
     types: [published]
   workflow_dispatch:
@@ -48,6 +50,12 @@ jobs:
           gpg --batch --yes --default-key "$APT_GPG_KEY_ID" -abs -o Release.gpg Release
           gpg --batch --yes --default-key "$APT_GPG_KEY_ID" --clearsign -o InRelease Release
           gpg --armor --export "$APT_GPG_KEY_ID" > btc-puzzle-box.asc
+      - name: Browser version at /app
+        run: |
+          set -euo pipefail
+          cp -r app site/app
+          rm -f site/app/package.json   # only Node needs it ("type": "module"); a browser never loads it
+          for f in site/app/index.html site/app/src/main.js; do test -f "$f" || { echo "missing $f"; exit 1; }; done
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

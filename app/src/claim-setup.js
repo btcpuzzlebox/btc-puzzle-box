@@ -6,6 +6,7 @@
 // app, electron/claim-key-backup.js) writes one and the app records it; until then, or until the user says they made one
 // themselves, the note stays, and starting a search brings it back to their attention (remind()).
 import { setClaimRecipient } from "./claim-relay.js";
+import { desktopFetch } from "./browser-mode.js";
 
 export const BACKUP_KEY = "puzzlebox.claimBackup";        // "off" = no backup copy
 export const ACK_KEY = "puzzlebox.claimKeyAcked";         // the npub whose file the user said they saved
@@ -14,7 +15,7 @@ const short = (npub) => `${npub.slice(0, 12)}…${npub.slice(-6)}`;
 
 const day = (iso) => String(iso).slice(0, 10);
 
-export const initClaimSetup = async ({ storage = window.localStorage, fetchFn = (...a) => fetch(...a), bridge = globalThis.window && (window.puzzleboxNative || window.puzzleboxClaimKey) } = {}) => {
+export const initClaimSetup = async ({ storage = window.localStorage, fetchFn = (...a) => desktopFetch(...a), bridge = globalThis.window && (window.puzzleboxNative || window.puzzleboxClaimKey) } = {}) => {
   let info = {};
   try { const r = await fetchFn("/__install.json", { cache: "no-store" }); if (r.ok) info = await r.json(); } catch { info = {}; }
   const npub = typeof info.claimNpub === "string" ? info.claimNpub : null;

@@ -70,6 +70,7 @@ main { max-width: 1000px; margin: 0 auto; padding: 0 20px; }
 .hero { padding-top: 64px; }
 .hero h1 { margin: 0; max-width: 18ch; font: 800 clamp(38px, 6vw, 62px)/1.04 var(--font); letter-spacing: -0.035em; }
 .hero-sub { margin: 20px 0 0; max-width: 60ch; font-size: 18px; line-height: 1.6; color: var(--soft); }
+.hero-note { margin: 14px 0 0; max-width: 60ch; font-size: 14px; line-height: 1.5; color: var(--soft); }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; padding: 12px 20px; border-radius: var(--r-ctl);

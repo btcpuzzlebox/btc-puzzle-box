@@ -1,4 +1,5 @@
 import { checkForUpdate, updateMessage } from "./update-check.js";
+import { desktopFetch } from "./browser-mode.js";
 
 // About tab: the tip address, set in groups of four so it can be checked against a wallet by eye, and a Copy button.
 // The groups are inline spans with no spaces between them, so selecting the address by hand copies it whole too.
@@ -32,7 +33,7 @@ if (addr) {
   const row = document.getElementById("about-version");
   if (!row) return;
   try {
-    const r = await fetch("/__install.json", { cache: "no-store" });
+    const r = await desktopFetch("/__install.json", { cache: "no-store" });
     const v = r.ok ? (await r.json()).version : null;
     if (typeof v !== "string" || !/^\d+\.\d+\.\d+$/.test(v)) return;
     document.getElementById("about-version-num").textContent = v;

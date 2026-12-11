@@ -73,6 +73,14 @@ echo "deb [signed-by=/etc/apt/keyrings/btc-puzzle-box.asc] https://btcpuzzlebox.
 sudo apt update && sudo apt install btc-puzzle-box
 ```
 
+## Try in browser
+
+The project's web page also runs the scan in a browser, at `/app/` ("Try it in your browser"), with no install. It is the
+real WebGPU search on puzzles up to #120, and it is much slower than the desktop app. It needs a recent Chrome or Edge
+(WebGPU). It stores and signs nothing and never claims: if it finds a key it shows it once on the page, and you claim it
+by hand or with the desktop app. Kangaroo puzzles, vanity search, the key stream, the claim drill and backup copies, and
+the native engine settings need the desktop app. Only the public block explorer lookups leave your browser.
+
 ## First start and daily use
 
 1. Enter **Your payout address** on the Search tab. It is saved and checksum-validated; Start refuses to run without a

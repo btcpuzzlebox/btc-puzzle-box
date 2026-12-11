@@ -59,7 +59,9 @@
   <div class="hero-actions">
     <a class="btn btn-primary" href="https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest" data-goatcounter-click="github-repo">Download</a>
     <a class="btn btn-secondary" href="#install">How to install</a>
+    <a class="btn btn-secondary" href="app/" data-goatcounter-click="try-in-browser">Try it in your browser</a>
   </div>
+  <p class="hero-note">The browser version is much slower than the desktop app, needs a browser with WebGPU (a recent Chrome or Edge), and finds keys but does not claim them.</p>
 
   <figure class="range" aria-labelledby="range-cap">
     <p class="range-lead">Puzzle #71 hides its key among</p>
@@ -118,7 +120,7 @@
     <div><dt>Sealed where it can be</dt><dd>A key found, and your claim key, are sealed to your Windows account, or on Ubuntu with your login keyring. Without a keyring they are kept unencrypted on your computer. Vanity key files are never sealed.</dd></div>
     <div><dt>Submitted privately</dt><dd>The claim goes to two private mining pools (Rebar Shield and MARA Slipstream), never the public mempool, where it could be front-run.</dd></div>
     <div><dt>A backup copy, encrypted</dt><dd>If this computer dies mid-claim, an encrypted copy of the signed claim (never the key) waits on Nostr relays, readable only with your install's own claim key.</dd></div>
-    <div><dt>No account, no server</dt><dd>The app has no server of its own. It asks public block explorers (mempool.space, blockstream.info) about puzzle addresses (balances, whether someone else is spending your puzzle's prize, its outputs) and for network fee rates. To claim a prize it talks to those explorers, the two pools and Nostr relays; <strong>Check for backup copies</strong> asks the relays too. Only when you press <strong>Check for updates</strong> does it ask GitHub for the latest release. Nothing else leaves your computer.</dd></div>
+    <div><dt>No account, no server</dt><dd>The app has no server of its own. It asks public block explorers (mempool.space, blockstream.info) about puzzle addresses (balances, whether someone else is spending your puzzle's prize, its outputs) and for network fee rates. To claim a prize it talks to those explorers, the two pools and Nostr relays; <strong>Check for backup copies</strong> asks the relays too. Only when you press <strong>Check for updates</strong> does it ask GitHub for the latest release. Nothing else leaves your computer. The browser version (<a href="app/">Try it in your browser</a>) is the same page with no claim: it stores and sends no key, and only the explorer lookups above leave your machine.</dd></div>
   </dl>
 </section>
 

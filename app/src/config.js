@@ -3,12 +3,13 @@
 // in. Outside a browser (Node scripts, tests) it is always #71.
 import { DEFAULT_PUZZLE, puzzleRange } from "./puzzles.js";
 import { PUZZLES } from "./puzzle-table.js";
+import { isBrowserMode } from "./browser-mode.js";
 
 export const SELECTED_PUZZLE_KEY = "puzzlebox.puzzle";
 export const selectedPuzzle = (storage = typeof window !== "undefined" ? window.localStorage : null) => {
   try {
     const n = Number(storage && storage.getItem(SELECTED_PUZZLE_KEY));
-    if (PUZZLES.has(n)) return n;
+    if (PUZZLES.has(n) && !(isBrowserMode() && PUZZLES.get(n).method === "kangaroo")) return n;   // a browser cannot run kangaroo
   } catch { /* storage off: the default */ }
   return DEFAULT_PUZZLE;
 };
