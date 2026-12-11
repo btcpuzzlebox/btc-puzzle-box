@@ -2,7 +2,7 @@ blank_issues_enabled: false
 contact_links:
   - name: A security problem
     url: https://github.com/btcpuzzlebox/btc-puzzle-box/blob/main/SECURITY.md
-    about: Please report it privately by email, as SECURITY.md says, not as an issue.
+    about: Please report it privately (the Security tab's Report a vulnerability, or email), as SECURITY.md says, not as an issue.
   - name: How to install and use the app
     url: https://btcpuzzlebox.github.io/btc-puzzle-box/
     about: The web page and the user guide.

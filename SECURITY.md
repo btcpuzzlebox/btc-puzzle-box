@@ -5,8 +5,8 @@ please report it privately first.
 
 ## Reporting a problem
 
-Email **btcpuzzlebox@proton.me** (or use GitHub's *Report a vulnerability* on the Security tab, if it is on). Please
-include:
+Use GitHub's *Report a vulnerability* on the repository's Security tab (private to you and the maintainers), or email
+**btcpuzzlebox@proton.me**. Please include:
 
 - what an attacker could do, and what they would need (local access, a malicious page, a network position…);
 - the app version (About tab), your system, and the engine (Options tab, "Running now");
