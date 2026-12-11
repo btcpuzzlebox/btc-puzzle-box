@@ -18,7 +18,7 @@ test('a key found becomes a private record at once; the same key again is the sa
   const r = s.begin(hit());
   assert.equal(r.state, 'unverified'); assert.equal(r.priv, '4c5ce114686a1336e07'); assert.equal(r.payout, PAY); assert.equal(r.foundAt, 1000);
   const f = path.join(dir, `claim-${r.id}.json`);
-  assert.equal(fs.statSync(f).mode & 0o777, 0o600); assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  if (process.platform !== 'win32') { assert.equal(fs.statSync(f).mode & 0o777, 0o600); assert.equal(fs.statSync(dir).mode & 0o777, 0o700); }   // Windows has no Unix modes (the key is sealed with DPAPI there)
   assert.deepEqual(JSON.parse(fs.readFileSync(f, 'utf8')), r);
   assert.equal(s.begin(hit({ priv: '04C5CE114686A1336E07', payout: '1BoatSLRHtKNngkdXEeobR76b53LETtpyT' })).id, r.id, 'same key: same claim, its payout kept');
   assert.deepEqual(s.active().map((x) => x.id), [r.id]);
@@ -103,7 +103,7 @@ test('with a sealer a new record is on disk with privSealed and privFp, no priv;
   const j = readJson(dir, r.id);
   assert.equal(j.priv, undefined); assert.ok(j.privSealed); assert.equal(j.privFp, fingerprint(KEY)); assert.equal(j.sealed, undefined);
   assert.ok(!fs.readFileSync(path.join(dir, `claim-${r.id}.json`), 'utf8').includes(KEY));
-  assert.equal(fs.statSync(path.join(dir, `claim-${r.id}.json`)).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(dir, `claim-${r.id}.json`)).mode & 0o777, 0o600);
   // a later state write seals again; a fresh store (a restart) opens it
   s.patch(r.id, { verified: true });
   assert.equal(readJson(dir, r.id).priv, undefined); assert.equal(readJson(dir, r.id).state, 'found');
