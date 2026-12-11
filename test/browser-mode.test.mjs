@@ -233,3 +233,17 @@ test("software adapter: initWebGPU rejects it in a browser, before any device, a
     assert.equal(s.calls.device, 1, "the desktop app's behaviour is unchanged");
   } finally { restore(); }
 });
+
+test("browser mode: the payout note and the prize card have browser and desktop variants", () => {
+  const note = html.match(/<div class="pay-note"([^>]*)>([\s\S]*?)<\/div>/);
+  assert.ok(note && /data-browser-only/.test(note[1]) && /\bhidden\b/.test(note[1]), "payout note is browser-only");
+  assert.match(note[2], /No payout address here/);
+  assert.match(note[2], /never claims a prize[\s\S]*data-releases/);
+  const card = html.slice(html.indexOf('<section id="disclosure">'), html.indexOf("<!-- What is already taken care of"));
+  assert.match(card, /<h2 class="disc-title" data-browser-only hidden>If a key is found<\/h2>/);
+  assert.match(card, /data-browser-only hidden><span>You get<\/span><strong>The key, shown once on this page<\/strong>/);
+  assert.match(card, /data-browser-only hidden>Nothing is signed or sent from this page\. Copy the key and claim with the desktop app\./);
+  assert.match(card, /<h2 class="disc-title" data-native-only>Where the prize goes<\/h2>/);
+  assert.match(card, /<div class="disc-row" data-native-only><span>You get<\/span><strong data-practice=/);
+  assert.match(card, /<p class="disc-fine" data-native-only data-practice=/);
+});

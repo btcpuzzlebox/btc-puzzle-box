@@ -158,6 +158,10 @@
 
     <label class="field-label" for="user-payout-address" data-native-only>Your payout address</label>
     <div class="pay-row">
+      <div class="pay-note" data-browser-only hidden>
+        <span class="field-label">No payout address here</span>
+        <p class="field-help">This browser version never claims a prize, so it needs no address. If it finds a key it shows it once for you to copy; claim it with the <a data-releases href="#about" target="_blank" rel="noopener">desktop app</a> or by hand.</p>
+      </div>
       <div class="input-wrap" data-native-only>
         <input id="user-payout-address" type="text" placeholder="bc1q… / 1… / 3…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="payout-help" />
       </div>
@@ -214,9 +218,12 @@
     <!-- Payout notice. Shown before Start so where the prize goes is clear up front. -->
     <section id="disclosure">
       <div id="disclosure-block">
-        <h2 class="disc-title">Where the prize goes</h2>
-        <div class="disc-row"><span>You get</span><strong data-practice="nothing: claiming is disabled">the whole prize, minus the network fee</strong></div>
-        <p class="disc-fine" data-practice="This puzzle is already solved. A key found here is shown and saved, but no transaction is signed or sent.">One transaction, signed here and sent privately (never through the public mempool), pays everything to your payout address.</p>
+        <h2 class="disc-title" data-native-only>Where the prize goes</h2>
+        <h2 class="disc-title" data-browser-only hidden>If a key is found</h2>
+        <div class="disc-row" data-browser-only hidden><span>You get</span><strong>The key, shown once on this page</strong></div>
+        <p class="disc-fine" data-browser-only hidden>Nothing is signed or sent from this page. Copy the key and claim with the desktop app.</p>
+        <div class="disc-row" data-native-only><span>You get</span><strong data-practice="nothing: claiming is disabled">the whole prize, minus the network fee</strong></div>
+        <p class="disc-fine" data-native-only data-practice="This puzzle is already solved. A key found here is shown and saved, but no transaction is signed or sent.">One transaction, signed here and sent privately (never through the public mempool), pays everything to your payout address.</p>
         <!-- What is already taken care of, as check lines (claim-setup.js: the backup copy; main.js: the last claim drill).
              Each line shows only where it applies, so in a browser the list stays hidden. -->
         <ul id="claim-checks" class="checks" hidden>

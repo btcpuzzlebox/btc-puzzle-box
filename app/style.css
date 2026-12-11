@@ -190,9 +190,10 @@ input[type="text"][aria-invalid="true"] { color: var(--fail); }
 #disclosure-block p { margin: 10px 0 0; }
 #disclosure-block > p:first-child { margin-top: 0; }
 .disc-title { font: 700 11px/1 var(--font-mono); letter-spacing: 0.12em; color: var(--accent-ink); margin: 0 0 12px; }
-.disc-row { display: flex; justify-content: space-between; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.disc-row { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
 .disc-row:last-of-type { border-bottom: 0; }
-.disc-row span { color: var(--soft); }
+.disc-row span { color: var(--soft); flex: none; }
+.disc-row strong { text-align: right; min-width: 0; overflow-wrap: anywhere; }
 .disc-fine { font-size: 12px; line-height: 1.6; color: var(--muted); }
 #disclosure-block code { font-family: var(--font-mono); color: var(--soft); overflow-wrap: anywhere; }
 
