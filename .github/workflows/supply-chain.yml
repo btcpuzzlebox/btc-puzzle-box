@@ -1,0 +1,22 @@
+# Checks the app's own dependencies for known vulnerabilities: `npm audit` on what ships (--omit=dev), failing on high or
+# critical. Runs when the lock file changes and once a week, because new advisories appear for packages that did not change.
+# The dev tools (Electron builder and friends) are not in the app and are not part of this gate. Actions are pinned to commit
+# SHAs (test/workflows.test.js checks it); to update one, resolve the new tag's SHA and change both the SHA and the comment.
+name: Supply chain
+on:
+  push:
+    paths: [package-lock.json, package.json]
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+      - run: npm audit --omit=dev --audit-level=high

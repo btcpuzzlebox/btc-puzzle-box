@@ -19,7 +19,8 @@ function startServer({ root, port = 0, onLog = () => {}, install = () => ({}) })
   let actualPort = 0;
 
   const send = (res, code, body, headers = {}) => {
-    res.writeHead(code, { 'X-Content-Type-Options': 'nosniff', ...headers });
+    // the page's own policy is a <meta> in app/index.html; these cover what a meta cannot (framing) and what it leaks
+    res.writeHead(code, { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "frame-ancestors 'none'", 'Referrer-Policy': 'no-referrer', ...headers });
     res.end(body);
   };
 

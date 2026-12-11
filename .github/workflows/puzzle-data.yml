@@ -1,0 +1,21 @@
+# Once a week, checks the puzzle data in the app (puzzle addresses and revealed public keys) against the blockchain.
+# `npm run check:puzzles` and `npm run check:pubkeys` write nothing: they fail when the committed files differ from the chain
+# or the funding transaction is not what the app expects. A failed scheduled run emails the repository owner, so stale
+# data is noticed before a search runs on it. Public GET requests only; no secrets, no checkout of anything but the repo.
+name: Puzzle data
+on:
+  schedule:
+    - cron: "43 5 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+      - run: node scripts/capture-puzzles.mjs --check
+      - run: node scripts/capture-pubkeys.mjs --check

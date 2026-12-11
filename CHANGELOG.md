@@ -16,6 +16,9 @@ the version number.
   instead of trying it and showing the failure at every start. It tries again after an update, or from the tray ("Native
   engine failed earlier: try it again") or when you pick an engine in Options.
 - **Claim key reminder**: until a copy of the claim key is saved, a notification reminds you once a day.
+- **Content Security Policy**: the app page and the web page now say which scripts and servers they may use (only this app's own
+  files and the explorers, pools and relays it already talks to), and the app's local server refuses to be framed. A script
+  injected into the page can no longer load code or send data anywhere else.
 
 ## 5.0.0
 
