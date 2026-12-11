@@ -112,6 +112,7 @@ Verified here, on the CPU, with the **same source files** the GPU compiles (`fe.
   sides, and across launches; the engine must find exactly that key and nothing else;
 - mutation testing of those tests: all 33 injected bugs make the tests fail, including 3 in the A/B baseline (`make EARLY_REJECT=0 FUSED_INV=0`)
   (`npm run test:mutation`);
+- a fuzz test of the command reader (`test/protocol-fuzz.test.js`: mutated, truncated, oversized and out-of-order lines from a fixed seed; the worker must keep answering `stop`, report no fatal error and leave when stdin closes; `FUZZ_SEED=n` explores other runs; the reader is shared by the CUDA, Vulkan and CPU builds, and the test runs the CPU build);
 - the worker protocol, crash/restart/resume, the IPC glue and the real `electron/main.js` (against a fake
   `electron` module). `npm test` runs all of it in about 30 seconds without a GPU.
 
