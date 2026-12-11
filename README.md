@@ -7,7 +7,7 @@ Intel), and on the processor if you like. If it ever finds a key, it builds the 
 prize, minus the network fee, privately, to your own address.
 
 - **Web page:** <https://btcpuzzlebox.github.io/btc-puzzle-box/>
-- **Live demo:** <https://btcpuzzlebox.github.io/btc-puzzle-box/app/> (the scan in your browser, see [Try in browser](#try-in-browser))
+- **Live demo:** <https://btcpuzzlebox.github.io/btc-puzzle-box/app/> (see [Try in browser](#try-in-browser))
 - **Download:** the [latest release](https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest) (Windows installer and zip,
   `.deb` and AppImage, with signed checksums)
 - **What changed:** [CHANGELOG.md](CHANGELOG.md)
