@@ -658,6 +658,7 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .pay-row .pay-note { flex: 1 1 0; min-width: 0; align-self: center; }
 .pay-row .pay-note .field-label { margin-bottom: 6px; }
 .pay-row .pay-note .field-help { margin: 0; }
+.pay-row:has(.pay-note:not([hidden])) { align-items: center; }   /* a browser: the button sits level with the middle of the note, not its top */
 .pay-row .actions { flex: none; margin: 0; display: grid; align-items: stretch; }
 .pay-row .actions > button { grid-area: 1 / 1; }   /* one button slot: Start search while idle, Stop while searching */
 .pay-row #start-search.searching, .pay-row #stop-search:disabled { display: none; }
