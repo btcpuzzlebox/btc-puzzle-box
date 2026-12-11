@@ -35,6 +35,8 @@ contextBridge.exposeInMainWorld('puzzleboxSettings', {
   get: () => ipcRenderer.invoke('settings:get'),
   set: (key, value) => ipcRenderer.invoke('settings:set', String(key), typeof value === 'boolean' || typeof value === 'number' ? value : String(value)),
   gpuDiagnostics: () => ipcRenderer.invoke('app:gpu-diagnostics'),
+  reset: () => ipcRenderer.invoke('settings:reset'),
+  openDataFolder: () => ipcRenderer.invoke('app:open-data-folder'),
   benchStart: () => ipcRenderer.invoke('settings:bench-start'),
   benchApply: () => ipcRenderer.invoke('settings:bench-apply'),
   benchCancel: () => ipcRenderer.invoke('settings:bench-cancel'),

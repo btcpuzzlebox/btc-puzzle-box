@@ -33,8 +33,8 @@ const fakeElectron = {
   nativeImage: { createFromPath: (p) => ({ p }) },
   powerSaveBlocker: { start: () => 1, stop() {} },
   powerMonitor: { on() {} },
-  dialog: { showMessageBox: async () => ({}), showMessageBoxSync: () => 0 },
-  shell: { openExternal() {} },
+  dialog: { showMessageBox: async () => { rec.dialogs = (rec.dialogs || 0) + 1; return { response: rec.dialogResponse }; }, showMessageBoxSync: () => 0 },
+  shell: { openExternal() {}, openPath: async (p) => { rec.opened = p; return ''; } },
   session: { defaultSession: { webRequest: { onBeforeRequest() {} }, setPermissionRequestHandler() {} } },
   ipcMain: { handle: (ch, fn) => { rec.handlers[ch] = fn; }, on: (ch, fn) => { rec.handlers[ch] = fn; } },
 };
@@ -75,7 +75,7 @@ const flatten = (items) => items.flatMap((i) => (i.submenu ? [i, ...flatten(i.su
   assert.ok(!fs.existsSync(path.join(xdg, 'autostart', 'krackpot.desktop')), 'old autostart entry removed');
   const auto = fs.readFileSync(path.join(xdg, 'autostart', 'btc-puzzle-box.desktop'), 'utf8');
   assert.match(auto, /Name=BTC Puzzle Box/); assert.doesNotMatch(auto, /opt\/Krackpot/);
-  assert.ok(labels.includes('Quit BTC Puzzle Box') && labels.includes('Options…'));
+  assert.ok(labels.includes('Quit BTC Puzzle Box') && labels.includes('Options…') && labels.includes('Open data folder'));
   // the settings live in the Options tab now: none of them is in the tray
   for (const gone of ['Engine (restarts app)', 'GPU load', 'GPU mode', 'Start hidden in tray', 'Launch at login', 'Keep system awake while searching', 'Start search automatically on launch'])
     assert.ok(!labels.some((l) => l.startsWith(gone)), `tray has no "${gone}"`);
@@ -104,6 +104,21 @@ const flatten = (items) => items.flatMap((i) => (i.submenu ? [i, ...flatten(i.su
     assert.equal(r.state.engine, mode === 'webgpu' ? 'native' : 'webgpu', 'engine choice saved'); assert.ok(!r.state.restartNeeded.includes('engine'), 'the environment wins');
     assert.equal(rec.relaunches || 0, 0, 'choosing an engine does not restart by itself'); }
   { const r = await rec.handlers['settings:set'](okSender, 'autoStartSearch', true); assert.equal(r.ok, false); assert.match(r.reason, /payout address/); }
+  // Options > Reset options to defaults: Cancel changes nothing, Reset puts every option back (the page cannot skip the dialog)
+  { const before = await rec.handlers['settings:get'](okSender);
+    assert.deepEqual([before.keepAwake, before.gpuLoad, before.pauseOnBattery, before.tempLimit], [false, 50, false, 80], 'options changed away from the defaults above');
+    rec.dialogs = 0; rec.dialogResponse = 0;
+    const no = await rec.handlers['settings:reset'](okSender);
+    assert.equal(no.cancelled, true); assert.equal(rec.dialogs, 1, 'the reset asked first'); assert.equal(no.state.keepAwake, false, 'cancel changes nothing');
+    rec.dialogResponse = 1;
+    const yes = await rec.handlers['settings:reset'](okSender);
+    assert.equal(yes.cancelled, false); assert.deepEqual(yes.failed, [], 'every option reset');
+    assert.deepEqual([yes.state.keepAwake, yes.state.gpuLoad, yes.state.pauseOnBattery, yes.state.tempLimit, yes.state.engine, yes.state.searchWhen, yes.state.hoursFrom, yes.state.hoursTo, yes.state.smoothTarget],
+      [true, 100, true, 85, 'auto', 'always', '23:00', '07:00', 78], 'the defaults are back');
+    rec.dialogResponse = undefined;
+    await assert.rejects(async () => rec.handlers['settings:reset']({ senderFrame: { url: 'https://evil.example/' } }), /untrusted/);
+    await rec.handlers['app:open-data-folder'](okSender); assert.ok(rec.opened, 'Open data folder opened the data folder');
+    await assert.rejects(async () => rec.handlers['app:open-data-folder']({ senderFrame: { url: 'https://evil.example/' } }), /untrusted/); }
   const web = (n) => rec.switches.some(([k]) => k === n);
 
   if (mode === 'webgpu') {

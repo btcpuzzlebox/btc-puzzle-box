@@ -47,7 +47,19 @@ function saveConfig(file, cfg) {
   } catch (e) { console.error('[PuzzleBox] could not save config:', e.message); }
 }
 
+const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+
+// What "Reset options" sets, in the order it sets it: [setting, value] for electron/main.js changeSetting. The search hours
+// go end first, so the start never equals the end it is checked against. Not touched: the payout address, the claim key and its
+// copies, the benchmark and its Smooth starting loads, the per-GPU switches, and everything the page keeps (stats, achievements).
+const resetPlan = (d = DEFAULTS) => [
+  ['hoursTo', hhmm(d.hoursTo)], ['hoursFrom', hhmm(d.hoursFrom)], ['searchWhen', d.searchWhen], ['awayMinutes', d.awayMinutes],
+  ['pauseOnBattery', d.pauseOnBattery], ['tempLimit', d.tempLimit], ['smoothTarget', d.smoothTarget], ['gpuLoad', d.throttle],
+  ['keepAwake', d.keepAwake], ['startHidden', d.startHidden], ['autoStartSearch', d.autoStartSearch], ['launchAtLogin', false],
+  ['engine', d.engine], ['gpuMode', 'auto'],
+];
+
 // Is the WebGPU fallback in force for this launch? Only in 'auto', and only for the version that failed (an update retries).
 const nativeFallbackActive = (cfg, version, engine) => engine === 'auto' && !!cfg.nativeFallback && cfg.nativeFallbackVersion === version;
 
-module.exports = { loadConfig, DEFAULTS, nativeFallbackActive };
+module.exports = { loadConfig, DEFAULTS, nativeFallbackActive, resetPlan };

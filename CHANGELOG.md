@@ -16,6 +16,10 @@ the version number.
   instead of trying it and showing the failure at every start. It tries again after an update, or from the tray ("Native
   engine failed earlier: try it again") or when you pick an engine in Options.
 - **Claim key reminder**: until a copy of the claim key is saved, a notification reminds you once a day.
+- **Reset options and open the data folder**: Options has a new "Data and reset" section. **Reset options to defaults…** asks
+  first, then puts the options back (your payout address, claim key, found keys, benchmark, search record and achievements are
+  kept). **Open data folder** (also in the tray) opens the folder with your settings, claim key, copies and logs; the README now
+  says what is in it.
 - **Content Security Policy**: the app page and the web page now say which scripts and servers they may use (only this app's own
   files and the explorers, pools and relays it already talks to), and the app's local server refuses to be framed. A script
   injected into the page can no longer load code or send data anywhere else.

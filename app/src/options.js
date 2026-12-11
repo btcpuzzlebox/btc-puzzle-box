@@ -243,6 +243,19 @@ function init() {
   $("bench-start").addEventListener("click", () => bench("benchStart"));
   $("bench-apply").addEventListener("click", () => bench("benchApply"));
   $("bench-cancel").addEventListener("click", () => bench("benchCancel"));
+  $("opt-openData").addEventListener("click", () => api.openDataFolder().catch((e) => message(`Could not open the folder: ${e && e.message || e}`)));
+  $("opt-reset").addEventListener("click", async () => {
+    const btn = $("opt-reset"), note = $("opt-reset-note");
+    btn.disabled = true; note.textContent = ""; message("");
+    try {
+      const r = await api.reset();
+      if (r.cancelled) { await render(r.state); return; }
+      await render(r.state);
+      note.textContent = r.failed.length ? "" : "Options reset.";
+      if (r.failed.length) message(`Some options could not be reset: ${r.failed.join("; ")}`);
+    } catch (e) { message(`Not reset: ${String(e && e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "")}`); await refresh(); }
+    finally { btn.disabled = false; }
+  });
   $("opt-gpuDiagnostics").addEventListener("click", () => api.gpuDiagnostics().catch((e) => message(String(e && e.message || e))));
   $("opt-go-payout").addEventListener("click", () => {
     showTab("puzzle");

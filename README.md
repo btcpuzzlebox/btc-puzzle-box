@@ -158,9 +158,15 @@ makes the next search start at those loads; if a GPU did not settle, it also mov
 temperature. Nothing changes until you press it. It does not run during a search or a prize claim, and a search started
 meanwhile ends it.
 
+**Data and reset**
+- **Open data folder** opens the folder described under [Your keys and data](#your-keys-and-data).
+- **Reset options to defaults…** asks first, then puts the options on this tab back to their defaults (start and login
+  behaviour, keep awake, battery, temperature limit, search hours, Smooth mode, GPU load, engine, GPU mode). It keeps your payout
+  address, claim key and its copies, found keys, claims in progress, the benchmark, the search record and achievements.
+
 **Engine**
 - **Automatic**, **Native** (the CUDA, Vulkan and CPU workers; needed for vanity search) or **WebGPU** (more graphics
-  cards, much slower). Automatic falls back to WebGPU for one launch if the native engine fails.
+  cards, much slower). If the native engine fails, Automatic stays on WebGPU until you choose an engine, press **Native engine failed earlier: try it again** in the tray, or update the app.
 - While the WebGPU engine runs: **GPU mode** (Linux only, see [GPU modes](#gpu-modes)) and **Open GPU diagnostics**.
 
 ## Choosing the puzzle
@@ -231,6 +237,12 @@ folder: `%APPDATA%\BTC Puzzle Box\` on Windows, `~/.config/BTC Puzzle Box/` on U
   else, so back the claim key up with **Save a copy…**, which writes one you can restore on any computer. Sealing on
   Windows is not yet tested on a real Windows PC; [SECURITY.md](SECURITY.md) lists the known limitations. Vanity key
   files are not sealed: they are readable text (mode 0600) in `vanity-keys/` in the data folder.
+- **What is in the data folder:** `config.json` (the options), `claim-key/` (your claim key), `claim-copies/` and `claim-drills/`
+  (saved copies and drill reports), `logs/` (the app's log, with keys hidden, up to three files of 512 KB), the files of any
+  found key (`FOUND-KEY-…`), and the claim records and kangaroo points while they are in use. **Open data folder** (Options, or the tray) opens it. To move to a
+  new computer, copy a **Save a copy…** of the claim key and, if you want them, `config.json` and your search record; a sealed key
+  file opens only on the computer and account that sealed it. Do not delete `claim-key/`, found-key files or claim records unless
+  you are sure a copy of the key is saved somewhere else.
 - **Checking a claim key** (from a source checkout): `npm run claim-key -- check` tests it, and
   `npm run claim-key -- read` decrypts the copies sent to it. For a sealed key, add the path of your saved copy.
 

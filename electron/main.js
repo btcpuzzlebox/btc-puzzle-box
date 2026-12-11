@@ -27,7 +27,7 @@ const { makeSealer, sealerLabel } = require('./key-sealer');
 const { setupVanity, unpackedDir } = require('./vanity');
 const { resolveDataFolder } = require('./data-folder');
 const { createLogFile, tee } = require('./logfile');
-const { nativeFallbackActive } = require('./config');
+const { nativeFallbackActive, resetPlan } = require('./config');
 
 // `btc-puzzle-box --show-found-key` shows the found keys and quits (Linux: printed; Windows, where a GUI app has no console:
 // the tray's dialogs): no window, no search, and it must not hand over to a
@@ -877,6 +877,26 @@ async function changeSetting(key, value) {
   refresh();
   return { ...r, state: settingsState() };
 }
+// "Reset options to defaults" (Options tab): asks in a native dialog the page cannot fake, then sets every option in
+// config.js resetPlan through changeSetting, so each one is validated and applied the way a click would. It keeps the
+// payout address, claim key, benchmark and everything the page stores.
+async function resetSettings() {
+  const parent = win && !win.isDestroyed() ? win : undefined;
+  const { response } = await dialog.showMessageBox(parent, {
+    type: 'question', buttons: ['Cancel', 'Reset options'], defaultId: 0, cancelId: 0, title: 'BTC Puzzle Box: reset options',
+    message: 'Reset the options to their defaults?',
+    detail: 'Changed: start and login behaviour, keep awake, battery, temperature limit, search hours, Smooth mode, GPU load, engine and GPU mode.\n\n' +
+      'Kept: your payout address, the claim key and its copies, found keys, claims in progress, the benchmark, the search record and achievements.',
+  });
+  if (response !== 1) return { cancelled: true, failed: [], state: settingsState() };
+  const failed = [];
+  for (const [key, value] of resetPlan()) {
+    try { const r = await changeSetting(key, value); if (r && r.ok === false) failed.push(`${key}: ${r.reason || 'not changed'}`); }
+    catch (e) { failed.push(`${key}: ${e.message}`); }
+  }
+  console.log(`[PuzzleBox] options reset to defaults${failed.length ? ` (${failed.length} not changed: ${failed.join('; ')})` : ''}`);
+  return { cancelled: false, failed, state: settingsState() };
+}
 function openGpuDiagnostics() {
   new BrowserWindow({ width: 1000, height: 800, title: 'chrome://gpu',
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true } }).loadURL('chrome://gpu');
@@ -886,6 +906,8 @@ function startSettings() {
   const handle = (ch, fn) => ipcMain.handle(ch, async (e, ...a) => { if (!trusted(e)) throw new Error('untrusted sender'); return fn(...a); });
   handle('settings:get', () => settingsState());
   handle('settings:set', (key, value) => changeSetting(String(key), value));
+  handle('settings:reset', () => resetSettings());
+  handle('app:open-data-folder', async () => { const err = await shell.openPath(app.getPath('userData')); if (err) throw new Error(err); return true; });
   handle('settings:bench-start', () => { bench.start(); return settingsState(); });
   handle('settings:bench-apply', () => { bench.apply(); return settingsState(); });
   handle('settings:bench-cancel', () => { bench.cancel(); return settingsState(); });
@@ -938,6 +960,7 @@ function refresh() {
     ...(hasFoundKeys() ? [{ label: 'Show found key…', click: () => showFoundKeys().catch((e) => dialog.showErrorBox('BTC Puzzle Box: found key', e.message)) }] : []),
     ...(logFile ? [{ label: 'Open log folder', click: () => shell.openPath(logFile.dir) },
                    { label: 'Save a copy of the log…', click: () => saveLogCopy().catch((e) => dialog.showErrorBox('BTC Puzzle Box: log copy', e.message)) }] : []),
+    { label: 'Open data folder', click: () => shell.openPath(app.getPath('userData')) },
     { label: 'Vanity address search…', click: () => showVanityTab() },
     { label: drillRunning ? 'Claim drill: running…' : 'Run claim drill (offline check of the claim)', enabled: !drillRunning, click: () => startClaimDrill('tray') },
     { label: claimKey ? `Claim key: ${claimKey.npub.slice(0, 12)}…${claimKey.npub.slice(-6)}${backupState(claimKey.file, keyIo()) ? ' (copy saved)' : ' (NO COPY SAVED YET)'}` : 'Claim key: none (no backup copy)', enabled: false },
