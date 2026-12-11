@@ -23,11 +23,10 @@ jobs:
       - run: npm ci
       - run: npm test
 
-  # Informational: the pure-JS tests on Windows, where the claim key sealing, data folder and log file paths differ.
-  # It cannot fail the run (continue-on-error) until it has been seen green; then drop that line to make it count.
+  # The pure-JS tests on Windows, where the claim key sealing, data folder and log file paths differ. It has been green on
+  # every push since it was added (after the Unix file-mode checks were skipped there), so a failure now fails the run.
   js-windows:
     runs-on: windows-latest
-    continue-on-error: true
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
