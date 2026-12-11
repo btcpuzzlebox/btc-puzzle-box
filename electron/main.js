@@ -20,12 +20,14 @@ const { runClaimDrill } = require('./claim-drill');
 const { createClaimStore } = require('./claim-store');
 const { createClaimSupervisor } = require('./claim-supervisor');
 const { createExplorerNet, EXPLORER_HOSTS } = require('./explorer-net');
-const { saveKeyCopy, backupState, restoreKey } = require('./claim-key-backup');
+const { saveKeyCopy, backupState, restoreKey, backupNagDue } = require('./claim-key-backup');
 const { pathToFileURL } = require('node:url');
 const { setupNative, gatherFoundKeys, formatFoundKeys } = require('./native-glue');
 const { makeSealer, sealerLabel } = require('./key-sealer');
 const { setupVanity, unpackedDir } = require('./vanity');
 const { resolveDataFolder } = require('./data-folder');
+const { createLogFile, tee } = require('./logfile');
+const { nativeFallbackActive } = require('./config');
 
 // `btc-puzzle-box --show-found-key` shows the found keys and quits (Linux: printed; Windows, where a GUI app has no console:
 // the tray's dialogs): no window, no search, and it must not hand over to a
@@ -42,6 +44,14 @@ const ROOT = path.join(__dirname, '..');
 const WEB_ROOT = path.join(ROOT, 'app');
 const asset = (n) => path.join(ROOT, 'build', n);
 const { cfg, save } = loadConfig(app.getPath('userData'));
+
+// A rotating log file in the data folder (logs/puzzlebox.log, 3 x 512 KB): a Windows GUI app has no console, so without it
+// an error is gone. Redacted again on the way in. Not for --show-found-key, which must leave nothing behind.
+const logFile = SHOW_FOUND_KEY ? null : createLogFile({
+  dir: path.join(app.getPath('userData'), 'logs'),
+  redact: (t) => redact(t).replace(/\b(nsec1|xprv|[LK][1-5])[0-9A-Za-z]{20,}\b/g, '<hidden>'),
+});
+if (logFile) tee(logFile);
 
 // ---------------------------------------------------------------- engine selection
 // "native": a worker process per GPU does the search (native/: CUDA or Vulkan); "webgpu": the page does it in Chromium.
@@ -62,8 +72,10 @@ const nativeBin = cudaBin || vulkanBin || cpuBin;
 const ENGINES = ['auto', 'native', 'webgpu'];
 const engineCfg = ENGINES.includes(process.env.PUZZLEBOX_ENGINE) ? process.env.PUZZLEBOX_ENGINE
   : (ENGINES.includes(cfg.engine) ? cfg.engine : 'auto');
-const fallbackNow = engineCfg === 'auto' && cfg.nativeFallback;
-if (cfg.nativeFallback) { cfg.nativeFallback = false; save(); }
+// The native engine failed on an earlier launch: stay on WebGPU (no failure dialog at every start) until the user asks for
+// the native engine again (tray, or Engine in Options) or the app is updated, which may have fixed it.
+const fallbackNow = nativeFallbackActive(cfg, app.getVersion(), engineCfg);
+if (cfg.nativeFallback && !fallbackNow) { cfg.nativeFallback = false; cfg.nativeFallbackVersion = null; save(); }
 const useNative = !!nativeBin && engineCfg !== 'webgpu' && !fallbackNow;
 const native = { engine: null, down: false };
 
@@ -354,8 +366,8 @@ function setLoginAutostart(on) {
 function onNativeFatal(msg) {
   console.error('[PuzzleBox] native engine unavailable:', msg);
   if (engineCfg === 'auto') {
-    cfg.nativeFallback = true; save();
-    notify('BTC Puzzle Box: native GPU engine unavailable', `${msg}. Using the WebGPU engine for this session.`);
+    cfg.nativeFallback = true; cfg.nativeFallbackVersion = app.getVersion(); save();
+    notify('BTC Puzzle Box: native GPU engine unavailable', `${msg}. Using the WebGPU engine until you try the native engine again (tray menu).`);
     relaunch();
     return;
   }
@@ -474,6 +486,16 @@ function startClaimDrill(source = 'tray') {
     .finally(() => { drillRunning = null; refresh(); });
   refresh();
   return drillRunning;
+}
+
+// The log as one file to send along (already redacted when it was written).
+async function saveLogCopy() {
+  const { canceled, filePath } = await dialog.showSaveDialog(win && !win.isDestroyed() ? win : undefined, {
+    title: 'Save a copy of the log', defaultPath: path.join(app.getPath('home'), 'btc-puzzle-box-log.txt'),
+    buttonLabel: 'Save log', properties: ['createDirectory', 'showOverwriteConfirmation'],
+  });
+  if (canceled || !filePath) return;
+  fs.writeFileSync(filePath, `BTC Puzzle Box ${app.getVersion()} on ${process.platform} ${process.arch}\n\n${logFile.readAll()}`);
 }
 
 // A copy of the claim key somewhere else (electron/claim-key-backup.js): without it a lost key file means no copy of a
@@ -843,7 +865,7 @@ async function changeSetting(key, value) {
       break;
     case 'engine':
       if (!ENGINES.includes(value)) throw new Error('engine: unknown engine');
-      cfg.engine = value; cfg.nativeFallback = false; save();
+      cfg.engine = value; cfg.nativeFallback = false; cfg.nativeFallbackVersion = null; save();
       break;
     case 'gpuMode':
       if (value !== 'auto' && !ORDER.includes(value)) throw new Error('gpuMode: unknown GPU mode');
@@ -911,8 +933,11 @@ function refresh() {
     ...(claimBusy ? [{ label: 'Stop retrying the prize claim…', click: giveUpClaims }] : []),
     ...(status.claim && status.claim.level !== 'info' ? [{ label: `Claim: ${status.claim.msg.slice(0, 70)}`, enabled: false }] : []),
     ...(status.gpu ? [{ label: `GPU: ${status.gpu.slice(0, 60)}`, enabled: false }] : []),
+    ...(fallbackNow && nativeBin ? [{ label: 'Native engine failed earlier: try it again', click: () => { cfg.nativeFallback = false; cfg.nativeFallbackVersion = null; save(); relaunch(); } }] : []),
     { label: `Engine: ${useNative ? `native (${[cudaBin && 'CUDA', vulkanBin && 'Vulkan', cpuBin && 'CPU'].filter(Boolean).join(' + ')})` : 'WebGPU (browser)'}`, enabled: false },
     ...(hasFoundKeys() ? [{ label: 'Show found key…', click: () => showFoundKeys().catch((e) => dialog.showErrorBox('BTC Puzzle Box: found key', e.message)) }] : []),
+    ...(logFile ? [{ label: 'Open log folder', click: () => shell.openPath(logFile.dir) },
+                   { label: 'Save a copy of the log…', click: () => saveLogCopy().catch((e) => dialog.showErrorBox('BTC Puzzle Box: log copy', e.message)) }] : []),
     { label: 'Vanity address search…', click: () => showVanityTab() },
     { label: drillRunning ? 'Claim drill: running…' : 'Run claim drill (offline check of the claim)', enabled: !drillRunning, click: () => startClaimDrill('tray') },
     { label: claimKey ? `Claim key: ${claimKey.npub.slice(0, 12)}…${claimKey.npub.slice(-6)}${backupState(claimKey.file, keyIo()) ? ' (copy saved)' : ' (NO COPY SAVED YET)'}` : 'Claim key: none (no backup copy)', enabled: false },
@@ -990,6 +1015,11 @@ app.whenReady().then(async () => {
     console.log(`[PuzzleBox] claim key: ${claimKey.npub}${claimKey.created ? ' (new)' : ''}`);
     if (claimKey.damaged) notify('BTC Puzzle Box: the claim key file was damaged', `It was set aside as ${path.basename(claimKey.damaged)} and a new claim key was made. Save a copy of the new one.`, 'critical');
   } catch (e) { claimKey = null; console.error('[PuzzleBox] no claim key (the backup copy of a claim is off):', e.message); }
+  // No saved copy of the claim key yet: remind once a day (the tray menu also says NO COPY SAVED YET)
+  if (claimKey && !backupState(claimKey.file, keyIo()) && backupNagDue(cfg.backupNagAt)) {
+    cfg.backupNagAt = new Date().toISOString(); save();
+    notify('BTC Puzzle Box: save a copy of your claim key', 'Without it a prize claim cannot be recovered if this computer is lost. Tray menu > Save a copy of the claim key…');
+  }
   const keySealed = () => { try { return !!(claimKey && claimKeyMod && claimKeyMod.isSealed(fs.readFileSync(claimKey.file, 'utf8'))); } catch { return false; } };
   const install = () => ({ version: app.getVersion(), claimNpub: claimKey ? claimKey.npub : null, claimKeyFile: claimKey ? claimKey.file : null, claimKeySealed: keySealed(), claimKeyStorage: keySealed() ? (process.platform === 'win32' ? 'windows' : 'keyring') : 'file', claimKeyCopy: claimKey ? backupState(claimKey.file, keyIo()) : null,
     lastDrill: cfg.lastDrill ? { at: cfg.lastDrill.at, ok: !!cfg.lastDrill.ok } : null });

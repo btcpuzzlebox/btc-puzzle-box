@@ -85,4 +85,7 @@ async function restoreKey({ keyFile, source, verify, now = () => new Date(), par
   return { npub: k.npub, replaced, same: false };
 }
 
-module.exports = { saveKeyCopy, backupState, restoreKey, STATE };
+// Is the 'save a copy' reminder due? At most once every 24 hours.
+const backupNagDue = (lastIso, now = Date.now()) => { const t = Date.parse(lastIso); return !Number.isFinite(t) || now - t >= 24 * 3600 * 1000; };
+
+module.exports = { saveKeyCopy, backupState, restoreKey, backupNagDue, STATE };

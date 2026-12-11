@@ -20,7 +20,9 @@ const DEFAULTS = {
   port: 0,                // preferred local port (keeps the app's localStorage origin stable)
   trayHintShown: false,
   engine: 'auto',         // 'auto' | 'native' | 'webgpu'
-  nativeFallback: false,  // native engine failed last launch: use WebGPU for one launch
+  nativeFallback: false,  // native engine failed: use WebGPU until the user retries it or the app is updated
+  nativeFallbackVersion: null, // the app version that failed
+  backupNagAt: null,      // when the 'save a copy of the claim key' reminder last showed
   gpu: { profile: 'default', tried: [], locked: false },
   lastDrill: null,         // last claim drill: { at, ok, summary, dest }
   gpus: {},               // per-GPU settings for the native engine: { [cuda index or "vulkan-<n>"]: { enabled, duty } }
@@ -45,4 +47,7 @@ function saveConfig(file, cfg) {
   } catch (e) { console.error('[PuzzleBox] could not save config:', e.message); }
 }
 
-module.exports = { loadConfig, DEFAULTS };
+// Is the WebGPU fallback in force for this launch? Only in 'auto', and only for the version that failed (an update retries).
+const nativeFallbackActive = (cfg, version, engine) => engine === 'auto' && !!cfg.nativeFallback && cfg.nativeFallbackVersion === version;
+
+module.exports = { loadConfig, DEFAULTS, nativeFallbackActive };

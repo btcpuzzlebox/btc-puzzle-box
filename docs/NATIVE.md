@@ -1,6 +1,6 @@
-# Native CUDA engine
+# Native engines (CUDA, Vulkan, CPU)
 
-The tray app can search with a native CUDA worker (`native/`) instead of WebGPU. Everything else is
+This page began as the notes of the CUDA engine, and the CUDA parts are still the most detailed. The tray app can search with a native worker (`native/`: CUDA on NVIDIA, Vulkan on other GPUs, and the CPU) instead of WebGPU. Everything else is
 unchanged: the same page, the same payout handling, the same hit verification and the same claim
 pipeline (UTXO refresh, Shield/Slipstream, Nostr relay, queue). Only the search engine behind the
 `SearchCoordinator` seam is swapped.
@@ -115,7 +115,7 @@ Verified here, on the CPU, with the **same source files** the GPU compiles (`fe.
 - the worker protocol, crash/restart/resume, the IPC glue and the real `electron/main.js` (against a fake
   `electron` module). `npm test` runs all of it in about 30 seconds without a GPU.
 
-**Not verified (no CUDA toolkit or GPU in the build environment):**
+**Not verified when this engine was first written (that build environment had no CUDA toolkit or GPU; the CUDA build has since been built and run on real NVIDIA hardware, see the CHANGELOG):**
 - that the CUDA build compiles with your nvcc/gcc combination (paste any error and it can be fixed);
 - GPU speed. Nothing here claims a keys/s figure; measure with `--bench`;
 - Electron itself (window, tray, hidden-window behaviour), which was only exercised through the fake module.
@@ -137,7 +137,7 @@ Verified here, on the CPU, with the **same source files** the GPU compiles (`fe.
 
 - Range start must be at least 2^16: the batch table only holds multiples up to 257·G, so any centre key above that can never make a divisor zero, and the offset-table additions use complete point addition (equal and opposite points are exact). Keys just above 2^16 are part of the start-up self-test. (Earlier builds demanded 2^50; test targets between 2^16 and 2^50 now work.)
 - A `stop` produces exactly one `stopped` event, and replacing a running search with a new `start` reports the old one as `superseded` (the app ignores that), so a late event can no longer end the search that just began.
-- NVIDIA only. Chunks are picked uniformly at random, as before, with no coordination between machines.
+- The CUDA engine is NVIDIA only; the Vulkan and CPU workers cover other GPUs and processors. Chunks are picked uniformly at random, as before, with no coordination between machines.
 - The field arithmetic is portable C++ with `unsigned __int128`, chosen so it could be verified on the CPU.
   Hand-written PTX carry chains for the multiply are the obvious next optimisation; add them only after
   `--bench` gives a baseline, and let the same tests judge them.

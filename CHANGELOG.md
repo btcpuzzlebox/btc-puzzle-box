@@ -10,6 +10,12 @@ the version number.
   at `/app/`. It is much slower than the desktop app and finds keys but does not claim them: a found key is shown once
   on the page, nothing is saved, signed or sent. Kangaroo puzzles, vanity search and the native-only panels need the
   desktop app. The desktop app is unchanged.
+- **Log file**: the app now keeps a log (three files of up to 512 KB in the data folder, `logs/`), with keys hidden. The
+  tray has "Open log folder" and "Save a copy of the log…", so an error on Windows, where there is no console, can be sent along.
+- **A failed native engine is remembered**: in Automatic mode the app stays on WebGPU after the native engine fails,
+  instead of trying it and showing the failure at every start. It tries again after an update, or from the tray ("Native
+  engine failed earlier: try it again") or when you pick an engine in Options.
+- **Claim key reminder**: until a copy of the claim key is saved, a notification reminds you once a day.
 
 ## 5.0.0
 
