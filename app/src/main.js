@@ -3,7 +3,7 @@
 // (adapter + shader source) fingerprint matches the last successful run; only
 // re-validation due to a code/driver change blocks Start with a visible run.
 
-import { initWebGPU, describeWebGPUFailure, browserName, deviceLostInfo, ensureDevice, isDeviceRefusal } from "./webgpu.js";
+import { initWebGPU, describeWebGPUFailure, browserName, deviceLostInfo, ensureDevice, isDeviceRefusal, isSoftwareAdapterFailure } from "./webgpu.js";
 import { runAllTests, isCompileFailure } from "./tests.js";
 import { SearchCoordinator } from "./coordinator.js";
 import { NativeCoordinator } from "./native-engine.js";
@@ -107,7 +107,7 @@ const showInitFailure = (e) => {
     return;
   }
   const refused = isDeviceRefusal(e);
-  showNoWebGpu();   // a plain browser: one line first, "Use a recent Chrome or Edge, or get the desktop app"
+  showNoWebGpu(document, window, { software: isSoftwareAdapterFailure(e) });   // a plain browser: one line first, "Use a recent Chrome or Edge, or get the desktop app"
   setGpuStatus(refused ? GPU_STATUS_DEVICE_REFUSED : GPU_STATUS_NO_WEBGPU);
   $("gpu-status").hidden = false;
   setGpuInfo(refused ? `FAILED: ${e.message}` : describeWebGPUFailure(e.message));

@@ -1,5 +1,7 @@
 // WebGPU device init + a "run-once" compute helper for self-tests.
 
+import { isBrowserMode, isSoftwareAdapter } from "./browser-mode.js";
+
 let _device = null;
 // Set once a device has been lost, and never cleared. Read by the capability check so a
 // driver crash reports itself as one. Without this the loss surfaces as whichever test ran
@@ -86,6 +88,7 @@ const tagged = (phase, e) => {
 
 // The one test the panel code needs. Anything untagged or unrecognised answers false, so a drift
 // between this file and main.js can only ever show the OLD no-WebGPU copy, never a wrong new one.
+export const isSoftwareAdapterFailure = (e) => Boolean(e) && e.initPhase === "software-adapter";
 export const isDeviceRefusal = (e) => Boolean(e) && e.initPhase === "requestDevice";
 
 // Generation counter for overlapping inits. The retrying recover() in coordinator.js bounds each
@@ -107,6 +110,11 @@ export const initWebGPU = async () => {
     throw tagged("requestAdapter", e);
   }
   if (!adapter) throw tagged("requestAdapter", new Error("no WebGPU adapter (try a fresh Chrome/Edge build)"));
+  // A plain browser on a CPU renderer (SwiftShader, llvmpipe): no GPU as far as the search is concerned. Stopped here,
+  // before any device, shader or smoke test. (The desktop app has its own handling and is not touched.)
+  if (isBrowserMode() && isSoftwareAdapter(adapter.info, adapter.isFallbackAdapter)) {
+    throw tagged("software-adapter", new Error("the browser offered a software renderer (SwiftShader/llvmpipe), not a GPU"));
+  }
   let device;
   try {
     device = await adapter.requestDevice();

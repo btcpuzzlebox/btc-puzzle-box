@@ -54,16 +54,24 @@ export const showFoundKey = (info, { setBanner, doc = globalThis.document, clipb
   if (setBanner) setBanner(`KEY FOUND for puzzle #${info.puzzle}: it is in the box on this page. Copy it now.`, true);
 };
 
+// A software renderer (SwiftShader, llvmpipe) is not a GPU. Chrome can offer one with isFallbackAdapter false, so the
+// adapter's own words are checked too. Takes the adapter's info (and the flag), so it can be tested without a GPU.
+export const isSoftwareAdapter = (info, isFallbackAdapter = false) =>
+  Boolean(isFallbackAdapter) ||
+  /swiftshader|llvmpipe|software/i.test([info?.vendor, info?.architecture, info?.device, info?.description].filter(Boolean).join(" "));
+
 export const NO_WEBGPU_TEXT = "This browser can't run the search: it has no WebGPU, or no graphics adapter is available. Use a recent Chrome or Edge, or get the desktop app.";
 
 // The plain message for a browser without WebGPU (or without an adapter): its own element, so it never depends on the
-// longer failure card. Returns whether it was shown.
-export const showNoWebGpu = (doc = document, win = globalThis.window) => {
+// longer failure card. For a software adapter it adds the Linux hint. Returns whether it was shown.
+export const NO_WEBGPU_SOFTWARE_HINT = "On Linux, open chrome://flags, enable #enable-vulkan and #enable-unsafe-webgpu, relaunch, and check chrome://gpu shows WebGPU: Hardware accelerated.";
+
+export const showNoWebGpu = (doc = document, win = globalThis.window, { software = false } = {}) => {
   if (!isBrowserMode(win)) return false;
   const el = doc.getElementById("browser-nogpu");
   if (!el) return false;
   const text = doc.getElementById("browser-nogpu-text");
-  if (text) text.textContent = NO_WEBGPU_TEXT;
+  if (text) text.textContent = software ? `${NO_WEBGPU_TEXT} ${NO_WEBGPU_SOFTWARE_HINT}` : NO_WEBGPU_TEXT;
   el.hidden = false;
   return true;
 };

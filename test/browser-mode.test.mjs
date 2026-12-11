@@ -5,7 +5,8 @@ import test from "node:test";
 import assert from "node:assert";
 import fs from "node:fs";
 import path from "node:path";
-import { isBrowserMode, isDesktopApp, desktopFetch, hideNativeOnly, showFoundKey, showNoWebGpu, NATIVE_ONLY_IDS, NO_WEBGPU_TEXT } from "../app/src/browser-mode.js";
+import { isBrowserMode, isDesktopApp, desktopFetch, hideNativeOnly, showFoundKey, showNoWebGpu, isSoftwareAdapter, NATIVE_ONLY_IDS, NO_WEBGPU_TEXT, NO_WEBGPU_SOFTWARE_HINT } from "../app/src/browser-mode.js";
+import { initWebGPU, isSoftwareAdapterFailure } from "../app/src/webgpu.js";
 
 const root = path.join(import.meta.dirname, "..");
 const read = (f) => fs.readFileSync(path.join(root, f), "utf8");
@@ -188,5 +189,47 @@ test("no WebGPU: the plain message shows in a browser, with a link to the deskto
   assert.match(NO_WEBGPU_TEXT, /Use a recent Chrome or Edge, or get the desktop app/);
   assert.match(html, /<div id="browser-nogpu"[^>]*hidden>[\s\S]*data-releases/);
   const fail = main.slice(main.indexOf("const showInitFailure"), main.indexOf("// Fill in the machine half"));
-  assert.match(fail, /showNoWebGpu\(\)/);
+  assert.match(fail, /showNoWebGpu\(document, window, \{ software: isSoftwareAdapterFailure\(e\) \}\)/);
+});
+
+test("software adapter: SwiftShader, llvmpipe and fallback adapters are not a GPU; real ones are", () => {
+  assert.equal(isSoftwareAdapter({ vendor: "google", architecture: "swiftshader", device: "", description: "" }, false), true);
+  assert.equal(isSoftwareAdapter({ vendor: "mesa", architecture: "", device: "llvmpipe (LLVM 15)", description: "" }), true);
+  assert.equal(isSoftwareAdapter({ vendor: "x", description: "Google SwiftShader Device" }), true);
+  assert.equal(isSoftwareAdapter({ vendor: "nvidia", architecture: "ada" }, true), true);
+  assert.equal(isSoftwareAdapter(undefined, true), true);
+  assert.equal(isSoftwareAdapter({ vendor: "nvidia", architecture: "ada lovelace", device: "", description: "NVIDIA GeForce RTX 4060" }, false), false);
+  assert.equal(isSoftwareAdapter({ vendor: "amd", architecture: "rdna-3", description: "AMD Radeon RX 7800 XT" }), false);
+  assert.equal(isSoftwareAdapter({ vendor: "intel", architecture: "gen-12lp", description: "Intel(R) UHD Graphics" }), false);
+  assert.equal(isSoftwareAdapter(undefined), false);
+});
+
+test("software adapter: the Linux hint is added to the plain message for this case only", () => {
+  const doc = fakeDoc(["browser-nogpu", "browser-nogpu-text"]);
+  assert.equal(showNoWebGpu(doc, {}, { software: true }), true);
+  const t = doc.els.get("browser-nogpu-text").textContent;
+  assert.ok(t.startsWith(NO_WEBGPU_TEXT) && t.endsWith(NO_WEBGPU_SOFTWARE_HINT));
+  assert.match(NO_WEBGPU_SOFTWARE_HINT, /chrome:\/\/flags, enable #enable-vulkan and #enable-unsafe-webgpu, relaunch, and check chrome:\/\/gpu shows WebGPU: Hardware accelerated\./);
+  assert.equal(showNoWebGpu(doc, {}), true);
+  assert.equal(doc.els.get("browser-nogpu-text").textContent, NO_WEBGPU_TEXT);
+});
+
+test("software adapter: initWebGPU rejects it in a browser, before any device, and not in the desktop app", async () => {
+  const swift = () => {
+    const calls = { device: 0 };
+    return { calls, adapter: { isFallbackAdapter: false, info: { vendor: "google", architecture: "swiftshader", device: "", description: "" },
+      requestDevice: async () => { calls.device++; throw new Error("stop here"); } } };
+  };
+  const keep = { navigator: Object.getOwnPropertyDescriptor(globalThis, "navigator"), window: Object.getOwnPropertyDescriptor(globalThis, "window") };
+  const set = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+  const restore = () => { for (const k of ["navigator", "window"]) keep[k] ? Object.defineProperty(globalThis, k, keep[k]) : delete globalThis[k]; };
+  try {
+    let s = swift();
+    set("navigator", { gpu: { requestAdapter: async () => s.adapter } }); set("window", {});
+    await assert.rejects(initWebGPU(), (e) => isSoftwareAdapterFailure(e) && /software renderer/.test(e.message));
+    assert.equal(s.calls.device, 0, "no device is requested from a software adapter");
+    s = swift(); set("window", { puzzleboxApp: {} });
+    await assert.rejects(initWebGPU(), (e) => !isSoftwareAdapterFailure(e));
+    assert.equal(s.calls.device, 1, "the desktop app's behaviour is unchanged");
+  } finally { restore(); }
 });
