@@ -200,3 +200,61 @@ test('the duplicate check works with a sealed record, opened or not; a receipt k
   assert.ok(!text.includes(KEY)); assert.ok(!text.includes('privSealed'));
   assert.equal(s.begin(hit()).state, 'accepted');
 });
+
+// ---- the signed transaction's time, and Rebar Shield's variant (the claim file)
+const spendHex = (utxos, tail = 'ff') => '0200' + utxos.map((u) => Buffer.from(u.txid, 'hex').reverse().toString('hex')).join('') + tail;
+const signedRec = (o = {}) => {
+  const s = createClaimStore({ dir: tmp(), now: () => 7000, randomId: ids(), ...o });
+  const r = s.begin(hit()); s.patch(r.id, { verified: true });
+  const utxos = [{ txid: '1a'.repeat(32), vout: 0, value: 500 }, { txid: '2b'.repeat(31) + '3c', vout: 1, value: 700 }];
+  s.patch(r.id, { utxos, signed: { standardHex: spendHex(utxos, 'aa'), txid: 'b'.repeat(64), userAmount: 1100, fee: 100, feeRateSatPerVb: 69 } });
+  return { s, r, utxos };
+};
+const shieldChange = (utxos, o = {}) => ({ shield: { hex: spendHex(utxos, 'bb'), txid: 'c'.repeat(64), standardTxid: 'b'.repeat(64), userAmount: 1000, shieldFee: 200, ...o } });
+
+test('signed.at is set by the store when the transaction is stored', () => {
+  const { s, r } = signedRec();
+  assert.equal(s.get(r.id).signed.at, 7000); assert.equal(s.get(r.id).signed.fee, 100);
+});
+
+test('the Shield variant: stored under signed.shield with its time; refused when unverified, mismatched or not spending the same inputs', () => {
+  const { s, r, utxos } = signedRec();
+  const w = s.patch(r.id, shieldChange(utxos));
+  assert.deepEqual(w.signed.shield, { hex: spendHex(utxos, 'bb'), txid: 'c'.repeat(64), userAmount: 1000, shieldFee: 200, at: 7000 });
+  assert.equal(w.signed.standardHex, spendHex(utxos, 'aa'), 'the standard variant is untouched');
+  assert.deepEqual(s.get(r.id).signed, w.signed, 'and on disk');
+  assert.throws(() => s.patch(r.id, shieldChange(utxos, { standardTxid: 'd'.repeat(64) })), /belongs to another signed transaction/);
+  assert.throws(() => s.patch(r.id, shieldChange(utxos, { hex: spendHex(utxos.slice(0, 1)) })), /same inputs/);
+  assert.throws(() => s.patch(r.id, shieldChange(utxos, { hex: '0200' })), /same inputs/);
+  assert.equal(s.get(r.id).signed.shield.hex, spendHex(utxos, 'bb'), 'nothing stored by a refused one');
+  const f = createClaimStore({ dir: tmp(), randomId: ids() }), fr = f.begin(hit()); f.patch(fr.id, { verified: true });
+  assert.throws(() => f.patch(fr.id, shieldChange(utxos)), /no signed transaction/);
+  const u = createClaimStore({ dir: tmp(), randomId: ids() }), ur = u.begin(hit());
+  assert.throws(() => u.patch(ur.id, shieldChange(utxos)), /no signed transaction/);
+});
+
+test('a rebuild clears the Shield variant with the rest; the receipt keeps its txid and never its hex', () => {
+  const { s, r, utxos } = signedRec();
+  s.patch(r.id, shieldChange(utxos));
+  const rb = s.patch(r.id, { rebuild: true });
+  assert.equal(rb.signed, null); assert.equal(rb.state, 'found');
+  const b = signedRec();
+  b.s.patch(b.r.id, shieldChange(b.utxos));
+  const rec = b.s.accept(b.r.id, { shield: { txid: 'c'.repeat(64) } });
+  assert.equal(rec.signed.shield.txid, 'c'.repeat(64)); assert.equal(rec.signed.shield.hex, undefined);
+  assert.ok(rec.signed.standardHex && rec.utxos, 'standard hex and inputs stay, as before');
+  const onDisk = fs.readFileSync(path.join(b.s.dir, 'done', `claim-${b.r.id}.json`), 'utf8');
+  assert.ok(!onDisk.includes(spendHex(b.utxos, 'bb')));
+  assert.equal(JSON.parse(onDisk).signed.shield.at, 7000);
+});
+
+test('an old record without signed.at or signed.shield still loads and can be accepted', () => {
+  const dir = tmp(), s = createClaimStore({ dir, randomId: ids() });
+  const r = s.begin(hit()); s.patch(r.id, { verified: true });
+  const f = path.join(dir, `claim-${r.id}.json`), j = JSON.parse(fs.readFileSync(f, 'utf8'));
+  j.state = 'signed'; j.signed = { standardHex: '0200', txid: 'b'.repeat(64), userAmount: 5 }; j.utxos = [{ txid: 'c'.repeat(64), vout: 0, value: 9 }];
+  fs.writeFileSync(f, JSON.stringify(j));
+  const old = createClaimStore({ dir }).get(r.id);
+  assert.equal(old.state, 'signed'); assert.equal(old.signed.at, undefined);
+  assert.equal(createClaimStore({ dir }).accept(r.id, { shield: { txid: 'e'.repeat(64) } }).signed.shield, undefined);
+});

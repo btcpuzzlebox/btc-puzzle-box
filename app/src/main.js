@@ -16,6 +16,7 @@ import { parseShareParams, isLikelyBitcoinAddress, isValidBitcoinAddress } from 
 import { TARGET_ADDRESS, RANGE_START, RANGE_END } from "./config.js";
 import { claimRecipient } from "./claim-relay.js";
 import { initClaimSetup } from "./claim-setup.js";
+import { initClaimFilePanel } from "./claim-file-panel.js";
 
 import { testBigintWGSL }    from "./shaders/test_bigint.js";
 import { testSha256WGSL }    from "./shaders/test_sha256.js";
@@ -616,7 +617,7 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) =
       feeRateSatPerVb: feeDecision.rate, puzzle: record ? record.puzzle : PUZZLE_NUMBER,
       backup: !!claimRecipient(),   // an encrypted backup copy to this install's own claim key, unless there is none or it is off
       online: navigator.onLine,
-    }, report ? { onBuilt: (std) => report.signed(std, claimUtxos) } : {});
+    }, report ? { onBuilt: (std) => report.signed(std, claimUtxos), onShieldBuilt: (sh) => report.shieldBuilt(sh) } : {});
   } catch (e) {
     if (report) await report.failed(`claim pipeline: ${e.message}`, !navigator.onLine);
     // This catch had no anti-front-running warning, which made it the most dangerous
@@ -744,19 +745,27 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) =
 // once at a time here too (single flight per id).
 const claimApi = (typeof window !== "undefined" && window.puzzleboxClaims && typeof window.puzzleboxClaims.claimBegin === "function") ? window.puzzleboxClaims : null;
 const claimRuns = new Map();
+// The claim file panel (app/src/claim-file-panel.js): follows the claims the main process keeps.
+const claimFilePanel = claimApi && !isBrowserMode() ? initClaimFilePanel({ api: claimApi }) : { refresh: async () => null };
 const claimReporter = (record) => {
   const safe = (p) => p.catch((e) => console.warn("claim report failed:", e));
+  const shown = (p) => p.finally(() => { claimFilePanel.refresh().catch(() => {}); });
+  let standardTxid = null;   // the stored standard transaction, which the Shield variant must belong to
   return {
     // not "safe": if the signed transaction cannot be stored, nothing is submitted (the attempt fails and is retried)
-    signed: (std, utxos) => (claimApi.claimUpdate(record.id, {
+    signed: (std, utxos) => { standardTxid = std.txid; return shown(claimApi.claimUpdate(record.id, {
       utxos: utxos.map((u) => ({ txid: u.txid, vout: u.vout, value: Number(u.value), ...(u.prevTxHex ? { prevTxHex: u.prevTxHex } : {}) })),
-      signed: { standardHex: std.hex, txid: std.txid, userAmount: Number(std.userAmount) },
-    })),
-    accepted: (t) => safe(claimApi.claimAccepted(record.id, {
+      signed: { standardHex: std.hex, txid: std.txid, userAmount: Number(std.userAmount), fee: Number(std.fee), feeRateSatPerVb: Number(std.feeRateSatPerVb) },
+    })); },
+    // the Shield variant, kept before it is submitted (the claim file): failing to keep it never stops the submission
+    shieldBuilt: (sh) => shown(safe(claimApi.claimUpdate(record.id, {
+      shield: { hex: sh.hex, txid: sh.txid, standardTxid, userAmount: Number(sh.userAmount), shieldFee: Number(sh.shieldFee) },
+    }))),
+    accepted: (t) => shown(safe(claimApi.claimAccepted(record.id, {
       ...(t.shield && t.shield.ok && t.shield.txid ? { shield: { txid: t.shield.txid } } : {}),
       ...(t.slipstream && t.slipstream.ok && t.slipstream.txid ? { slipstream: { txid: t.slipstream.txid } } : {}),
-    })),
-    failed: (error, offline) => safe(claimApi.claimFailed(record.id, { error: String(error), offline: !!offline })),
+    }))),
+    failed: (error, offline) => shown(safe(claimApi.claimFailed(record.id, { error: String(error), offline: !!offline }))),
   };
 };
 // A claim whose transaction is already signed: send exactly it again to both pools (no key needed, no rebuild).
@@ -800,10 +809,11 @@ const runRecordClaim = (record) => {
   claimRuns.set(record.id, run);
   return run;
 };
-if (claimApi) claimApi.onClaimRun((r) => { runRecordClaim(r); });
+if (claimApi) claimApi.onClaimRun((r) => { claimFilePanel.refresh().catch(() => {}); runRecordClaim(r); });
 // a sealed key that cannot be opened here (a locked keyring, a reset Windows password): said once, with where it is (it
 // is never run). The wording follows what sealed it (storage: "windows" or "keyring").
 if (claimApi) claimApi.claimList().then((list) => {
+  claimFilePanel.refresh().catch(() => {});
   const unopened = list.filter((r) => r.sealedUnopened);
   const stuck = unopened.map((r) => `puzzle #${r.puzzle} in ${r.file || "claims/claim-" + r.id + ".json"}`);
   const windows = unopened.some((r) => r.storage === "windows");

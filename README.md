@@ -232,12 +232,18 @@ folder: `%APPDATA%\BTC Puzzle Box\` on Windows, `~/.config/BTC Puzzle Box/` on U
 - **Claim key:** on first start each install makes its own. The encrypted backup copy of a claim (the signed
   transactions, never the puzzle's key) goes to it and nobody else. The backup copy can be switched off, and a saved key
   restored, under **Manage backup and drill**.
+- **Claim file:** as soon as a claim is signed, the app writes a plain-text claim file into `claim-files/` in the data
+  folder: both signed transactions (the standard one for MARA Slipstream, the Shield one for Rebar Shield), what they
+  spend and pay, and how to submit them. It never holds the key. When a pool accepts the claim the file moves to
+  `claim-files/done/`; it is never deleted. **Save claim file…** (under **Manage backup and drill**, or in the tray) saves a
+  copy where you choose, and **Show QR** shows the standard transaction as a QR code for a minute. Submit it privately
+  only, at slipstream.mara.com: a public explorer or node reveals the public key and the prize is taken before it confirms.
 - **Sealing:** the claim key and any puzzle key the app finds are sealed with your Windows account (DPAPI) on Windows, and with your login
   keyring on Linux when one exists. Otherwise they are plain files (mode 0600). A copy of a sealed file opens nowhere
   else, so back the claim key up with **Save a copy…**, which writes one you can restore on any computer. Sealing on
   Windows is not yet tested on a real Windows PC; [SECURITY.md](SECURITY.md) lists the known limitations. Vanity key
   files are not sealed: they are readable text (mode 0600) in `vanity-keys/` in the data folder.
-- **What is in the data folder:** `config.json` (the options), `claim-key/` (your claim key), `claim-copies/` and `claim-drills/`
+- **What is in the data folder:** `config.json` (the options), `claim-key/` (your claim key), `claim-files/` (the claim file of a signed claim), `claim-copies/` and `claim-drills/`
   (saved copies and drill reports), `logs/` (the app's log, with keys hidden, up to three files of 512 KB), the files of any
   found key (`FOUND-KEY-…`), and the claim records and kangaroo points while they are in use. **Open data folder** (Options, or the tray) opens it. To move to a
   new computer, copy a **Save a copy…** of the claim key and, if you want them, `config.json` and your search record; a sealed key

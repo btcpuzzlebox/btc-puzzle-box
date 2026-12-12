@@ -254,6 +254,14 @@
               <button id="ckey-report" class="linklike" type="button" hidden>Open report</button>
             </div>
           </div>
+          <!-- The claim file (desktop app, app/src/claim-file-panel.js): shown while a signed claim is in progress. -->
+          <div id="cfile" class="cfile" hidden data-native-only>
+            <p id="cfile-note">The app keeps a text file of the signed claim in <code>claim-files/</code> in the data folder (the transaction, never the key), to submit by hand if no pool takes it. Submit it privately only.</p>
+            <button id="cfile-save" type="button" class="btn-ghost drill-btn">Save claim file…</button>
+            <button id="cfile-qr-btn" type="button" class="linklike">Show QR</button>
+            <span id="cfile-msg" class="ckey-tools-msg" role="status" aria-live="polite"></span>
+            <img id="cfile-qr" class="cfile-qr" hidden alt="QR code of the signed standard claim transaction" width="256" height="256" style="image-rendering: pixelated; background: #fff;">
+          </div>
           <!-- Claim drill (desktop app): the real claim code, offline, checked independently. -->
           <div id="drill" class="drill" hidden>
             <button id="drill-run" type="button" class="btn-ghost drill-btn">Run claim drill</button>

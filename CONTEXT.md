@@ -50,6 +50,10 @@ _Avoid_: Dismissed claim, cancelled claim, stopped claim
 A key reported as found that failed the independent check: it does not unlock the target address, so there is no claim.
 _Avoid_: Dismissed key, false hit, spurious hit (on screen)
 
+**Claim file**:
+A text file holding a claim's signed variants and how to submit them privately; never the key.
+_Avoid_: Claim backup, claim export
+
 **Claim drill**:
 An offline check of the claim code on this computer: real signing, a throwaway key, no money, no network.
 _Avoid_: Rehearsal (on screen), test claim

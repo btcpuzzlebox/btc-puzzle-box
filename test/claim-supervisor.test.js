@@ -155,3 +155,55 @@ test('a sealed record the keyring cannot open is never submitted or touched, and
   assert.throws(() => sup.giveUp(r0.id), /sealed|no such claim/);
   assert.equal(fs.readFileSync(file, 'utf8'), before);
 });
+
+// ---- the claim file hooks (electron/claim-file.js is the real consumer; here they are recorded)
+const U1 = [{ txid: '11'.repeat(32), vout: 0, value: 710000000 }];
+const shieldOf = (o = {}) => ({ hex: '0200' + '11'.repeat(32).match(/../g).reverse().join('') + 'aa', txid: 'cd'.repeat(32), standardTxid: TX, userAmount: 5, shieldFee: 2, ...o });
+
+test('cleanUpdate: signed takes an optional fee and rate; shield is checked and lowercased', () => {
+  const s = { standardHex: '0200ff', txid: TX, userAmount: 7 };
+  assert.deepEqual(cleanUpdate({ signed: { ...s, fee: 10000, feeRateSatPerVb: 69 } }).signed, { standardHex: '0200ff', txid: TX, userAmount: 7, fee: 10000, feeRateSatPerVb: 69 });
+  assert.deepEqual(cleanUpdate({ signed: s }).signed, { standardHex: '0200ff', txid: TX, userAmount: 7 }, 'old shape still fine');
+  for (const bad of [{ fee: -1 }, { fee: 1.5 }, { fee: '5' }, { feeRateSatPerVb: 0 }, { feeRateSatPerVb: NaN }, { feeRateSatPerVb: 100001 }]) assert.deepEqual(cleanUpdate({ signed: { ...s, ...bad } }).signed, { standardHex: '0200ff', txid: TX, userAmount: 7 }, JSON.stringify(bad));
+  const ok = cleanUpdate({ shield: shieldOf({ hex: 'AABB', txid: 'CD'.repeat(32), standardTxid: TX.toUpperCase() }) }).shield;
+  assert.deepEqual(ok, { hex: 'aabb', txid: 'cd'.repeat(32), standardTxid: TX, userAmount: 5, shieldFee: 2 });
+  for (const bad of [null, {}, shieldOf({ hex: 'xyz' }), shieldOf({ hex: '' }), shieldOf({ hex: 'aa'.repeat(400001) }), shieldOf({ txid: 'ab' }), shieldOf({ standardTxid: 'ab' }), shieldOf({ userAmount: -1 }), shieldOf({ shieldFee: 1.5 }), shieldOf({ userAmount: '5' })]) {
+    assert.throws(() => cleanUpdate({ shield: bad }), /bad Shield variant/, JSON.stringify(bad) && String(bad && bad.hex).slice(0, 8));
+  }
+  assert.deepEqual(cleanUpdate({ shield: shieldOf({ hex: 'aa'.repeat(400000) }) }).shield.hex.length, 800000, 'the cap is 800000 characters');
+});
+
+test('onSigned: on signed and shield updates and at start for signed claims; a throwing hook never throws out; onAccepted once', () => {
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'kp-sup-')), 'claims');
+  const x = rig(dir);
+  const signedCalls = [], acceptedCalls = [], logs = [];
+  const mk = (store, extra = {}) => createClaimSupervisor({ store, now: () => x.clock.t, setTimer: () => null, clearTimer: () => {}, log: (l) => logs.push(l),
+    onSigned: (r) => signedCalls.push(r), onAccepted: (r) => acceptedCalls.push(r), ...extra });
+  const sup = mk(x.store);
+  const r = sup.onHit('4c5ce114686a1336e07', CTX);
+  sup.update(r.id, { verified: true });
+  assert.equal(signedCalls.length, 0, 'nothing signed yet');
+  sup.update(r.id, { utxos: U1, signed: { standardHex: '0200ff', txid: TX, userAmount: 7, fee: 10, feeRateSatPerVb: 69 } });
+  assert.equal(signedCalls.length, 1); assert.equal(signedCalls[0].signed.txid, TX); assert.ok(signedCalls[0].signed.at);
+  sup.update(r.id, { shield: shieldOf() });
+  assert.equal(signedCalls.length, 2); assert.equal(signedCalls[1].signed.shield.txid, 'cd'.repeat(32));
+  sup.failed(r.id, { error: 'x' }); assert.equal(signedCalls.length, 2, 'other updates do not call it');
+  // at start: a signed claim; a claim not signed is skipped
+  const other = sup.onHit('1234', CTX); sup.update(other.id, { verified: true });
+  signedCalls.length = 0;
+  mk(x.store).start();
+  assert.deepEqual(signedCalls.map((c) => c.id), [r.id]);
+  // a hook that throws: update, start and accepted carry on
+  const boom = mk(x.store, { onSigned: () => { throw new Error('disk full'); }, onAccepted: () => { throw new Error('cannot move'); } });
+  boom.update(r.id, { shield: shieldOf() });
+  assert.doesNotThrow(() => boom.start());
+  assert.equal(boom.accepted(r.id, { shield: { txid: TX } }).state, 'accepted');
+  assert.ok(logs.some((l) => /claim file failed \(disk full\)/.test(l)) && logs.some((l) => /claim file move failed \(cannot move\)/.test(l)));
+  // onAccepted, once, with the receipt
+  const s2 = rig(), calls = [];
+  const sup2 = createClaimSupervisor({ store: s2.store, now: () => s2.clock.t, setTimer: () => null, clearTimer: () => {}, onAccepted: (rec) => calls.push(rec) });
+  const r2 = sup2.onHit('4c5ce114686a1336e07', CTX); sup2.update(r2.id, { verified: true });
+  sup2.update(r2.id, { signed: { standardHex: '0200ff', txid: TX, userAmount: 7 } });
+  sup2.accepted(r2.id, { shield: { txid: TX } });
+  assert.equal(calls.length, 1); assert.equal(calls[0].id, r2.id); assert.equal(calls[0].state, 'accepted');
+});

@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('puzzleboxClaims', {
   claimFailed: (id, o) => ipcRenderer.invoke('claim:failed', String(id), { error: String(o && o.error || '').slice(0, 300), offline: !!(o && o.offline) }),
   claimDismiss: (id, reason) => ipcRenderer.invoke('claim:dismiss', String(id), String(reason || '').slice(0, 200)),
   claimList: () => ipcRenderer.invoke('claim:list'),
+  claimSaveFile: (id) => ipcRenderer.invoke('claim:save-file', String(id)),
   onClaimRun: (cb) => { const h = (_e, r) => { try { cb(r); } catch { /* page handler */ } }; ipcRenderer.on('claim:run', h); return () => ipcRenderer.removeListener('claim:run', h); },
 });
 

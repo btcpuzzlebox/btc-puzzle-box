@@ -6,6 +6,10 @@ the version number.
 
 ## Unreleased
 
+- **Claim file**: as soon as a claim is signed, the app writes a plain-text file with both signed transactions (standard
+  and Shield) into `claim-files/` in the data folder, with what they spend and pay and how to submit them privately. It
+  moves to `claim-files/done/` once a pool accepts the claim. **Save claim file…** (claim panel and tray) saves a copy,
+  and **Show QR** shows the standard transaction as a QR code. The file never holds the key.
 - **Try it in your browser**: the web page now has a "Try it in your browser" button that opens the real WebGPU scan
   at `/app/`. It is much slower than the desktop app and finds keys but does not claim them: a found key is shown once
   on the page, nothing is saved, signed or sent. Kangaroo puzzles, vanity search and the native-only panels need the

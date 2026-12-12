@@ -10,7 +10,7 @@ const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const main = read('electron/main.js'), pre = read('electron/preload.js'), page = read('app/src/main.js');
 
 test('main: every claim channel checks its sender, and the preload exposes exactly those', () => {
-  const chans = ['claim:ready', 'claim:list', 'claim:begin', 'claim:update', 'claim:accepted', 'claim:failed', 'claim:dismiss'];
+  const chans = ['claim:ready', 'claim:list', 'claim:begin', 'claim:update', 'claim:accepted', 'claim:failed', 'claim:dismiss', 'claim:save-file'];
   assert.match(main, /const handle = \(ch, fn\) => ipcMain\.handle\(ch, async \(e, \.\.\.a\) => \{ if \(!trusted\(e\)\) throw new Error\('untrusted sender'\)/);
   for (const ch of chans) { assert.ok(main.includes(`handle('${ch}'`), ch); assert.ok(pre.includes(`'${ch}'`), ch); }
   // the page names the puzzle; the target address comes from the main process's own table, the payout is validated
@@ -48,13 +48,13 @@ test('page: a key found goes through the record, with the payout address of the 
 });
 
 test('page: the signed transaction is kept before it is submitted; every outcome is reported', () => {
-  assert.match(page, /report \? \{ onBuilt: \(std\) => report\.signed\(std, claimUtxos\) \} : \{\}/);
+  assert.match(page, /report \? \{ onBuilt: \(std\) => report\.signed\(std, claimUtxos\), onShieldBuilt: \(sh\) => report\.shieldBuilt\(sh\) \} : \{\}/);
   assert.match(page, /if \(tier1\.ok\) await report\.accepted\(tier1\);\s*else await report\.failed\(/);
   assert.match(page, /if \(report\) await report\.failed\(`claim pipeline: /);
   assert.match(page, /puzzle: record \? record\.puzzle : PUZZLE_NUMBER/);
   assert.match(page, /if \(record\.state === "signed" && record\.signed && record\.attempts < 3\) return resubmitSigned\(record\);\s*if \(record\.state === "signed"\) record = await claimApi\.claimUpdate\(record\.id, \{ rebuild: true \}\)/);
   // storing the signed transaction must succeed before anything is submitted (not swallowed)
-  assert.match(page, /signed: \(std, utxos\) => \(claimApi\.claimUpdate\(/);
+  assert.match(page, /signed: \(std, utxos\) => \{ standardTxid = std\.txid; return shown\(claimApi\.claimUpdate\(/);
   // no modal dialog over a claim in progress: it would block the page and every retry
   assert.match(page, /if \(!report\) try \{\s*alert\(/);
   assert.match(page, /claimApi\.claimReady\(\)/);
@@ -93,4 +93,27 @@ test('electron baseline: locked-down windows, navigation by real origin, no raw 
     assert.equal(sameOrigin(u), false, u);
   assert.match(main, /'will-navigate', \(e, url\) => \{ if \(!sameOrigin\(url\)\)/);
   assert.ok(!/exposeInMainWorld\([^)]*ipcRenderer\s*[,)]/.test(pre) && !/:\s*ipcRenderer\s*[,}]/.test(pre), 'ipcRenderer itself is never exposed');
+});
+
+test('claim file: written by the main process when a claim is signed, moved when accepted, saved from the panel and the tray', () => {
+  assert.match(main, /createClaimFiles\(\{ dir: path\.join\(app\.getPath\('userData'\), 'claim-files'\)/);
+  assert.match(main, /onSigned: \(r\) => claimFiles\.writeAuto\(r\), onAccepted: \(rec\) => claimFiles\.retire\(rec\.id\)/);
+  assert.match(main, /handle\('claim:save-file', \(id\) => saveClaimFile\(String\(id\)\)\)/);
+  assert.match(main, /`Save claim file \(puzzle #\$\{r\.puzzle\}\)…`/);
+  assert.match(main, /dialog\.showErrorBox\('BTC Puzzle Box: claim file'/);
+  assert.match(pre, /claimSaveFile: \(id\) => ipcRenderer\.invoke\('claim:save-file', String\(id\)\)/);
+  const tray = main.slice(main.indexOf("'Stop retrying the prize claim…'"));
+  assert.ok(tray.indexOf('Save claim file (puzzle #') > 0 && tray.indexOf('Save claim file (puzzle #') < tray.indexOf("'Open data folder'"));
+  // the page keeps the Shield variant before it submits, and sends the fee; the panel never writes to the claim status
+  assert.match(page, /onShieldBuilt: \(sh\) => report\.shieldBuilt\(sh\)/);
+  assert.match(page, /fee: Number\(std\.fee\), feeRateSatPerVb: Number\(std\.feeRateSatPerVb\)/);
+  assert.match(page, /shield: \{ hex: sh\.hex, txid: sh\.txid, standardTxid, userAmount: Number\(sh\.userAmount\), shieldFee: Number\(sh\.shieldFee\) \}/);
+  assert.match(page, /claimFilePanel\.refresh\(\)/);
+  const panel = read('app/src/claim-file-panel.js');
+  assert.ok(!/claim-status/.test(panel), 'no claim status');
+  assert.ok(!/innerHTML/.test(panel), 'no innerHTML');
+  const html = read('app/index.html');
+  assert.match(html, /<div id="cfile" class="cfile" hidden data-native-only>/);
+  assert.match(html, /id="cfile-qr"[^>]*alt="QR code of the signed standard claim transaction"/);
+  assert.match(html, /<span id="cfile-msg" class="ckey-tools-msg" role="status" aria-live="polite"><\/span>\s*<img id="cfile-qr"/);   // the QR sits outside the live region
 });

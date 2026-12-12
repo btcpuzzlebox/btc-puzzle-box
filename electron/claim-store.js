@@ -157,7 +157,16 @@ function createClaimStore({ dir, sealer = null, fs = nodeFs, now = () => Date.no
     if (change.utxos !== undefined) next.utxos = change.utxos;
     if (change.signed !== undefined) {
       if (r.state === 'unverified') throw new Error('claim: the key was not checked yet');
-      next.signed = change.signed; next.state = 'signed';
+      next.signed = { ...change.signed, at: now() }; next.state = 'signed';
+    }
+    if (change.shield !== undefined) {   // Rebar Shield's variant of the stored claim: only for the very transaction stored
+      const sh = change.shield;
+      if (r.state !== 'signed' || !r.signed) throw new Error('claim: there is no signed transaction to add the Shield variant to');
+      if (sh.standardTxid !== r.signed.txid) throw new Error('claim: the Shield variant belongs to another signed transaction');
+      const hex = String(sh.hex).toLowerCase();
+      const outpoints = Array.isArray(r.utxos) ? r.utxos : [];
+      if (!outpoints.length || !outpoints.every((u) => hex.includes(Buffer.from(String(u.txid), 'hex').reverse().toString('hex')))) throw new Error('claim: the Shield variant does not spend the same inputs');
+      next.signed = { ...r.signed, shield: { hex: sh.hex, txid: sh.txid, userAmount: sh.userAmount, shieldFee: sh.shieldFee, at: now() } };
     }
     for (const k of ['attempts', 'nextAttemptAt', 'inFlightSince', 'lastAttemptAt', 'lastError']) if (change[k] !== undefined) next[k] = change[k];
     return stamp(next, persist(fileOf(id), next, { sealIt: !!r.sealed }));
@@ -169,6 +178,8 @@ function createClaimStore({ dir, sealer = null, fs = nodeFs, now = () => Date.no
     if (!r) throw new Error('claim: no such claim in progress');
     if (r.sealedUnopened) throw new Error('claim: this record is sealed and cannot be opened here; it was kept');
     const { priv, sealed, sealedUnopened, privSealed, ...rest } = r;
+    // the receipt keeps the Shield variant's txid, not its hex (the standard hex and the inputs stay, as before)
+    if (rest.signed && rest.signed.shield) { const { hex, ...shieldRest } = rest.signed.shield; rest.signed = { ...rest.signed, shield: shieldRest }; }
     const receipt = { ...rest, state, privFp: fingerprint(priv), endedAt: now(), inFlightSince: null, nextAttemptAt: null, ...extra };
     writeAtomic(path.join(doneDir, `claim-${id}.json`), receipt);
     fs.unlinkSync(fileOf(id));

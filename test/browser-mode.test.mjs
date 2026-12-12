@@ -74,6 +74,7 @@ test("browser mode: no service worker is registered and the install prompt is no
   assert.match(main, /if \(!isBrowserMode\(\)\) wireInstallPrompt\(\)/);
   assert.match(main, /if \(!isBrowserMode\(\) && isLikelyBitcoinAddress\(.*\) noteSearchStarted\(\)/);
   assert.ok(NATIVE_ONLY_IDS.includes("install-cta"));
+  assert.ok(NATIVE_ONLY_IDS.includes("cfile"));
 });
 
 // a fake page for the key box: its elements, and a banner that later messages overwrite

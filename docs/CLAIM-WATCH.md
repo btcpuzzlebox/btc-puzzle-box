@@ -12,7 +12,7 @@ prize inputs themselves.
 |---|---|---|
 | `confirmed` | success | one of your transactions is in a block (height, confirmations); `final` after 6 |
 | **`lost-race`** | **critical** | a prize input was spent by a transaction that is **not yours**: someone else got there first |
-| `stalled` | warn | no confirmation after 3, 6 and 12 blocks, with advice that escalates (submit the standard transaction yourself, privately; never paste it into a public explorer) |
+| `stalled` | warn | no confirmation after 3, 6 and 12 blocks, with advice that escalates (submit the standard transaction yourself, privately; never paste it into a public explorer). The hex is in the claim file (`claim-files/` in the data folder) |
 | `unverifiable` / `recovered` | warn / info | no explorer reachable for 5 checks in a row (the claim itself is unaffected) / reachable again |
 | `reorg` | warn | the confirming block was reorganized away; watching continues |
 | `seen-in-mempool`, `started` | info | visible in the public mempool / watching began |

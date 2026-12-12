@@ -20,6 +20,7 @@ const { KangarooRunner } = require('./kangaroo-runner');
 const { runClaimDrill } = require('./claim-drill');
 const { createClaimStore } = require('./claim-store');
 const { createClaimSupervisor } = require('./claim-supervisor');
+const { createClaimFiles } = require('./claim-file');
 const { createExplorerNet, EXPLORER_HOSTS } = require('./explorer-net');
 const { saveKeyCopy, backupState, restoreKey, backupNagDue } = require('./claim-key-backup');
 const { pathToFileURL } = require('node:url');
@@ -134,6 +135,7 @@ let claims = null;   // claims in progress (electron/claim-supervisor.js), with 
 let keySealer = null;
 const sealWords = () => sealerLabel(keySealer ? keySealer.backend : (process.platform === 'win32' ? 'dpapi' : undefined));
 let claimStore = null;
+let claimFiles = null;   // the claim files (electron/claim-file.js)
 let status = initialStatus();
 let gpuFatalShown = false;
 const startHidden = process.argv.includes('--hidden') || cfg.startHidden;
@@ -523,6 +525,22 @@ async function saveClaimKeyCopy() {
   return rec;
 }
 
+// The claim file of an active signed claim, saved where the user asks (electron/claim-file.js): the same text the app keeps
+// in claim-files/. No key is needed, so it works for a sealed record that cannot be opened too. Returns { savedTo } or null.
+async function saveClaimFile(id) {
+  const rec = claims && claimFiles ? claims.active().find((r) => r.id === id && r.signed) : null;
+  if (!rec) throw new Error('there is no signed claim to save (a pool may have accepted it already)');
+  const { canceled, filePath } = await dialog.showSaveDialog(win && !win.isDestroyed() ? win : undefined, {
+    title: 'Save the claim file',
+    defaultPath: path.join(app.getPath('home'), `btc-puzzle-box-claim-puzzle-${rec.puzzle}-${String(rec.signed.txid).slice(0, 8)}.txt`),
+    buttonLabel: 'Save claim file', properties: ['createDirectory', 'showOverwriteConfirmation'],
+  });
+  if (canceled || !filePath) return null;
+  const r = claimFiles.saveCopy(rec, filePath);
+  console.log(`[PuzzleBox] claim file for puzzle #${rec.puzzle} saved to ${r.savedTo}`);
+  return r;
+}
+
 // Put a saved copy of a claim key back (electron/claim-key-backup.js restoreKey): after a reinstall or on a new computer.
 // Not while searching (the claim's backup copy goes to the key the page was started with). The current key is kept.
 async function restoreClaimKey() {
@@ -693,7 +711,9 @@ function startClaims() {
   });
   const store = claimStore = createClaimStore({ dir: path.join(app.getPath('userData'), 'claims'), sealer: keySealer, isValidAddress: isValidBitcoinAddress, log: (l) => console.log(`[PuzzleBox] ${l}`) });
   const pageWc = () => (win && !win.isDestroyed() && !win.webContents.isDestroyed() ? win.webContents : null);
+  claimFiles = createClaimFiles({ dir: path.join(app.getPath('userData'), 'claim-files'), log: (l) => console.log(`[PuzzleBox] ${l}`) });
   claims = createClaimSupervisor({
+    onSigned: (r) => claimFiles.writeAuto(r), onAccepted: (rec) => claimFiles.retire(rec.id),
     store, log: (l) => console.log(`[PuzzleBox] ${l}`), notify: (t, b) => notify(t, b, 'critical'), sealLabel: sealWords(),
     sendToPage: (r) => { const wc = pageWc(); if (!wc || wc.isLoading()) return false; wc.send('claim:run', r); return true; },
     // the first window is made by the app's own start (after the engine): before that there is nothing to bring back
@@ -723,6 +743,7 @@ function startClaims() {
     if (!address) throw new Error(`puzzle #${o.puzzle} is not known`);
     return claims.begin({ priv: String(o.priv).replace(/^0x/i, ''), verified: o.verified === true }, { puzzle: o.puzzle, address, payout, source: 'page' });
   });
+  handle('claim:save-file', (id) => saveClaimFile(String(id)));
   handle('claim:update', (id, o) => claims.update(String(id), o));
   handle('claim:accepted', (id, pools) => { const r = claims.accepted(String(id), pools); notify('BTC Puzzle Box: claim accepted', `A private pool accepted the claim for puzzle #${r.puzzle}. It pays ${r.payout}.`); return r; });
   handle('claim:failed', (id, o) => claims.failed(String(id), { error: o && o.error, offline: !!(o && o.offline) }));
@@ -953,7 +974,10 @@ function statusText() {
 function refresh() {
   if (!tray) return;
   const searching = status.phase === 'searching';
-  const claimBusy = !!(claims && claims.busy());
+  let claimsNow = [];   // read once per refresh: reading a record can open a sealed key
+  try { claimsNow = claims ? claims.active() : []; } catch { claimsNow = []; }
+  const claimBusy = claimsNow.some((r) => !r.sealedUnopened);
+  const signedClaims = claimsNow.filter((r) => r.state === 'signed' && r.signed);
   tray.setImage(icon(claimBusy || status.hit || (status.claim && status.claim.level === 'critical') ? 'alert' : searching ? 'running' : status.phase === 'error' ? 'alert' : status.phase === 'ready' ? 'ready' : 'idle'));
   tray.setToolTip(`BTC Puzzle Box: ${statusText()}`);
   const visible = !!win && win.isVisible();
@@ -962,6 +986,7 @@ function refresh() {
     { type: 'separator' },
     { label: statusText(), enabled: false },
     ...(claimBusy ? [{ label: 'Stop retrying the prize claim…', click: giveUpClaims }] : []),
+    ...(claimFiles ? signedClaims : []).map((r) => ({ label: `Save claim file (puzzle #${r.puzzle})…`, click: () => saveClaimFile(r.id).catch((e) => dialog.showErrorBox('BTC Puzzle Box: claim file', e.message)) })),
     ...(status.claim && status.claim.level !== 'info' ? [{ label: `Claim: ${status.claim.msg.slice(0, 70)}`, enabled: false }] : []),
     ...(status.gpu ? [{ label: `GPU: ${status.gpu.slice(0, 60)}`, enabled: false }] : []),
     ...(fallbackNow && nativeBin ? [{ label: 'Native engine failed earlier: try it again', click: () => { cfg.nativeFallback = false; cfg.nativeFallbackVersion = null; save(); relaunch(); } }] : []),

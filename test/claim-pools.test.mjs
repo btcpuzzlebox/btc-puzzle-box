@@ -63,3 +63,29 @@ test("Shield's fee is bounded: an absurd rate, a strange address or a fee over 2
   x = await run({ feerateSatPerVb: 99999n, address: A }, 6000n);
   assert.deepEqual(x.sent, ["slip"]); assert.match(x.r.tier1.shield.error, /out of bounds/);
 });
+
+test("the Shield variant is handed to onShieldBuilt before it is submitted; a throwing or hanging onShieldBuilt never stops the submission", async () => {
+  const { orchestrateClaim } = await import("../app/src/claim-orchestrator.js");
+  const A = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
+  const std = { hex: "aa", txid: T, userAmount: 1, fee: 1 }, sh = { hex: "bb", txid: OTHER, userAmount: 1, shieldFee: 1, shieldAddress: A };
+  const run = async (onShieldBuilt) => {
+    const order = [];
+    const deps = { buildStandard: () => std, buildShield: () => sh, getShieldInfo: async () => ({}), chooseTier: () => ({ address: A, feerateSatPerVb: 2n }),
+      submitShield: async (hex, txid) => { order.push("submit"); return { txid }; }, submitSlipstream: async (h, t) => ({ txid: t }), shieldStoreDeadlineMs: 30,
+      onShieldBuilt: async (b) => { order.push("built:" + b.hex); return onShieldBuilt(b); } };
+    const r = await orchestrateClaim({ priv: 1n, privHex: "1", addr: "1x", destination: A, utxos: [{ value: 710000000 }], online: true, puzzle: 71, backup: false }, deps);
+    return { r, order };
+  };
+  let x = await run(async () => {});
+  assert.deepEqual(x.order, ["built:bb", "submit"]); assert.equal(x.r.tier1.shield.ok, true);
+  x = await run(async () => { throw new Error("disk full"); });
+  assert.deepEqual(x.order, ["built:bb", "submit"]); assert.equal(x.r.tier1.shield.ok, true);
+  x = await run(() => new Promise(() => {}));   // never answers: the deadline lets the submission go
+  assert.deepEqual(x.order, ["built:bb", "submit"]); assert.equal(x.r.tier1.shield.ok, true);
+  // a skipped Shield variant (fee over the cap) is never handed over
+  const none = []; 
+  await orchestrateClaim({ priv: 1n, privHex: "1", addr: "1x", destination: A, utxos: [{ value: 710000000 }], online: true, puzzle: 71, backup: false }, {
+    buildStandard: () => std, buildShield: () => ({ ...sh, shieldFee: 99999999n }), getShieldInfo: async () => ({}), chooseTier: () => ({ address: A, feerateSatPerVb: 2n }),
+    submitShield: async () => assert.fail("skipped"), submitSlipstream: async (h, t) => ({ txid: t }), onShieldBuilt: async () => none.push(1) });
+  assert.deepEqual(none, []);
+});

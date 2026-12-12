@@ -18,7 +18,7 @@ export const desktopFetch = (url, opts, { win = globalThis.window, fetchFn = (..
 // sure they stay that way, and takes away the install card, whose promise (offline, like an app) needs a service worker.
 export const NATIVE_ONLY_IDS = [
   "kangaroo-panel", "gpu-panel", "closest-call",
-  "claim-checks", "claim-manage", "ckey", "ckey-setup", "drill", "install-cta", "about-version",
+  "claim-checks", "claim-manage", "ckey", "ckey-setup", "cfile", "drill", "install-cta", "about-version",
 ];
 
 export const hideNativeOnly = (doc = document) => {

@@ -28,11 +28,14 @@ import { buildClaimPayload, giftWrapClaim, publishClaim } from "./claim-relay.js
 
 const POOL_DEADLINE_MS = 25000;
 const WRAP_DEADLINE_MS = 13000;
-const makeDeadline = (ms) => (promise, label) => Promise.race([
-  promise,
-  new Promise((_, reject) =>
-    setTimeout(() => reject(new Error(`${label}: no response after ${ms / 1000}s`)), ms)),
-]);
+const SHIELD_STORE_DEADLINE_MS = 5000;
+const makeDeadline = (ms) => (promise, label) => {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${label}: no response after ${ms / 1000}s`)), ms); }),
+  ]).finally(() => clearTimeout(timer));
+};
 
 const capError = (e) => String(e && e.message ? e.message : e).slice(0, 200);
 
@@ -69,12 +72,15 @@ export const orchestrateClaim = async (input, deps = {}) => {
     publish       = publishClaim,
     now           = () => Math.floor(Date.now() / 1000),
     onBuilt       = async () => {},   // the signed standard variant, before anything is submitted: the caller keeps it
+    onShieldBuilt = async () => {},   // the Shield variant, before it is submitted: the caller keeps it (the claim file); never blocks it
+    shieldStoreDeadlineMs = SHIELD_STORE_DEADLINE_MS,
     deadlineMs    = POOL_DEADLINE_MS,
     wrapDeadlineMs = WRAP_DEADLINE_MS,
   } = deps;
 
   const withDeadline = makeDeadline(deadlineMs);
   const withWrapDeadline = makeDeadline(wrapDeadlineMs);
+  const withStoreDeadline = makeDeadline(shieldStoreDeadlineMs);
   const ts = now();
 
   const standard = buildStandard({ privBigInt: priv, userAddress: destination, utxos,
@@ -110,6 +116,7 @@ export const orchestrateClaim = async (input, deps = {}) => {
       if (fee !== null && fee > cap) {
         return { attempted: true, ok: false, error: `shield fee ${built.shieldFee} sats is more than 2% of the prize: skipped` };
       }
+      try { await withStoreDeadline(Promise.resolve().then(() => onShieldBuilt(built)), "shield store"); } catch { /* the variant is submitted anyway */ }
       try {
         const res = await withDeadline(submitShield(built.hex, built.txid), "shield submit");
         return { attempted: true, ok: true, txid: res.txid, built };

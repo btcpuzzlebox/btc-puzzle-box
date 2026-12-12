@@ -45,6 +45,14 @@ function cleanUpdate(o) {
     const s = o.signed;
     if (!s || !HEX_RE.test(String(s.standardHex)) || String(s.standardHex).length > 800000 || !TXID_RE.test(String(s.txid))) throw new Error('claim: bad signed transaction');
     c.signed = { standardHex: String(s.standardHex).toLowerCase(), txid: String(s.txid).toLowerCase(), userAmount: Number.isSafeInteger(Number(s.userAmount)) ? Number(s.userAmount) : null };
+    if (s.fee !== undefined && Number.isSafeInteger(s.fee) && s.fee >= 0) c.signed.fee = s.fee;
+    if (s.feeRateSatPerVb !== undefined && Number.isFinite(s.feeRateSatPerVb) && s.feeRateSatPerVb > 0 && s.feeRateSatPerVb <= 100000) c.signed.feeRateSatPerVb = s.feeRateSatPerVb;
+  }
+  if (o.shield !== undefined) {
+    const h = o.shield;
+    if (!h || typeof h.hex !== 'string' || !HEX_RE.test(h.hex) || h.hex.length > 800000 || !TXID_RE.test(String(h.txid)) || !TXID_RE.test(String(h.standardTxid)) ||
+        !Number.isSafeInteger(h.userAmount) || h.userAmount < 0 || !Number.isSafeInteger(h.shieldFee) || h.shieldFee < 0) throw new Error('claim: bad Shield variant');
+    c.shield = { hex: h.hex.toLowerCase(), txid: String(h.txid).toLowerCase(), standardTxid: String(h.standardTxid).toLowerCase(), userAmount: h.userAmount, shieldFee: h.shieldFee };
   }
   return c;
 }
@@ -53,9 +61,11 @@ function createClaimSupervisor({
   store, now = () => Date.now(), setTimer = setInterval, clearTimer = clearInterval, rng = Math.random,
   sendToPage = () => false, ensurePage = () => {}, notify = () => {}, onChange = () => {}, log = () => {},
   tickMs = 15e3, leaseMs = 180e3, pageWaitMs = 60e3, sealLabel = sealerLabel(),
+  onSigned = () => {}, onAccepted = () => {},   // the claim file (electron/claim-file.js): a failure here is logged, never thrown
 } = {}) {
   let pageReady = false, timer = null, waitingSince = null, waitNoticeSent = false;
   const unopenedSeen = new Set();
+  const hook = (fn, r, what) => { try { fn(r); } catch (e) { log(`claim ${r && r.id}: ${what} failed (${e.message})`); } };
   const changed = () => { try { onChange(); } catch (e) { log(`claim onChange: ${e.message}`); } };
 
   const fail = (r, error, offline) => {
@@ -115,6 +125,8 @@ function createClaimSupervisor({
     start() {
       // a new start of the app runs nothing yet: a lease left by the previous run (it crashed or quit mid-attempt) is void
       try { for (const r of store.active()) if (r.inFlightSince && !r.sealedUnopened) store.patch(r.id, { inFlightSince: null }); } catch (e) { log(`claim store: ${e.message}`); }
+      // a claim signed before the claim file existed, or whose file could not be written then: written now (idempotent)
+      try { for (const r of store.active()) if (r.state === 'signed' && r.signed && !r.sealedUnopened) hook(onSigned, r, 'claim file'); } catch (e) { log(`claim store: ${e.message}`); }
       if (!timer) { timer = setTimer(tick, tickMs); timer && timer.unref && timer.unref(); }
       tick();
     },
@@ -138,11 +150,19 @@ function createClaimSupervisor({
       changed();
       return held;
     },
-    update(id, o) { leased(id); const r = store.patch(id, { ...cleanUpdate(o || {}), inFlightSince: now() }); changed(); return r; },
+    update(id, o) {
+      leased(id);
+      const c = cleanUpdate(o || {});
+      const r = store.patch(id, { ...c, inFlightSince: now() });
+      if (c.signed || c.shield) hook(onSigned, r, 'claim file');
+      changed();
+      return r;
+    },
     accepted(id, pools) {
       leased(id);
       const rec = store.accept(id, pools);
       log(`claim ${id}: accepted by ${Object.keys(rec.pools).join(' and ')}`);
+      hook(onAccepted, rec, 'claim file move');
       changed();
       return rec;
     },
