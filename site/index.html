@@ -47,6 +47,7 @@
     <a class="tab" href="#how">How it works</a>
     <a class="tab" href="#safety">Safety</a>
     <a class="tab" href="#install">Install</a>
+    <a class="tab" href="#faq">FAQ</a>
     <a class="tab" href="#about">About</a>
   </nav>
 </header>
@@ -196,6 +197,19 @@ sudo apt update &amp;&amp; sudo apt install btc-puzzle-box</code></pre>
         <p class="fp">The repository holds the latest release for 64-bit PCs and is signed with its own key, fingerprint <code>C742 091A F8F5 9972 681E BFF2 B49B 2E48 38D0 8DE8</code>.</p></details></li>
     </ol>
   </div>
+</section>
+
+<section id="faq" class="sec" aria-labelledby="faq-title">
+  <h2 id="faq-title">Questions about the Bitcoin puzzles</h2>
+  <dl class="rows">
+    <div><dt>What is the Bitcoin puzzle?</dt><dd>In 2015 a set of Bitcoin addresses was funded, each from a private key that lies in a known range. Puzzle number N has a key between 2<sup>N-1</sup> and 2<sup>N</sup>, so each puzzle is twice the work of the one before. The small ones were solved long ago; the larger ones still hold their prizes.</dd></div>
+    <div><dt>Can I really win?</dt><dd>Almost certainly not. A key in puzzle #71's range is one of 2<sup>70</sup>, and one graphics card checks a tiny slice of that. Most people who run the app will never find a key, and the electricity is real. It is a long shot, not an income.</dd></div>
+    <div><dt>Which puzzles can the app search?</dt><dd>Puzzles #71 to #120 by scanning the range, and puzzles #135 to #160, whose public keys are on chain, with Pollard's kangaroo. Solved puzzle #39 is there as a practice run, so you can watch a search finish.</dd></div>
+    <div><dt>Do I need an NVIDIA graphics card?</dt><dd>No. NVIDIA cards use the fastest engine (CUDA), AMD and Intel cards use Vulkan, and the processor can search too. There is also a <a href="app/">version that runs in your browser</a> on WebGPU, which claims nothing and keeps no key.</dd></div>
+    <div><dt>What happens if it finds a key?</dt><dd>The app checks the key again on the processor, saves it, signs the claim on your computer and sends it to private mining pools, so nobody can race you for the prize. The whole prize, minus the network fee, goes to your own address. <a href="#safety">How your key stays yours</a>.</dd></div>
+    <div><dt>Is it safe and free?</dt><dd>It is free and open source under the MIT License, the releases come with signed checksums, and the app has no server and no account. Read the <a href="https://github.com/btcpuzzlebox/btc-puzzle-box" data-goatcounter-click="github-repo">source</a> and check the signature before you run it.</dd></div>
+    <div><dt>Is there a faster way than searching?</dt><dd>Not for a puzzle whose public key is unknown. <a href="#shortcuts">Why there is no shortcut</a>.</dd></div>
+  </dl>
 </section>
 
 <section id="about" class="sec" aria-labelledby="about-title">
