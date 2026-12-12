@@ -1,7 +1,80 @@
 // RIPEMD-160 in WGSL. Single-block (≤55-byte) variant — covers the 32-byte SHA-256
 // output that this hash is applied to in the Bitcoin pipeline.
 
-export const ripemd160WGSL = /* wgsl */ `
+// The 80 rounds of ripemd160_sha32 written out, for the straight-line variant. Everything a round
+// reads from a table in the looped version (message index, shift, constant, round function) is a
+// literal here, and the padded block is named words x0..x15 with the known ones constant, so the
+// compiler folds what it can and no table index is left at run time. Same maths as the looped
+// ripemd160_sha32 below, which stays as the reference.
+const RM_R_L_JS = [
+   0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15,
+   7,  4, 13,  1, 10,  6, 15,  3, 12,  0,  9,  5,  2, 14, 11,  8,
+   3, 10, 14,  4,  9, 15,  8,  1,  2,  7,  0,  6, 13, 11,  5, 12,
+   1,  9, 11, 10,  0,  8, 12,  4, 13,  3,  7, 15, 14,  5,  6,  2,
+   4,  0,  5,  9,  7, 12,  2, 10, 14,  1,  3,  8, 11,  6, 15, 13,
+];
+const RM_R_R_JS = [
+   5, 14,  7,  0,  9,  2, 11,  4, 13,  6, 15,  8,  1, 10,  3, 12,
+   6, 11,  3,  7,  0, 13,  5, 10, 14, 15,  8, 12,  4,  9,  1,  2,
+  15,  5,  1,  3,  7, 14,  6,  9, 11,  8, 12,  2, 10,  0,  4, 13,
+   8,  6,  4,  1,  3, 11, 15,  0,  5, 12,  2, 13,  9,  7, 10, 14,
+  12, 15, 10,  4,  1,  5,  8,  7,  6,  2, 13, 14,  0,  3,  9, 11,
+];
+const RM_S_L_JS = [
+  11, 14, 15, 12,  5,  8,  7,  9, 11, 13, 14, 15,  6,  7,  9,  8,
+   7,  6,  8, 13, 11,  9,  7, 15,  7, 12, 15,  9, 11,  7, 13, 12,
+  11, 13,  6,  7, 14,  9, 13, 15, 14,  8, 13,  6,  5, 12,  7,  5,
+  11, 12, 14, 15, 14, 15,  9,  8,  9, 14,  5,  6,  8,  6,  5, 12,
+   9, 15,  5, 11,  6,  8, 13, 12,  5, 12, 13, 14, 11,  8,  5,  6,
+];
+const RM_S_R_JS = [
+   8,  9,  9, 11, 13, 15, 15,  5,  7,  7,  8, 11, 14, 14, 12,  6,
+   9, 13, 15,  7, 12,  8,  9, 11,  7,  7, 12,  7,  6, 15, 13, 11,
+   9,  7, 15, 11,  8,  6,  6, 14, 12, 13,  5, 14, 13, 13,  7,  5,
+  15,  5,  8, 11, 14, 14,  6, 14,  6,  9, 12,  9, 12,  5, 15,  8,
+   8,  5, 12,  9, 12,  5, 14,  6,  8, 13,  6,  5, 15, 13, 11, 11,
+];
+// Round function and constant per group of 16, left line then right line (x, y, z are B, C, D).
+const RM_LEFT = [
+  [(x, y, z) => `(${x} ^ ${y} ^ ${z})`, "0x00000000u"],
+  [(x, y, z) => `((${x} & ${y}) | (~${x} & ${z}))`, "0x5A827999u"],
+  [(x, y, z) => `((${x} | ~${y}) ^ ${z})`, "0x6ED9EBA1u"],
+  [(x, y, z) => `((${x} & ${z}) | (${y} & ~${z}))`, "0x8F1BBCDCu"],
+  [(x, y, z) => `(${x} ^ (${y} | ~${z}))`, "0xA953FD4Eu"],
+];
+const RM_RIGHT = [
+  [RM_LEFT[4][0], "0x50A28BE6u"], [RM_LEFT[3][0], "0x5C4DD124u"], [RM_LEFT[2][0], "0x6D703EF3u"],
+  [RM_LEFT[1][0], "0x7A6D76E9u"], [RM_LEFT[0][0], "0x00000000u"],
+];
+const ripemd160Sha32Unrolled = () => {
+  const out = [];
+  out.push("fn ripemd160_sha32(m: array<u32, 8>) -> array<u32, 5> {");
+  for (let i = 0; i < 8; i++) out.push(`  let x${i} = m[${i}];`);
+  out.push("  let x8 = 0x80u;");
+  for (let i = 9; i < 14; i++) out.push(`  let x${i} = 0u;`);
+  out.push("  let x14 = 256u;", "  let x15 = 0u;");
+  out.push("  var A = 0x67452301u; var B = 0xEFCDAB89u; var C = 0x98BADCFEu; var D = 0x10325476u; var E = 0xC3D2E1F0u;");
+  out.push("  var Ap = A; var Bp = B; var Cp = C; var Dp = D; var Ep = E;");
+  for (let j = 0; j < 80; j++) {
+    const g = j >> 4;
+    const [fl, kl] = RM_LEFT[g], [fr, kr] = RM_RIGHT[g];
+    const addK = (k) => (k === "0x00000000u" ? "" : ` + ${k}`);
+    out.push("  {");
+    out.push(`    let T = rotl32(A + ${fl("B", "C", "D")} + x${RM_R_L_JS[j]}${addK(kl)}, ${RM_S_L_JS[j]}u) + E;`);
+    out.push("    A = E; E = D; D = rotl32(C, 10u); C = B; B = T;");
+    out.push(`    let Tp = rotl32(Ap + ${fr("Bp", "Cp", "Dp")} + x${RM_R_R_JS[j]}${addK(kr)}, ${RM_S_R_JS[j]}u) + Ep;`);
+    out.push("    Ap = Ep; Ep = Dp; Dp = rotl32(Cp, 10u); Cp = Bp; Bp = Tp;");
+    out.push("  }");
+  }
+  out.push("  return array<u32, 5>(0xEFCDAB89u + C + Dp, 0x98BADCFEu + D + Ep, 0x10325476u + E + Ap,");
+  out.push("                       0xC3D2E1F0u + A + Bp, 0x67452301u + B + Cp);");
+  out.push("}");
+  return out.join("\n");
+};
+
+export const buildRipemd160WGSL = ({ unrolled = false } = {}) => HEAD + (unrolled ? ripemd160Sha32Unrolled() + "\n\n" : SHA32) + SHORT;
+
+const HEAD = /* wgsl */ `
 
 const RM_K_L: array<u32, 5> = array<u32, 5>(
   0x00000000u, 0x5A827999u, 0x6ED9EBA1u, 0x8F1BBCDCu, 0xA953FD4Eu
@@ -77,7 +150,9 @@ fn ripemd160_compress(state: ptr<function, array<u32, 5>>, block: ptr<function, 
   (*state)[3] = new_h3;
   (*state)[4] = new_h4;
 }
+`;
 
+const SHA32 = /* wgsl */ `
 // RIPEMD-160 of exactly 32 bytes: the SHA-256 digest, packed little-endian into m[0..7] by the
 // caller. The padding is constant (block[8] = 0x80, block[9..13] = 0, block[14] = 256 bits,
 // block[15] = 0), and the 80 rounds are written as five loops of 16 so the round function and
@@ -133,7 +208,9 @@ fn ripemd160_sha32(m: array<u32, 8>) -> array<u32, 5> {
   return array<u32, 5>(0xEFCDAB89u + C + Dp, 0x98BADCFEu + D + Ep, 0x10325476u + E + Ap,
                        0xC3D2E1F0u + A + Bp, 0x67452301u + B + Cp);
 }
+`;
 
+const SHORT = /* wgsl */ `
 // RIPEMD-160 of byte_len bytes packed into 14 LE u32 words. byte_len ≤ 55.
 fn ripemd160_short(bytes: array<u32, 14>, byte_len: u32) -> array<u32, 5> {
   var block: array<u32, 16>;
@@ -160,3 +237,5 @@ fn ripemd160_short(bytes: array<u32, 14>, byte_len: u32) -> array<u32, 5> {
   return state;
 }
 `;
+
+export const ripemd160WGSL = buildRipemd160WGSL();

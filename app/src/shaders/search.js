@@ -20,7 +20,7 @@
 // centre key is BATCH_KEYS + 1 + BATCH_HALF and no entry can match; a zero dx would otherwise
 // zero the batch product and corrupt every key of that thread's batch. Puzzle chunk starts are
 // about 2^70 anyway; the floor is for test ranges and for the claim to be true rather than
-// likely. docs/affine-batch-plan.md.
+// likely.
 //
 // Offsets. Thread t owns keys [t*S, t*S + S) of the chunk, S = keys_per_thread. The first
 // centre sits at offset BATCH_HALF; its plus points are offsets c+1..c+BATCH_HALF and its minus
@@ -32,7 +32,7 @@
 // `base_pub` is the affine pubkey for the chunk's starting privkey, computed on the CPU (one
 // scalar mul per chunk, amortized). Output: atomic counter + small fixed-size hit array.
 //
-// Constraints this shape respects, all measured (docs/affine-batch-plan.md): dependent field
+// Constraints this shape respects, all measured while the kernel was built: dependent field
 // multiplies live inside loop bodies (naga miscompiles straight-line chains of three or more; the
 // batch inversion is loop-carried and the point formulas sit in the sign loop), ONE per-thread
 // array of KG_ENTRIES U256 (4,128 bytes at BATCH_HALF 128, under Safari's 8 KB function-scope
@@ -41,8 +41,8 @@
 // occupancy, and with it throughput, when that grows).
 
 import { secp256k1WGSL } from "./secp256k1.js";
-import { sha256WGSL } from "./sha256.js";
-import { ripemd160WGSL } from "./ripemd160.js";
+import { buildSha256WGSL } from "./sha256.js";
+import { buildRipemd160WGSL } from "./ripemd160.js";
 
 // Shared with the CPU side (coordinator, tests): the CPU builds the kG table with these and
 // sizes the params buffer from them. Changing BATCH_HALF changes the WGSL, so it changes the
@@ -52,7 +52,42 @@ export const BATCH_KEYS = 2 * BATCH_HALF + 1; // keys per batch: centre, BATCH_H
 export const KG_ENTRIES = BATCH_HALF + 1;     // plus one entry for BATCH_KEYS * G, the centre step
 export const OFFSET_TABLE_BITS = 22;
 
-export const searchWGSL = secp256k1WGSL + sha256WGSL + ripemd160WGSL + /* wgsl */ `
+// Shader variants, so a change to the kernel can be measured against the shipped one on the same
+// machine (docs/webgpu-scan-measurements.md). The dev-only ?kernel= page parameter picks one in
+// SearchCoordinator.setup(); no parameter, or an unknown name, means SHIPPED_KERNEL. A variant is
+// the knobs below and nothing else, so the shipped kernel stays reproducible byte for byte.
+//   keysPerThread  S, the stride between thread starts. A whole number of batches (BATCH_KEYS).
+//   workgroupSize  threads per workgroup. The one source of truth for @workgroup_size, for the
+//                  coordinator's partition() and for the capability tests.
+//   wgOverride     compile the size as a WGSL `override WG_SIZE` set at pipeline creation, instead
+//                  of a literal. The shipped kernel keeps the literal.
+//   unrolledHash   SHA-256 and RIPEMD-160 as straight-line rounds with the constants as literals,
+//                  a 16-word rolling schedule, and no table index left at run time.
+export const WORKGROUP_SIZE = 64;
+export const SHIPPED_KERNEL = "a";
+const SHIPPED = { keysPerThread: 514, workgroupSize: WORKGROUP_SIZE, wgOverride: false, unrolledHash: false };
+// One entry per candidate under test, each one knob away from the shipped kernel, so a run is
+// ?kernel=a against ?kernel=<name>. ?kernel=b is whichever one CANDIDATE_KERNEL names.
+export const KERNEL_VARIANTS = {
+  a: SHIPPED,
+  "c1-1028": { ...SHIPPED, keysPerThread: 1028 },
+  "c1-2056": { ...SHIPPED, keysPerThread: 2056 },
+  "c2": { ...SHIPPED, unrolledHash: true },
+  "c4-32": { ...SHIPPED, workgroupSize: 32, wgOverride: true },
+  "c4-128": { ...SHIPPED, workgroupSize: 128, wgOverride: true },
+  "c4-256": { ...SHIPPED, workgroupSize: 256, wgOverride: true },
+};
+export const CANDIDATE_KERNEL = "c1-1028";
+export const kernelVariant = (name) => KERNEL_VARIANTS[name] ?? KERNEL_VARIANTS[SHIPPED_KERNEL];
+// The variant name the page asked for with ?kernel=, resolved to a known one. `search` is location.search.
+export const kernelName = (search) => {
+  const asked = new URLSearchParams(search || "").get("kernel");
+  if (asked === "b") return CANDIDATE_KERNEL;
+  return asked && Object.hasOwn(KERNEL_VARIANTS, asked) ? asked : SHIPPED_KERNEL;
+};
+
+export const buildSearchWGSL = ({ workgroupSize, wgOverride, unrolledHash }) => secp256k1WGSL
+  + buildSha256WGSL({ unrolled: unrolledHash }) + buildRipemd160WGSL({ unrolled: unrolledHash }) + /* wgsl */ `
 
 struct ThreadOffset {
   x: U256,
@@ -139,7 +174,8 @@ fn check_point(t: u32, offset: u32, x: U256, y: U256) {
   }
 }
 
-@compute @workgroup_size(64)
+${wgOverride ? `override WG_SIZE: u32 = ${workgroupSize}u;\n` : ""}
+@compute @workgroup_size(${wgOverride ? "WG_SIZE" : workgroupSize})
 fn search(@builtin(global_invocation_id) gid: vec3<u32>) {
   let t = gid.x;
   let S = params.keys_per_thread;
@@ -221,3 +257,10 @@ fn search(@builtin(global_invocation_id) gid: vec3<u32>) {
   }
 }
 `;
+
+export const searchWGSL = buildSearchWGSL(kernelVariant(SHIPPED_KERNEL));
+// The WGSL for a named variant; the pipeline constants it needs go with it.
+export const searchShaderFor = (name) => {
+  const v = kernelVariant(name);
+  return { wgsl: name === SHIPPED_KERNEL ? searchWGSL : buildSearchWGSL(v), constants: v.wgOverride ? { WG_SIZE: v.workgroupSize } : undefined };
+};

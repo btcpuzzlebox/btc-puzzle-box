@@ -396,7 +396,10 @@ const computeFingerprint = async (adapter) => {
 // v3: four blocking SEARCH smoke tests added for the affine batch kernel (centre, plus side,
 // slice edge, second batch). The WGSL change already invalidates every fingerprint, so this
 // is the manifest contract being kept rather than a re-run being forced.
-const GATE_VERSION = 3;
+// v4: SEARCH smoke cases for the keys-per-thread seams (offset S-1, S, 2S-1, the last key) and, when a
+// candidate kernel is in the table, its own copies of the smoke cases plus a variant-equivalence case.
+// The fingerprint hashes only the shipped kernel's WGSL, so a stored pass would not have run them.
+const GATE_VERSION = 4;
 
 const getStoredPreflight = () => {
   try { return JSON.parse(localStorage.getItem(PREFLIGHT_KEY) || "null"); }

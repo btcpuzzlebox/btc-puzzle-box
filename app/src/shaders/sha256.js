@@ -2,7 +2,58 @@
 // compressed-pubkey input used in the puzzle search. Multi-block hashing can be
 // added later if a use case appears.
 
-export const sha256WGSL = /* wgsl */ `
+// The round constants, for the straight-line variant below, which writes them into the source.
+const SHA_K_JS = [
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
+const lit = (n) => `0x${(n >>> 0).toString(16).padStart(8, "0")}u`;
+
+// sha256_pubkey33 with the 64 rounds written out. The schedule is a rolling window of sixteen
+// words (w0..w15, each overwritten in place from round 16 on, never a 64-entry array), and the
+// round constants are literals, so nothing is indexed at run time. The padding words are known:
+// w9..w14 are zero and w15 is 264, which the compiler folds. The working variables take new names
+// each round instead of being shuffled, so the unrolled code needs no copies. Same maths as the
+// looped sha256_pubkey33 below, which the SEARCH smoke tests and the variant-equivalence test hold
+// it to.
+const sha256Pubkey33Unrolled = () => {
+  const out = [];
+  out.push("fn sha256_pubkey33(w: array<u32, 9>) -> array<u32, 8> {");
+  for (let i = 0; i < 8; i++) out.push(`  var w${i} = w[${i}];`);
+  out.push("  var w8 = (w[8] & 0xFF000000u) | 0x00800000u;");
+  for (let i = 9; i < 15; i++) out.push(`  var w${i} = 0u;`);
+  out.push("  var w15 = 264u;");
+  let [a, b, c, d, e, f, g, h] = ["a0", "b0", "c0", "d0", "e0", "f0", "g0", "h0"];
+  const iv = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  [a, b, c, d, e, f, g, h].forEach((n, i) => out.push(`  let ${n} = ${lit(iv[i])};`));
+  for (let r = 0; r < 64; r++) {
+    const wr = `w${r % 16}`;
+    if (r >= 16) {
+      const w15_ = `w${(r + 1) % 16}`, w2_ = `w${(r + 14) % 16}`, w7_ = `w${(r + 9) % 16}`;
+      out.push(`  ${wr} = ${wr} + (rotr32(${w15_}, 7u) ^ rotr32(${w15_}, 18u) ^ (${w15_} >> 3u)) + ${w7_} + (rotr32(${w2_}, 17u) ^ rotr32(${w2_}, 19u) ^ (${w2_} >> 10u));`);
+    }
+    const t1 = `t1_${r}`, na = `a${r + 1}`, ne = `e${r + 1}`;
+    out.push(`  let ${t1} = ${h} + (rotr32(${e}, 6u) ^ rotr32(${e}, 11u) ^ rotr32(${e}, 25u)) + ((${e} & ${f}) ^ (~${e} & ${g})) + ${lit(SHA_K_JS[r])} + ${wr};`);
+    out.push(`  let ${ne} = ${d} + ${t1};`);
+    out.push(`  let ${na} = ${t1} + (rotr32(${a}, 2u) ^ rotr32(${a}, 13u) ^ rotr32(${a}, 22u)) + ((${a} & ${b}) ^ (${a} & ${c}) ^ (${b} & ${c}));`);
+    [a, b, c, d, e, f, g, h] = [na, a, b, c, ne, e, f, g];
+  }
+  const sums = [a, b, c, d, e, f, g, h].map((n, i) => `${lit(iv[i])} + ${n}`);
+  out.push(`  return array<u32, 8>(${sums.join(", ")});`);
+  out.push("}");
+  return out.join("\n");
+};
+
+// The looped pieces are the shipped ones; unrolled swaps only sha256_pubkey33.
+export const buildSha256WGSL = ({ unrolled = false } = {}) => HEAD + (unrolled ? sha256Pubkey33Unrolled() + "\n\n" : PUBKEY33) + SHORT;
+
+const HEAD = /* wgsl */ `
 
 const SHA_K: array<u32, 64> = array<u32, 64>(
   0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu, 0x59f111f1u, 0x923f82a4u, 0xab1c5ed5u,
@@ -46,7 +97,9 @@ fn sha256_compress(state: ptr<function, array<u32, 8>>, block: ptr<function, arr
   (*state)[4] = (*state)[4] + e; (*state)[5] = (*state)[5] + f;
   (*state)[6] = (*state)[6] + g; (*state)[7] = (*state)[7] + h;
 }
+`;
 
+const PUBKEY33 = /* wgsl */ `
 // SHA-256 of exactly 33 bytes: the compressed pubkey, the search kernel's only input. The caller
 // packs bytes 0..31 big-endian into w[0..7] and byte 32 into the top byte of w[8]; this function
 // supplies the 0x80 marker in w[8], the six zero words and the 264-bit length, so the padding
@@ -81,7 +134,9 @@ fn sha256_pubkey33(w: array<u32, 9>) -> array<u32, 8> {
   return array<u32, 8>(0x6a09e667u + a, 0xbb67ae85u + b, 0x3c6ef372u + c, 0xa54ff53au + d,
                        0x510e527fu + e, 0x9b05688cu + f, 0x1f83d9abu + g, 0x5be0cd19u + h);
 }
+`;
 
+const SHORT = /* wgsl */ `
 // SHA-256 of byte_len bytes packed into 14 BE u32 words. byte_len must be ≤ 55.
 // Caller: bytes[i] = (b[4i]<<24) | (b[4i+1]<<16) | (b[4i+2]<<8) | b[4i+3]
 // Bytes past byte_len are ignored (we mask + apply 0x80 padding ourselves).
@@ -115,3 +170,5 @@ fn sha256_short(bytes: array<u32, 14>, byte_len: u32) -> array<u32, 8> {
   return state;
 }
 `;
+
+export const sha256WGSL = buildSha256WGSL();

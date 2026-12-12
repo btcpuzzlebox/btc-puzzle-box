@@ -245,8 +245,8 @@ fn fp_mul(a: U256, b: U256) -> U256 {
 // Squaring is deliberately a plain multiply. A dedicated u256_sqr (28 cross products
 // doubled plus 8 diagonals, 36 mul32 instead of 64) was built, verified, and measured
 // 2026-09-11 in the real kernel on an Apple M1: Chrome (Tint) LOST 4% (7.14 to 6.88
-// MK/s) while Deno (naga) gained 9%. Same register-pressure trap as the unrolling
-// experiment in docs/wgsl-unroll-experiment.md: three passes over a live U512 cost
+// MK/s) while Deno (naga) gained 9%. Same register-pressure trap as an earlier unrolling
+// experiment (since removed from the tree): three passes over a live U512 cost
 // more occupancy than the 28 saved multiplies bought. Browser is the product.
 fn fp_sqr(a: U256) -> U256 {
   return fp_mul(a, a);

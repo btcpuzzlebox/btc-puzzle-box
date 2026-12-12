@@ -165,6 +165,7 @@ const pageUrl = () => {
   pageGpuLoad = cfg.throttle;
   if (cfg.autoStartSearch && isValidBitcoinAddress(cfg.pay) && !(claims && claims.busy())) { q.set('autostart', '1'); q.set('pay', cfg.pay); }
   if (cfg.throttle < 100) q.set('throttle', String(cfg.throttle));
+  if (process.env.PUZZLEBOX_KERNEL) q.set('kernel', process.env.PUZZLEBOX_KERNEL);   // dev only: the WebGPU shader variant to measure (app/src/shaders/search.js)
   if (fallbackNow) q.set('native', 'failed');   // this launch runs the fallback engine because the NVIDIA one failed
   return `${web.origin}/?${q}`;
 };

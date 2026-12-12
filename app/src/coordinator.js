@@ -3,24 +3,26 @@
 // localStorage checkpoint of the calibrated dispatch size.
 
 import { getDevice, initWebGPU } from "./webgpu.js";
-import { searchWGSL, BATCH_HALF, BATCH_KEYS, KG_ENTRIES } from "./shaders/search.js";
+import { BATCH_HALF, BATCH_KEYS, KG_ENTRIES, OFFSET_TABLE_BITS, SHIPPED_KERNEL, kernelName, kernelVariant, searchShaderFor } from "./shaders/search.js";
 import { scalarMul, kgTablePoints, bigIntToLimbsLE } from "./reference/secp.js";
 import { privToPkh, privToAddress } from "./reference/address.js";
 import { decodeP2PKH } from "./reference/base58.js";
 import { yieldTask } from "./yield.js";
 
-const WORKGROUP_SIZE = 64;                        // matches @workgroup_size in search.js
 const MAX_HITS = 16;
-// Two affine batches per thread by default (BATCH_KEYS in search.js is 257 = 2 * 128 + 1). The
-// per-thread start point (about 12 mixed adds plus one Fermat inverse for the affine conversion)
-// is paid once per dispatch per thread, so more keys per thread amortise it: one batch spends
-// about 3 field ops per key on it, two batches about 1.5. The literal is kept so
-// scripts/test-offset-table.mjs can scrape it; the check below pins it to a whole number of
-// batches. A thread can be handed fewer keys (small dispatches, watchdog recovery, the smoke
-// tests); the kernel then spends a batch's arithmetic on fewer hashes.
-const KEYS_PER_THREAD = 514;
-if (KEYS_PER_THREAD % BATCH_KEYS !== 0) console.error("KEYS_PER_THREAD must be a multiple of BATCH_KEYS from search.js");
-const OFFSET_TABLE_BITS = 22;                     // matches OFFSET_TABLE_BITS in search.js
+// Workgroup size and keys per thread belong to the shader variant (KERNEL_VARIANTS in search.js,
+// the one source of truth for the shader, partition() and the tests); this.variant holds the one
+// in use. Shipped: 64 threads, 514 keys per thread, which is two affine batches (BATCH_KEYS in
+// search.js is 257 = 2 * 128 + 1). The per-thread start point (about 12 mixed adds plus one
+// Fermat inverse for the affine conversion) is paid once per dispatch per thread, so more keys
+// per thread amortise it: one batch spends about 3 field ops per key on it, two batches about
+// 1.5. A thread can be handed fewer keys (small dispatches, watchdog recovery, the smoke tests);
+// the kernel then spends a batch's arithmetic on fewer hashes. The whole-batches check lives in
+// checkVariant() below, and test/webgpu-coordinator.test.mjs pins it for every variant.
+const checkVariant = (v) => {
+  if (v.keysPerThread % BATCH_KEYS !== 0) console.error("keysPerThread must be a multiple of BATCH_KEYS from search.js");
+  return v;
+};
 const HEADER_BYTES = 32 + 32 + 20 + 4;            // base_x, base_y, target_pkh, keys_per_thread
 const TABLE_BYTES  = OFFSET_TABLE_BITS * 64;      // 22 entries × (X + Y) = 1408 bytes
 const KG_TABLE_BYTES = KG_ENTRIES * 64;           // 129 entries × (X + Y) = 8256 bytes, after the offset table
@@ -37,13 +39,17 @@ const MIN_DISPATCH_MS    = 50;
 const MAX_DISPATCH_MS    = 500;
 const CALIBRATION_KEY    = "puzzlecrack.dispatchKeys";
 
-// Smallest and default per-dispatch sizes. We START at one workgroup's worth so
+// Default per-dispatch size. We START at one workgroup's worth so
 // the very first dispatch on an uncalibrated device can't blow the OS GPU
 // watchdog (TDR) before recalibrate() has a chance to run — critical on slower
 // mobile GPUs. recalibrate() then ramps up toward TARGET_DISPATCH_MS. A device
 // with a persisted calibration (desktop) keeps its larger value.
-const MIN_DISPATCH_KEYS     = WORKGROUP_SIZE;                 // 64 (one thread per lane, one key each)
-const DEFAULT_DISPATCH_KEYS = WORKGROUP_SIZE * KEYS_PER_THREAD; // 32896 (one workgroup, two batches per thread)
+// The smallest dispatch is one thread per lane, one key each, so it follows the workgroup size
+// (64 shipped). The default is a literal, not workgroup size times keys per thread: 64 * 514 =
+// 32,896 keys, one workgroup of two batches per thread. A variant with more keys per thread keeps
+// this size, and partition() then shrinks its keys per thread to fit one workgroup, so a
+// candidate kernel cannot make the first uncalibrated dispatch any longer than it is today.
+const DEFAULT_DISPATCH_KEYS = 32_896;
 const MAX_RECOVERY_ATTEMPTS = 4;                             // consecutive device losses before giving up
 // Re-acquire schedule after a device loss: one immediate attempt, then these waits between the
 // retries, so five attempts and about 15 s of waiting (plus up to ACQUIRE_BUDGET_MS per attempt
@@ -70,18 +76,22 @@ const ACQUIRE_BUDGET_MS     = 10_000;
 // per-dispatch overhead looks like. At 1<<26 the PRO 6000 lands near 176 ms.
 //
 // THE BINDING LIMIT IS OFFSET_TABLE_BITS, NOT u32 AND NOT THE WORKGROUP COUNT, and it
-// fails SILENTLY. The shader places thread t at (t * KEYS_PER_THREAD) * G by walking the
+// fails SILENTLY. The shader places thread t at (t * S) * G by walking the
 // bits of t across offset_table[0..OFFSET_TABLE_BITS-1], so max t must stay under
 // 2^OFFSET_TABLE_BITS. Past that the high bits are never read, the thread starts from the
 // wrong pubkey and scans the wrong keys, and nothing raises an error.
-// Both ceilings scale with KEYS_PER_THREAD. The rows below were written for 48 keys per
-// thread; at 258 (the affine batch kernel) the table allows 2^22 * 258 = 1.08e9 keys and
-// 65,535 workgroups allow 65,535 * 64 * 258 = 1.08e9, so:
-//   1<<26 ->  4,065 workgroups, max t   260,159  = 18 of 22 bits   (v81 to v102)
-//   1<<28 -> 16,257 workgroups, max t 1,040,447  = 20 of 22 bits, two spare  <- here
-//   1<<29 -> 32,514 workgroups, max t 2,080,895  = 21 bits
-//   1<<30 -> 65,028 workgroups, max t 4,161,791  = fits both, with 507 workgroups to spare
-//   1<<31 breaks both. Do NOT go past 1<<29 without raising OFFSET_TABLE_BITS in lockstep
+// Both ceilings scale with keys per thread (S). The rows below are for the shipped S = 514
+// and 64 threads per workgroup: the table allows 2^22 * 514 = 2.16e9 keys and 65,535 workgroups
+// allow 65,535 * 64 * 514 = 2.16e9, so:
+//   1<<26 ->  2,041 workgroups, max t   130,623  = 17 of 22 bits   (v81 to v102)
+//   1<<28 ->  8,161 workgroups, max t   522,303  = 19 of 22 bits, three spare  <- here
+//   1<<29 -> 16,321 workgroups, max t 1,044,543  = 20 bits
+//   1<<30 -> 32,641 workgroups, max t 2,089,023  = 21 bits
+//   1<<31 -> 65,281 workgroups, max t 4,177,983  = 22 bits, only just inside both bounds
+// (The rows were first written for 48 keys per thread, then 258. A variant with more keys per
+// thread has fewer threads for the same keys, and a smaller workgroup has more workgroups for the
+// same threads, so partition() checks the table bound for the variant it is given.)
+// Do NOT go past 1<<29 without raising OFFSET_TABLE_BITS in lockstep
 // (here and in search.js; the table costs 64 bytes per bit). partition() asserts the table
 // bound so a future change cannot cross it silently. The workgroup limit binds one
 // workgroup before the table does, but maxComputeWorkgroupsPerDimension is only a spec
@@ -144,6 +154,8 @@ const buildKgTable = () => {
 export class SearchCoordinator {
   constructor() {
     this.device = null;
+    this.kernel = SHIPPED_KERNEL;                 // the shader variant's name; setup() picks it from ?kernel=
+    this.variant = checkVariant(kernelVariant(SHIPPED_KERNEL));
     this.pipeline = null;
     this.paramsBuf = null;
     this.outputBuf = null;
@@ -205,14 +217,20 @@ export class SearchCoordinator {
     }
     this.device = device;
 
-    const module = device.createShaderModule({ code: searchWGSL });
+    // The dev-only ?kernel= parameter chooses the shader variant (a, b, or a candidate's name; see
+    // KERNEL_VARIANTS in search.js). No parameter means the shipped kernel. A variant that does not
+    // compile fails the same way the shipped one would, below. Removed once a winner ships.
+    this.kernel = kernelName(globalThis.location?.search);
+    this.variant = checkVariant(kernelVariant(this.kernel));
+    const { wgsl, constants } = searchShaderFor(this.kernel);
+    const module = device.createShaderModule({ code: wgsl });
     const info = await module.getCompilationInfo();
     for (const m of info.messages) {
       if (m.type === "error") throw new Error(`search shader compile error: ${m.message} at line ${m.lineNum}`);
     }
     this.pipeline = await device.createComputePipelineAsync({
       layout: "auto",
-      compute: { module, entryPoint: "search" },
+      compute: constants ? { module, entryPoint: "search", constants } : { module, entryPoint: "search" },
     });
 
     this.paramsBuf = device.createBuffer({
@@ -366,7 +384,7 @@ export class SearchCoordinator {
   // baked in here MUST equal the keys_per_thread in the header and the stride the CPU
   // reconstructs a hit with. Those three drifting apart is exactly the bug this method
   // exists to make impossible; before 2026-08-19 the table was built once with
-  // KEYS_PER_THREAD while partition() was free to hand the shader a smaller value.
+  // a fixed keys-per-thread while partition() was free to hand the shader a smaller value.
   //
   // Cached because a build is 22 CPU scalarMuls (~100ms) and the recovery ramp walks back
   // up through several strides, so an uncached build would run repeatedly on the one path
@@ -485,7 +503,7 @@ export class SearchCoordinator {
   recalibrate(elapsedMs) {
     let next = this.keysPerDispatch;
     if (elapsedMs > MAX_DISPATCH_MS) {
-      next = Math.max(WORKGROUP_SIZE, Math.floor(next / 2));
+      next = Math.max(this.variant.workgroupSize, Math.floor(next / 2));
     } else if (elapsedMs < MIN_DISPATCH_MS) {
       next = Math.min(MAX_KEYS_PER_DISPATCH, next * 2);
     } else if (elapsedMs < TARGET_DISPATCH_MS) {
@@ -500,24 +518,25 @@ export class SearchCoordinator {
   // Compute a (workgroups, keysPerThread) split that produces approximately
   // `desired` keys per dispatch. Constraints:
   //   - keysPerThread >= 1
-  //   - workgroups * WORKGROUP_SIZE * keysPerThread >= desired
-  //   - keep workgroups * WORKGROUP_SIZE under 2^OFFSET_TABLE_BITS, which is the real
+  //   - workgroups * workgroupSize * keysPerThread >= desired
+  //   - keep workgroups * workgroupSize under 2^OFFSET_TABLE_BITS, which is the real
   //     ceiling (see MAX_KEYS_PER_DISPATCH). The old comment here named u32 as the
   //     constraint; u32 is ~64x away and was never the thing that binds.
   partition(desired) {
-    let keysPerThread = KEYS_PER_THREAD;
-    let workgroups = Math.max(1, Math.ceil(desired / (WORKGROUP_SIZE * keysPerThread)));
+    const { workgroupSize, keysPerThread: maxKeysPerThread } = this.variant;
+    let keysPerThread = maxKeysPerThread;
+    let workgroups = Math.max(1, Math.ceil(desired / (workgroupSize * keysPerThread)));
     // The shader reads only OFFSET_TABLE_BITS bits of the thread index; a thread above that
     // would start from the wrong pubkey and report wrong work as done, with no error raised.
-    if (workgroups * WORKGROUP_SIZE > (1 << OFFSET_TABLE_BITS)) {
-      throw new Error(`dispatch of ${desired} keys needs ${workgroups * WORKGROUP_SIZE} threads, above the 2^${OFFSET_TABLE_BITS} offset-table bound`);
+    if (workgroups * workgroupSize > (1 << OFFSET_TABLE_BITS)) {
+      throw new Error(`dispatch of ${desired} keys needs ${workgroups * workgroupSize} threads, above the 2^${OFFSET_TABLE_BITS} offset-table bound`);
     }
     // For a single-workgroup dispatch (the small end, incl. watchdog recovery),
     // also shrink keys-per-thread so the per-thread wall-time can drop below the
     // OS watchdog. Costs batch-inversion efficiency, but a completed small
     // dispatch beats a device-killing large one.
     if (workgroups === 1) {
-      keysPerThread = Math.max(1, Math.min(KEYS_PER_THREAD, Math.ceil(desired / WORKGROUP_SIZE)));
+      keysPerThread = Math.max(1, Math.min(maxKeysPerThread, Math.ceil(desired / workgroupSize)));
     }
     return { workgroups, keysPerThread };
   }
@@ -597,7 +616,7 @@ export class SearchCoordinator {
       prepared = null;
 
       const { workgroups, keysPerThread } = this.partition(this.keysPerDispatch);
-      const totalKeysThisDispatch = workgroups * WORKGROUP_SIZE * keysPerThread;
+      const totalKeysThisDispatch = workgroups * this.variant.workgroupSize * keysPerThread;
 
       let hits, elapsedMs, stride;
       try {
@@ -620,7 +639,7 @@ export class SearchCoordinator {
         // a minimal dispatch within its watchdog window).
         console.warn("dispatch failed (likely device lost / TDR):", e);
         this.consecutiveLosses += 1;
-        const shrunk = Math.max(MIN_DISPATCH_KEYS, Math.floor(this.keysPerDispatch / 8));
+        const shrunk = Math.max(this.variant.workgroupSize, Math.floor(this.keysPerDispatch / 8));
         this.keysPerDispatch = shrunk;
         localStorage.setItem(CALIBRATION_KEY, String(shrunk));
 

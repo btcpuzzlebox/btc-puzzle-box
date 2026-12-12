@@ -7,7 +7,7 @@ import { testSha256WGSL } from "./shaders/test_sha256.js";
 import { testRipemd160WGSL } from "./shaders/test_ripemd160.js";
 import { testSecp256k1WGSL } from "./shaders/test_secp256k1.js";
 import { testPipelineWGSL } from "./shaders/test_pipeline.js";
-import { searchWGSL, BATCH_HALF, BATCH_KEYS, KG_ENTRIES } from "./shaders/search.js";
+import { BATCH_HALF, BATCH_KEYS, KG_ENTRIES, SHIPPED_KERNEL, CANDIDATE_KERNEL, kernelVariant, searchShaderFor } from "./shaders/search.js";
 import { ripemd160 } from "./reference/ripemd160.js";
 import { P, Gx, Gy, scalarMul, kgTablePoints } from "./reference/secp.js";
 import { privToPkh } from "./reference/address.js";
@@ -318,39 +318,85 @@ const TESTS = [
   ...pipelineTests(),
 
   // ---- Search shader integration (planted-key smoke test) ----
-  ...searchSmokeTests(),
+  ...searchSmokeTests(SHIPPED_KERNEL),
+  // The kernel under test as ?kernel=b, when it differs from the shipped one: the same smoke
+  // cases at its own keys per thread and workgroup size, then the two kernels against each other.
+  ...(CANDIDATE_KERNEL !== SHIPPED_KERNEL ? [...searchSmokeTests(CANDIDATE_KERNEL), searchEquivalenceTest(SHIPPED_KERNEL, CANDIDATE_KERNEL)] : []),
 ];
 
-function searchSmokeTests() {
-  // Build a search-params buffer matching the WGSL SearchParams layout:
-  //   header (88): base_x, base_y, target_pkh, keys_per_thread
-  //   table (1408): 22 * (X, Y) of (2^k * keys_per_thread) * G
-  //   kg table (KG_ENTRIES * 64): (i + 1) * G for i < BATCH_HALF, then (2 * BATCH_HALF + 1) * G
-  const TABLE_BITS = 22;
-  const KG_OFFSET = 88 + TABLE_BITS * 64;
-  const PARAMS_SIZE = KG_OFFSET + KG_ENTRIES * 64;
-  const packParams = (basePub, targetPkh, keysPerThread) => {
-    const buf = new Uint8Array(PARAMS_SIZE);
-    buf.set(bigIntToLimbBytes(basePub[0]), 0);
-    buf.set(bigIntToLimbBytes(basePub[1]), 32);
-    buf.set(targetPkh, 64);
-    const dv = new DataView(buf.buffer);
-    dv.setUint32(84, keysPerThread, true);
-    // Offset table: each entry is (2^k * keysPerThread) * G in affine.
-    let multiplier = BigInt(keysPerThread);
-    for (let k = 0; k < TABLE_BITS; k++) {
-      const point = scalarMul(multiplier);
-      buf.set(bigIntToLimbBytes(point[0]), 88 + k * 64);
-      buf.set(bigIntToLimbBytes(point[1]), 88 + k * 64 + 32);
-      multiplier *= 2n;
-    }
-    kgTablePoints(BATCH_HALF).forEach((point, i) => {
-      buf.set(bigIntToLimbBytes(point[0]), KG_OFFSET + i * 64);
-      buf.set(bigIntToLimbBytes(point[1]), KG_OFFSET + i * 64 + 32);
-    });
-    return buf;
-  };
+// Search-params buffer matching the WGSL SearchParams layout:
+//   header (88): base_x, base_y, target_pkh, keys_per_thread
+//   table (1408): 22 * (X, Y) of (2^k * keys_per_thread) * G
+//   kg table (KG_ENTRIES * 64): (i + 1) * G for i < BATCH_HALF, then (2 * BATCH_HALF + 1) * G
+const SEARCH_TABLE_BITS = 22;
+const SEARCH_KG_OFFSET = 88 + SEARCH_TABLE_BITS * 64;
+const SEARCH_PARAMS_SIZE = SEARCH_KG_OFFSET + KG_ENTRIES * 64;
+const packSearchParams = (basePub, targetPkh, keysPerThread) => {
+  const buf = new Uint8Array(SEARCH_PARAMS_SIZE);
+  buf.set(bigIntToLimbBytes(basePub[0]), 0);
+  buf.set(bigIntToLimbBytes(basePub[1]), 32);
+  buf.set(targetPkh, 64);
+  const dv = new DataView(buf.buffer);
+  dv.setUint32(84, keysPerThread, true);
+  // Offset table: each entry is (2^k * keysPerThread) * G in affine.
+  let multiplier = BigInt(keysPerThread);
+  for (let k = 0; k < SEARCH_TABLE_BITS; k++) {
+    const point = scalarMul(multiplier);
+    buf.set(bigIntToLimbBytes(point[0]), 88 + k * 64);
+    buf.set(bigIntToLimbBytes(point[1]), 88 + k * 64 + 32);
+    multiplier *= 2n;
+  }
+  kgTablePoints(BATCH_HALF).forEach((point, i) => {
+    buf.set(bigIntToLimbBytes(point[0]), SEARCH_KG_OFFSET + i * 64);
+    buf.set(bigIntToLimbBytes(point[1]), SEARCH_KG_OFFSET + i * 64 + 32);
+  });
+  return buf;
+};
 
+// Run the search kernel of variant `kernel` once, over at least `threads` threads (a whole number of
+// its workgroups, so a 32-wide or 256-wide kernel covers the same thread range as the 64-wide
+// one). Returns the raw 132-byte output: u32 count + 16 * (u32 thread, u32 offset).
+const runSearchKernel = async (kernel, { basePriv, targetPriv, keysPerThread, threads = 64 }) => {
+  const { wgsl, constants } = searchShaderFor(kernel);
+  const wg = kernelVariant(kernel).workgroupSize;
+  const params = packSearchParams(scalarMul(basePriv), await privToPkh(targetPriv), keysPerThread);
+  return runComputeOnce({
+    shaderCode: wgsl,
+    entryPoint: "search",
+    inputBytes: params,
+    outputByteLen: 132,
+    dispatch: [Math.ceil(threads / wg), 1, 1],
+    constants,
+  });
+};
+
+// Two kernels, same inputs, same output bytes. Covers a planted hit in the second batch of a
+// thread (so the batch step, the minus side and the hashing all run) and a dispatch with no hit.
+// The thread range is the same 256 threads for every workgroup size.
+function searchEquivalenceTest(kernelA, kernelB) {
+  const S = BATCH_KEYS + BATCH_HALF + 5;
+  const inputs = [
+    { basePriv: 1000n, targetPriv: 1000n + 3n * BigInt(S) + BigInt(BATCH_KEYS + 20), keysPerThread: S, threads: 256, hit: true },
+    { basePriv: 1000n, targetPriv: 999_999_999n, keysPerThread: S, threads: 256, hit: false },
+  ];
+  return {
+    name: `SEARCH smoke variant equivalence: ${kernelA} and ${kernelB} give identical output bytes`,
+    run: async () => {
+      for (const input of inputs) {
+        const a = await runSearchKernel(kernelA, input);
+        const b = await runSearchKernel(kernelB, input);
+        const same = a.length === b.length && a.every((v, i) => v === b[i]);
+        const count = new DataView(a.buffer).getUint32(0, true);
+        if (!same || count !== (input.hit ? 1 : 0)) {
+          return { ok: false, got: `${kernelA}: ${[...a.slice(0, 12)]}, ${kernelB}: ${[...b.slice(0, 12)]}`, want: "identical bytes" };
+        }
+      }
+      return { ok: true, got: "identical", want: "identical" };
+    },
+  };
+}
+
+function searchSmokeTests(kernel) {
   // Search output layout: u32 count + 16 * (u32 thread, u32 offset) = 132 bytes.
   const unpackOut = (out) => {
     const dv = new DataView(out.buffer, out.byteOffset, out.byteLength);
@@ -365,49 +411,41 @@ function searchSmokeTests() {
     return { count, hits };
   };
 
-  const runSearch = async ({ basePriv, targetPriv, keysPerThread }) => {
-    const basePub = scalarMul(basePriv);
-    const targetPkh = await privToPkh(targetPriv);
-    const params = packParams(basePub, targetPkh, keysPerThread);
-    const out = await runComputeOnce({
-      shaderCode: searchWGSL,
-      entryPoint: "search",
-      inputBytes: params,
-      outputByteLen: 132,
-      dispatch: [1, 1, 1],   // 1 workgroup of 64 threads
-    });
-    return unpackOut(out);
-  };
+  // 64 threads, as many whole workgroups as that takes: one for the shipped kernel, two of 32, and
+  // for a 128 or 256 wide kernel one workgroup with more threads than the cases name. The extra
+  // threads scan keys past the planted one, which the single target never matches.
+  const runSearch = async (c) => unpackOut(await runSearchKernel(kernel, { ...c, threads: 64 }));
+  const tag = kernel === SHIPPED_KERNEL ? "" : ` [${kernel}]`;
 
   const cases = [
     {
-      name: "SEARCH smoke #1: target at offset 0 (priv 7, base 7)",
+      name: `SEARCH smoke${tag} #1: target at offset 0 (priv 7, base 7)`,
       basePriv: 7n, targetPriv: 7n, keysPerThread: 4,
       expect: (h) => h.count === 1 && h.hits[0].threadId === 0 && h.hits[0].keyOffset === 0,
     },
     {
-      name: "SEARCH smoke #2: target at offset 1 (priv 8, base 7)",
+      name: `SEARCH smoke${tag} #2: target at offset 1 (priv 8, base 7)`,
       basePriv: 7n, targetPriv: 8n, keysPerThread: 4,
       expect: (h) => h.count === 1 && h.hits[0].threadId === 0 && h.hits[0].keyOffset === 1,
     },
     {
-      name: "SEARCH smoke #3: target across thread boundary (priv 11, base 7, S=4)",
+      name: `SEARCH smoke${tag} #3: target across thread boundary (priv 11, base 7, S=4)`,
       basePriv: 7n, targetPriv: 11n, keysPerThread: 4,
       expect: (h) => h.count === 1 && h.hits[0].threadId === 1 && h.hits[0].keyOffset === 0,
     },
     {
-      name: "SEARCH smoke #4: target far in dispatch (priv 234, base 100, S=4)",
+      name: `SEARCH smoke${tag} #4: target far in dispatch (priv 234, base 100, S=4)`,
       basePriv: 100n, targetPriv: 234n, keysPerThread: 4,
       // offset = 134 = 33*4 + 2  ->  thread 33, keyOffset 2
       expect: (h) => h.count === 1 && h.hits[0].threadId === 33 && h.hits[0].keyOffset === 2,
     },
     {
-      name: "SEARCH smoke #5: no hit (target outside dispatch range)",
+      name: `SEARCH smoke${tag} #5: no hit (target outside dispatch range)`,
       basePriv: 7n, targetPriv: 999_999n, keysPerThread: 4,
       expect: (h) => h.count === 0,
     },
     {
-      name: "SEARCH smoke #6: large privkey base (puzzle-shaped)",
+      name: `SEARCH smoke${tag} #6: large privkey base (puzzle-shaped)`,
       basePriv: 0x40000000000000000n, targetPriv: 0x40000000000000005n, keysPerThread: 4,
       // offset 5 -> thread 1, keyOffset 1
       expect: (h) => h.count === 1 && h.hits[0].threadId === 1 && h.hits[0].keyOffset === 1,
@@ -422,25 +460,43 @@ function searchSmokeTests() {
       const B = BigInt;
       return [
         {
-          name: `SEARCH smoke #7: batch centre (S=${K}, thread 0, offset ${H})`,
+          name: `SEARCH smoke${tag} #7: batch centre (S=${K}, thread 0, offset ${H})`,
           basePriv: 7n, targetPriv: 7n + B(H), keysPerThread: K,
           expect: (h) => h.count === 1 && h.hits[0].threadId === 0 && h.hits[0].keyOffset === H,
         },
         {
-          name: `SEARCH smoke #8: plus side, last key of thread 63 (S=${K}, offset ${K - 1})`,
+          name: `SEARCH smoke${tag} #8: plus side, last key of thread 63 (S=${K}, offset ${K - 1})`,
           basePriv: 7n, targetPriv: 7n + 63n * B(K) + B(K - 1), keysPerThread: K,
           expect: (h) => h.count === 1 && h.hits[0].threadId === 63 && h.hits[0].keyOffset === K - 1,
         },
         {
-          name: `SEARCH smoke #9: second batch, minus side (S=${S2}, thread 3, offset ${K + 20})`,
+          name: `SEARCH smoke${tag} #9: second batch, minus side (S=${S2}, thread 3, offset ${K + 20})`,
           basePriv: 1000n, targetPriv: 1000n + 3n * B(S2) + B(K + 20), keysPerThread: S2,
           expect: (h) => h.count === 1 && h.hits[0].threadId === 3 && h.hits[0].keyOffset === K + 20,
         },
         {
-          name: `SEARCH smoke #10: second batch, plus side (S=${S2}, thread 3, offset ${c2 + 4})`,
+          name: `SEARCH smoke${tag} #10: second batch, plus side (S=${S2}, thread 3, offset ${c2 + 4})`,
           basePriv: 1000n, targetPriv: 1000n + 3n * B(S2) + B(c2 + 4), keysPerThread: S2,
           expect: (h) => h.count === 1 && h.hits[0].threadId === 3 && h.hits[0].keyOffset === c2 + 4,
         },
+      ];
+    })(),
+    // The keys-per-thread seams, at this kernel's own S: the last key of thread 0, the first key of
+    // thread 1 (offset S), the last key of thread 1 (2S - 1), and the last key of the dispatch, whose
+    // thread count is a whole number of workgroups and so depends on the workgroup size.
+    ...(() => {
+      const S = kernelVariant(kernel).keysPerThread, wg = kernelVariant(kernel).workgroupSize;
+      const T = Math.ceil(64 / wg) * wg, B = BigInt;
+      const at = (k, name, t, off) => ({
+        name: `SEARCH smoke${tag} #${k}: ${name} (S=${S}, thread ${t}, offset ${off})`,
+        basePriv: 7n, targetPriv: 7n + B(t) * B(S) + B(off), keysPerThread: S,
+        expect: (h) => h.count === 1 && h.hits[0].threadId === t && h.hits[0].keyOffset === off,
+      });
+      return [
+        at(11, "offset S-1", 0, S - 1),
+        at(12, "offset S, the next thread's first key", 1, 0),
+        at(13, "offset 2S-1", 1, S - 1),
+        at(14, "the last key of the dispatch", T - 1, S - 1),
       ];
     })(),
   ];

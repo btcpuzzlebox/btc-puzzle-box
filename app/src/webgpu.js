@@ -316,8 +316,9 @@ export const describeWebGPUFailure = (errMessage) => {
 
 // Run a single compute dispatch against an input buffer, read back the output buffer.
 // `entryPoint` selects which @compute function in the shader to call.
-// Dispatches workgroup_size * (1,1,1).
-export const runComputeOnce = async ({ shaderCode, entryPoint, inputBytes, outputByteLen, dispatch = [1, 1, 1] }) => {
+// Dispatches `dispatch` workgroups. `constants` sets the shader's `override` values (the search
+// kernel's WG_SIZE), and is part of the pipeline's cache key.
+export const runComputeOnce = async ({ shaderCode, entryPoint, inputBytes, outputByteLen, dispatch = [1, 1, 1], constants }) => {
   const device = getDevice();
   dropCachesIfDeviceChanged(device);
 
@@ -347,7 +348,7 @@ export const runComputeOnce = async ({ shaderCode, entryPoint, inputBytes, outpu
   // Keyed on both, because one module carries several @compute entry points and each needs its
   // own pipeline. NUL as the separator: it cannot occur in WGSL source or in an identifier, so
   // no pair of inputs can collide on the same key.
-  const pipelineKey = shaderCode + "\u0000" + entryPoint;
+  const pipelineKey = shaderCode + "\u0000" + entryPoint + (constants ? "\u0000" + JSON.stringify(constants) : "");
   let pipeline = _pipelineCache.get(pipelineKey);
   if (pipeline) {
     _cacheHits++;
@@ -356,7 +357,7 @@ export const runComputeOnce = async ({ shaderCode, entryPoint, inputBytes, outpu
     _phase = "createComputePipelineAsync";
     pipeline = await device.createComputePipelineAsync({
       layout: "auto",
-      compute: { module, entryPoint },
+      compute: constants ? { module, entryPoint, constants } : { module, entryPoint },
     });
     _pipelineCache.set(pipelineKey, pipeline);
   }
