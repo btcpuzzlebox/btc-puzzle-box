@@ -115,5 +115,5 @@ test('claim file: written by the main process when a claim is signed, moved when
   const html = read('app/index.html');
   assert.match(html, /<div id="cfile" class="cfile" hidden data-native-only>/);
   assert.match(html, /id="cfile-qr"[^>]*alt="QR code of the signed standard claim transaction"/);
-  assert.match(html, /<span id="cfile-msg" class="ckey-tools-msg" role="status" aria-live="polite"><\/span>\s*<img id="cfile-qr"/);   // the QR sits outside the live region
+  assert.match(html, /<span id="cfile-msg" class="ckey-tools-msg" role="status" aria-live="polite"><\/span>\s*<div class="cfile-qrbox"><img id="cfile-qr"/);   // the QR sits outside the live region
 });

@@ -266,6 +266,13 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .ckey-tools-msg { flex-basis: 100%; color: var(--soft); }
 .ckey-tools-msg:empty { display: none; }
 .ckey-tools-msg.bad { color: var(--fail); }
+.cfile { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.cfile[hidden], .cfile-qr[hidden] { display: none; }
+.cfile p { flex-basis: 100%; margin: 0; line-height: 1.5; color: var(--soft); }
+.cfile .linklike { font-size: 13px; }
+.cfile-qrbox { flex-basis: 100%; }
+.cfile-qrbox:has(.cfile-qr[hidden]) { display: none; }
+.cfile-qr { display: block; max-width: 256px; margin-top: 4px; border-radius: var(--r-ctl); }
 .ckey-copy { margin-top: 6px; color: var(--muted); overflow-wrap: anywhere; }
 .ckey-setup code { display: block; margin: 0 0 8px; font-family: var(--font-mono); overflow-wrap: anywhere; color: var(--accent); }
 #tab-pause-notice .tp-label, #claim-status .tp-label { font: 700 13px/1.2 var(--font-body); letter-spacing: 0; color: var(--text); }
