@@ -263,7 +263,7 @@ const showCoverage = (force = false) => {
   // this puzzle only, since its record began (the "all puzzles" total under the session counter includes other puzzles)
   const since = new Date(s.since).toLocaleDateString(undefined, { day: "numeric", month: "short", year: new Date(s.since).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
   set("coverage-puzzle", `Puzzle ${PUZZLE_NUMBER} only, since ${since}, every session on this computer`);
-  set("cov-keys", wordCount(raw.keys, 1e9));
+  set("cov-keys", wordCount(raw.keys, 1e12, 3));   // "85.966 trillion": three decimals still move every billion
   // what this computer's real speed buys: the plain answer to "what are my chances?", per hour, day and year
   if (coverageRate > 0) {
     set("cov-chance", odds(describeChance(chanceWithin(coverageRate, 3600, s.size))));

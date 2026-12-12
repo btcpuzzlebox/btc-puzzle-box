@@ -90,11 +90,16 @@ export const chanceWithin = (rate, seconds, size) => {
 };
 export const DAY_S = 86400, YEAR_S = 365.25 * 86400;
 
-// 136389755553118 -> "136.4 trillion"; below a thousand the plain number
-export const wordCount = (n, cap = Infinity) => {
+// 136389755553118 -> "136.4 trillion"; below a thousand the plain number. With digits set, always that many decimals
+// (85966200000000, cap 1e12, digits 3 -> "85.966 trillion").
+export const wordCount = (n, cap = Infinity, digits) => {
   const x = Number(n);
   for (const [v, w] of [[1e30, "nonillion"], [1e27, "octillion"], [1e24, "septillion"], [1e21, "sextillion"], [1e18, "quintillion"], [1e15, "quadrillion"], [1e12, "trillion"], [1e9, "billion"], [1e6, "million"], [1e3, "thousand"]]) {
-    if (x >= v && v <= cap) { const q = x / v; return `${(q < 99.95 || q >= 1000 ? Math.round(q * 10) / 10 : Math.round(q)).toLocaleString("en-US", { maximumFractionDigits: 1, minimumFractionDigits: q < 99.95 ? 1 : 0 })} ${w}`; }
+    if (x >= v && v <= cap) {
+      const q = x / v;
+      if (digits !== undefined) return `${(Math.floor(q * 10 ** digits) / 10 ** digits).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${w}`;
+      return `${(q < 99.95 || q >= 1000 ? Math.round(q * 10) / 10 : Math.round(q)).toLocaleString("en-US", { maximumFractionDigits: 1, minimumFractionDigits: q < 99.95 ? 1 : 0 })} ${w}`;
+    }
   }
   return Math.round(x).toLocaleString();
 };

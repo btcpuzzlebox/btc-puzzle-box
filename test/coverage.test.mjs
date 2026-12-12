@@ -1,7 +1,7 @@
 // app/src/coverage.js: per-puzzle search record (keys checked, where chunks landed).
 import test from "node:test";
 import assert from "node:assert";
-import { createCoverage, coverageKey, describeChance, COVERAGE_BUCKETS } from "../app/src/coverage.js";
+import { createCoverage, coverageKey, describeChance, COVERAGE_BUCKETS, wordCount } from "../app/src/coverage.js";
 
 const mem = (init = {}) => { const m = new Map(Object.entries(init)); return { m, getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) }; };
 const R71 = { puzzle: 71, address: "1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU", rangeStart: 1n << 70n, rangeEnd: (1n << 71n) - 1n };
@@ -106,4 +106,11 @@ test("a small range: random chunks overlap, so the share covered is less than ke
   assert.equal(s.chunks, 16); assert.equal(s.size, size);
   assert.equal(coveredShare({ keys: 0n, size, fraction: 0 }).keys, 0n);
   assert.ok(coveredShare({ keys: 100n * size, size, fraction: 100 }).keys <= size, "never more than the whole range");
+});
+
+test("Checked, all sessions: trillions with three decimals, never rounded up", () => {
+  assert.equal(wordCount(85966200000000, 1e12, 3), "85.966 trillion");
+  assert.equal(wordCount(85966999999999, 1e12, 3), "85.966 trillion");
+  assert.equal(wordCount(512345678901, 1e12, 3), "512.345 billion");
+  assert.equal(wordCount(136389755553118), "136 trillion");   // the default form is unchanged
 });
