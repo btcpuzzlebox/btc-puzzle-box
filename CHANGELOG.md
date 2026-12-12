@@ -35,6 +35,8 @@ A claim now leaves a file you can submit by hand, the app keeps a log, and the w
 - **Start and Stop fixes**: reloading the page (or a crash or a closed window) now stops the running search instead of
   leaving it running where nobody could see or stop it; nothing found is lost. Stop now works while a GPU's worker is
   restarting, and a Stop pressed just as a search starts is no longer missed.
+- **Search record counts in trillions**: "Checked, all sessions" now shows trillions with three decimals (85.966
+  trillion instead of 85,966.2 billion), so it still moves with every billion keys.
 
 ## 5.0.0
 
