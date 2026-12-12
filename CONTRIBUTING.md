@@ -1,7 +1,7 @@
 # Contributing
 
 Thanks for helping. Bug reports, fixes and questions are all welcome; security problems go privately, as
-[SECURITY.md](SECURITY.md) says.
+[SECURITY.md](SECURITY.md) says. The project's web page is <https://btcpuzzlebox.github.io/btc-puzzle-box/>.
 
 ## Build and test
 
