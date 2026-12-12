@@ -24,7 +24,7 @@ const { createClaimFiles } = require('./claim-file');
 const { createExplorerNet, EXPLORER_HOSTS } = require('./explorer-net');
 const { saveKeyCopy, backupState, restoreKey, backupNagDue } = require('./claim-key-backup');
 const { pathToFileURL } = require('node:url');
-const { setupNative, gatherFoundKeys, formatFoundKeys } = require('./native-glue');
+const { setupNative, stopOnPageGone, gatherFoundKeys, formatFoundKeys } = require('./native-glue');
 const { makeSealer, sealerLabel } = require('./key-sealer');
 const { setupVanity, unpackedDir } = require('./vanity');
 const { resolveDataFolder } = require('./data-folder');
@@ -289,14 +289,19 @@ function createWindow() {
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); onHidden(); } });
   win.on('show', refresh);
   win.on('hide', refresh);
+  // the page is gone: its claims end, and so does any search it started (nobody could see or stop it)
+  const pageGone = () => {
+    if (claims) claims.pageGone();
+    if (native.engine) { try { stopOnPageGone({ engine: native.engine, runner: native.runner }); } catch (e) { console.error('[PuzzleBox] stop on page gone:', e.message); } }
+  };
   // the page runs claims only while it is loaded and has said so (claim:ready); a reload or crash ends that
   // (a real load of the page only: the vanity tab changes the hash, which keeps the page and its claims)
-  win.webContents.on('did-start-navigation', (d) => { if (claims && d && d.isMainFrame && !d.isSameDocument) claims.pageGone(); });
-  win.on('closed', () => { if (claims) claims.pageGone(); });
+  win.webContents.on('did-start-navigation', (d) => { if (d && d.isMainFrame && !d.isSameDocument) pageGone(); });
+  win.on('closed', () => pageGone());
   win.webContents.on('did-finish-load', () => { if (claims) claims.tick(); });   // a claim held back while it loaded runs now
   win.webContents.on('render-process-gone', (_e, d) => {
     console.error('[PuzzleBox] renderer gone:', d.reason);
-    if (claims) claims.pageGone();   // reloaded below: a claim in progress resumes from its record
+    pageGone();   // reloaded below: a claim in progress resumes from its record
     if (!quitting) { status = { ...initialStatus(), phase: 'error', error: `renderer ${d.reason}` }; win.loadURL(pageUrl()); }
   });
   win.loadURL(pageUrl());

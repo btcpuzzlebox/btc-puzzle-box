@@ -187,3 +187,38 @@ test('a key at the very centre of the range is found without walking', async () 
   assert.equal(started, 0);
   assert.equal(BigInt('0x' + events.find((m) => m.ev === 'hit').priv), centre);
 });
+
+// release() lets go of the walk but never stops the GPUs; stop() does both (a stand-in pool: no worker needed)
+const stubPool = () => {
+  const pool = new (require('node:events').EventEmitter)();
+  Object.assign(pool, { kind: null, calls: [], kangaroosPerGpu: () => [{ index: 0, kangaroos: 512 }],
+    startKangaroo() { pool.kind = 'kangaroo'; pool.calls.push('start'); }, stopSearch() { pool.calls.push('stop'); pool.kind = null; } });
+  return pool;
+};
+const stubStart = async (pool) => {
+  const s = await secp();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kp-rel-'));
+  const start = 1n << 35n, end = (1n << 36n) - 1n, pubkey = compressed(s, s.scalarMul(start + 12345n));
+  const runner = new KangarooRunner({ pool, dir, flushMs: 0, statsMs: 100000 });
+  await runner.start({ puzzle: 36, pubkey, start, end });
+  return { runner, dir };
+};
+test('release() unhooks, flushes and closes the store without stopping the pool; stop() still stops it', async () => {
+  const pool = stubPool();
+  const { runner, dir } = await stubStart(pool);
+  assert.equal(pool.listenerCount('event'), 1);
+  const store = runner.run.store; let closed = 0; const close = store.close.bind(store); store.close = () => { closed++; close(); };
+  runner.run.meta.jumpsAllSessions = 'x'; runner.run.sessionJumps = 77n;
+  runner.release();
+  assert.equal(runner.run, null); assert.equal(pool.listenerCount('event'), 0); assert.equal(closed, 1);
+  assert.deepEqual(pool.calls, ['start'], 'the GPUs were not told to stop');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'puzzle-36.json'), 'utf8')).jumpsAllSessions, '77', 'meta flushed');
+  runner.release(); runner.stop();   // nothing attached: nothing happens
+  assert.deepEqual(pool.calls, ['start']);
+
+  const pool2 = stubPool();
+  const b = await stubStart(pool2);
+  b.runner.stop();
+  assert.equal(b.runner.run, null); assert.equal(pool2.listenerCount('event'), 0);
+  assert.deepEqual(pool2.calls, ['start', 'stop']);
+});

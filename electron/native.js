@@ -122,7 +122,18 @@ class NativeEngine extends EventEmitter {
     this.desiredDuty = duty;
     if (this.info) this._write(this.desired);   // else sent on 'ready'
   }
-  stopSearch() { this.desired = null; this._write('stop'); }
+  // With no worker process (it is waiting to restart) nobody would ever answer the stop: the search ends here, with the
+  // same 'stopped' event the worker would have sent, so whoever waits for it (the pool's Stop) is not left hanging.
+  stopSearch() {
+    this.desired = null;
+    if (this.proc) { this._write('stop'); return; }
+    const kind = this.kind; if (!kind) return;
+    const found = this.vanity ? this.vanity.found : 0;
+    this.kind = null; this.vanity = null;
+    const msg = kind === 'vanity' ? { ev: 'stopped', kind: 'vanity', reason: 'stop', found }
+      : kind === 'kangaroo' ? { ev: 'stopped', kind: 'kangaroo', reason: 'stop' } : { ev: 'stopped', reason: 'stop' };
+    this.emit('event', msg, kind);
+  }
 
   // Hold a kangaroo search in place (the heat and battery guard): the worker stops walking but keeps its herd, which a
   // stop would throw away along with every walk since its last distinguished point. Other searches are simply stopped.

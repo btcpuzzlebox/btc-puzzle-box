@@ -152,3 +152,30 @@ test('pause holds only a kangaroo search; a restarted worker gets its search and
   assert.deepEqual(procs[1].lines.slice(-4).map((l) => l.split(' ')[0]), ['pause', 'stop', 'resume', 'start'], 'a new search never starts held');
   eng.closing = true;
 });
+
+test('stopSearch with no worker process (waiting to restart) ends the search with the worker\'s own stopped event; nothing resumes', async () => {
+  const VAN = { mode: 1, windows: [{ lo: '0'.repeat(40), hi: 'f'.repeat(40) }], residues: [], sufMod: '0', want: 3 };
+  const cases = [
+    ['puzzle', (e) => e.startSearch({ rangeStart: '400', rangeEnd: '7ff', pkh: 'f'.repeat(40) }), { ev: 'stopped', reason: 'stop' }],
+    ['kangaroo', (e) => e.startKangaroo(KP, 100), { ev: 'stopped', kind: 'kangaroo', reason: 'stop' }],
+    ['vanity', (e) => { e.startVanity(VAN, 100); e.vanity.found = 2; }, { ev: 'stopped', kind: 'vanity', reason: 'stop', found: 2 }],
+  ];
+  for (const [kind, begin, want] of cases) {
+    const { spawnFn, procs } = fakeSpawner();
+    const eng = new NativeEngine({ bin: 'w', spawnFn, backoffMs: 1, log: quiet });
+    const ready = eng.start(); procs[0].say({ ev: 'ready', gpu: 'fake', selftest: 'ok', threads: 4 }); await ready;
+    const seen = []; eng.on('event', (m, k) => { if (m.ev === 'stopped') seen.push([m, k]); });
+    begin(eng);
+    procs[0].emit('exit', 4, null);   // the worker dies: no process until the restart
+    assert.equal(eng.proc, null);
+    eng.stopSearch();
+    assert.deepEqual(seen, [[want, kind]]);
+    assert.equal(eng.kind, null); assert.equal(eng.desired, null);
+    eng.stopSearch();
+    assert.equal(seen.length, 1, 'nothing running: nothing more is emitted');
+    await new Promise((r) => setTimeout(r, 30));
+    procs[1].say({ ev: 'ready', gpu: 'fake', selftest: 'ok', threads: 4 });
+    assert.deepEqual(procs[1].lines, [], 'nothing is resumed after the restart');
+    eng.closing = true;
+  }
+});

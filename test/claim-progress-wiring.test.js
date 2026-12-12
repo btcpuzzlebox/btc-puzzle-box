@@ -35,7 +35,7 @@ test('main: nothing cuts a claim in progress short', () => {
   assert.match(pre, /^if \(native\) contextBridge\.exposeInMainWorld\('puzzleboxVanity'/m);
   assert.match(page, /window\.puzzleboxClaims && typeof window\.puzzleboxClaims\.claimBegin === "function"/);
   assert.match(main, /!\(claims && claims\.busy\(\)\)\) \{ q\.set\('autostart'/, 'no autostart over a claim');
-  assert.match(main, /d\.isMainFrame && !d\.isSameDocument\) claims\.pageGone\(\)/, 'the vanity tab (hash) is not a reload');
+  assert.match(main, /d && d\.isMainFrame && !d\.isSameDocument\) pageGone\(\)/, 'the vanity tab (hash) is not a reload');
 });
 
 test('page: a key found goes through the record, with the payout address of the search', () => {

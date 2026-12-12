@@ -699,3 +699,78 @@ test('mergeSensors: nvidia-smi wins over ADL for the same key', () => {
   const nv = { '0000:03:00.0': { tempC: 70 } };
   assert.deepEqual(mergeSensors(adl, {}, nv), { '0000:03:00.0': { tempC: 70 }, '0000:04:00.0': { tempC: 55 } });
 });
+
+// ---- Stop while a GPU's worker is waiting to restart: nobody would answer its stop, so the engine ends it itself
+class RestartingEngine extends FakeEngine {
+  constructor(dev, o) { super(dev, o); this.waiting = false; }
+  stopSearch() { this.calls.push(['stop']); if (this.waiting) this.say({ ev: 'stopped', reason: 'stop' }, this.kind || 'puzzle'); }
+}
+const mkRestart = (n = 2) => {
+  const engines = [];
+  const pool = new EnginePool({ devices: DEVS.slice(0, n), settings: {}, statsEveryMs: 0, log: () => {}, makeEngine: (d) => { const e = new RestartingEngine(d); engines[d.index] = e; return e; } });
+  const events = []; pool.on('event', (m, k) => events.push({ m, k }));
+  return { pool, engines, events };
+};
+const VAN = { mode: 1, windows: [{ lo: '0'.repeat(40), hi: 'f'.repeat(40) }], residues: [], sufMod: '0', want: 1 };
+const KJ = { qx: '1'.repeat(64), qy: '2'.repeat(64), start: '8000000000', width: '8000000000', dpBits: 8, jumps: Array(3 * 512).fill('1f') };
+
+for (const kind of ['puzzle', 'kangaroo']) {
+  test(`Stop while a GPU waits to restart ends the ${kind} search (alone, and beside a healthy GPU)`, async () => {
+    const begin = (p) => { if (kind === 'puzzle') p.startSearch(P); else p.startKangaroo(KJ); };
+    {
+      const { pool, engines, events } = mkRestart(1);
+      await pool.start(); await tick(); begin(pool);
+      engines[0].waiting = true;                 // its worker died and is waiting to restart
+      pool.stopSearch();
+      const st = events.filter((e) => e.m.ev === 'stopped'); assert.equal(st.length, 1); assert.equal(st[0].k, kind);
+      assert.equal(pool.kind, null);
+      assert.ok(pool.gpuList().every((g) => !g.running && g.rate === 0));
+      assert.doesNotThrow(() => pool.startVanity(VAN), 'vanity is allowed again');
+    }
+    {
+      const { pool, engines, events } = mkRestart(2);
+      await pool.start(); await tick(); begin(pool);
+      engines[0].waiting = true;
+      pool.stopSearch();
+      assert.equal(events.filter((e) => e.m.ev === 'stopped').length, 0, 'the healthy GPU has not answered yet');
+      engines[1].say({ ev: 'stopped', reason: 'stop' }, kind);
+      const st = events.filter((e) => e.m.ev === 'stopped'); assert.equal(st.length, 1); assert.equal(st[0].k, kind);
+      assert.equal(pool.kind, null);
+      assert.ok(pool.gpuList().every((g) => !g.running && g.rate === 0));
+      assert.doesNotThrow(() => pool.startVanity(VAN));
+    }
+  });
+}
+
+test('a new start clears a leftover _stopping: a late stopped of the old session does not end the new one', async () => {
+  for (const start of [(p) => p.startSearch(P), (p) => p.startKangaroo(KJ)]) {
+    const { pool, engines, events } = mkRestart(2);
+    await pool.start(); await tick();
+    pool.startSearch(P);
+    pool.stopSearch();                       // both GPUs asked to stop
+    engines[1].say({ ev: 'stopped', reason: 'stop' }, 'puzzle');   // one has answered; the other's answer is late
+    assert.ok(pool._stopping);
+    start(pool);
+    assert.equal(pool._stopping, null);
+    engines[0].say({ ev: 'stopped', reason: 'stop' }, 'puzzle');
+    assert.equal(events.filter((e) => e.m.ev === 'stopped').length, 0, 'the late stopped does not end the new session');
+    assert.ok(pool.kind);
+  }
+});
+
+test('whenStopped: at once with no stop pending; else when the last GPU has answered; else after the timeout', async () => {
+  const { pool, engines } = mkRestart(2);
+  await pool.start(); await tick();
+  let done = false;
+  await pool.whenStopped(50);                       // nothing pending: resolves at once
+  pool.startSearch(P); pool.stopSearch();
+  const w = pool.whenStopped(5000).then(() => { done = true; });
+  engines[0].say({ ev: 'stopped', reason: 'stop' }, 'puzzle'); await tick();
+  assert.equal(done, false, 'one GPU still has to answer');
+  engines[1].say({ ev: 'stopped', reason: 'stop' }, 'puzzle'); await w;
+  assert.equal(done, true);
+  assert.equal(pool.listenerCount('event'), 1, 'its listener is gone again');
+  pool.startSearch(P); pool.stopSearch();          // nobody answers: the timeout lets the start go ahead anyway
+  const t0 = Date.now(); await pool.whenStopped(30);
+  assert.ok(pool._stopping && Date.now() - t0 >= 25);
+});

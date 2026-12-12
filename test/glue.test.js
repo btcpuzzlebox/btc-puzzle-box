@@ -298,3 +298,46 @@ test('practice: a real key found after a practice run is still claimed in full',
   t.engine.emit('event', { ev: 'hit', priv: '4b5f8303e9' });
   assert.equal(t.store.active().length, 1);
 });
+
+test('stopOnPageGone: stops the attached runner, else the engine that has a kind, else nothing', () => {
+  const { stopOnPageGone } = require('../electron/native-glue');
+  const log = [];
+  const engine = (kind) => ({ kind, stopSearch: () => log.push('engine') });
+  stopOnPageGone({ engine: engine('puzzle'), runner: { run: {}, stop: () => log.push('runner') } });
+  stopOnPageGone({ engine: engine('vanity'), runner: { run: null, stop: () => log.push('runner') } });
+  stopOnPageGone({ engine: engine('puzzle'), runner: null });
+  stopOnPageGone({ engine: engine(null), runner: { run: null, stop: () => log.push('runner') } });
+  stopOnPageGone({ engine: engine(null), runner: null });
+  assert.deepEqual(log, ['runner', 'engine', 'engine']);
+});
+
+test('native:start with an attached runner releases it (no stop to the GPUs); a following native:stop stops the engine', async () => {
+  const handlers = {}; const log = [];
+  const engine = Object.assign(new EventEmitter(), { kind: null, whenReady: async () => ({}), startSearch: () => { log.push('start'); engine.kind = 'puzzle'; },
+    stopSearch: () => log.push('stop'), setThrottle: () => {} });
+  const runner = { run: {}, release: () => { log.push('release'); runner.run = null; }, stop: () => log.push('runner.stop'), stats: () => null };
+  setupNative({ ipcMain: { handle: (ch, fn) => { handlers[ch] = fn; } }, engine, runner, getWebContents: () => null,
+    isTrustedUrl: (u) => u.startsWith('http://127.0.0.1:5000/'), userDataDir: os.tmpdir() });
+  const good = { senderFrame: { url: 'http://127.0.0.1:5000/' } };
+  await handlers['native:start'](good, { rangeStart: '40', rangeEnd: '7f', pkh: 'a'.repeat(40) });
+  await handlers['native:stop'](good);
+  assert.deepEqual(log, ['release', 'start', 'stop']);
+});
+
+test('native:start and native:start-kangaroo wait for a stop still being answered before they start', async () => {
+  const handlers = {}; const log = []; let answer;
+  const engine = Object.assign(new EventEmitter(), { kind: null, whenReady: async () => ({}), startSearch: () => log.push('start'),
+    stopSearch: () => {}, setThrottle: () => {}, whenStopped: () => { log.push('wait'); return new Promise((r) => { answer = () => { log.push('answered'); r(); }; }); } });
+  const runner = { run: null, start: async () => { log.push('kangaroo'); return null; }, stats: () => null };
+  setupNative({ ipcMain: { handle: (ch, fn) => { handlers[ch] = fn; } }, engine, runner, getWebContents: () => null,
+    kangarooTarget: async () => ({ puzzle: 135 }),
+    isTrustedUrl: (u) => u.startsWith('http://127.0.0.1:5000/'), userDataDir: os.tmpdir() });
+  const good = { senderFrame: { url: 'http://127.0.0.1:5000/' } };
+  const s = handlers['native:start'](good, { rangeStart: '40', rangeEnd: '7f', pkh: 'a'.repeat(40) });
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(log, ['wait'], 'nothing is started while the stop is pending');
+  answer(); await s;
+  const k = handlers['native:start-kangaroo'](good, { puzzle: 135 });
+  await new Promise((r) => setImmediate(r)); answer(); await k;
+  assert.deepEqual(log, ['wait', 'answered', 'start', 'wait', 'answered', 'kangaroo']);
+});

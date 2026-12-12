@@ -1468,9 +1468,11 @@ int main(int argc, char** argv) {
     Cmd c; bool superseded = false;
     { std::unique_lock<std::mutex> lk(g_mu); g_cv.wait(lk, [] { return !g_cmds.empty() || g_quit; });
       if (g_quit) break; c = g_cmds.front(); g_cmds.pop_front();
-      superseded = !g_cmds.empty(); }       // any later queued start/stop/quit overrides this start
+      superseded = !g_cmds.empty();         // any later queued start/stop/quit overrides this start
+      // a start about to run clears the flags here, under the lock: a stop queued just after it cannot be wiped out
+      if ((c.kind == "start" || c.kind == "vanity" || c.kind == "kangaroo") && !superseded) { g_stop = false; g_superseded = false; g_stop_acked = false; } }
     if ((c.kind == "start" || c.kind == "vanity" || c.kind == "kangaroo") && superseded) continue;
-    if (c.kind == "start") { g_stop = false; g_superseded = false; g_stop_acked = false; if (!run_session(en, c)) return 4; }
+    if (c.kind == "start") { if (!run_session(en, c)) return 4; }
 #ifdef PUZZLEBOX_VULKAN
     // no vanity kernels here (the app never sends one to this worker): refuse it and stay up; a fatal would only make
     // the supervisor restart the worker and send the same command again
@@ -1479,8 +1481,8 @@ int main(int argc, char** argv) {
       emit("{\"ev\":\"stopped\",\"kind\":\"vanity\",\"reason\":\"stop\",\"found\":0}");
     }
 #endif
-    else if (c.kind == "vanity") { g_stop = false; g_superseded = false; g_stop_acked = false; if (!run_vanity(en, c)) return 4; }
-    else if (c.kind == "kangaroo") { g_stop = false; g_superseded = false; g_stop_acked = false; if (!run_kangaroo(en, c)) return 4; }
+    else if (c.kind == "vanity") { if (!run_vanity(en, c)) return 4; }
+    else if (c.kind == "kangaroo") { if (!run_kangaroo(en, c)) return 4; }
     else if (c.kind == "stop") { if (g_stop_acked) g_stop_acked = false; else emit("{\"ev\":\"stopped\",\"reason\":\"idle\"}"); }
   }
   return 0;

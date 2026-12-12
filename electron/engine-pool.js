@@ -422,6 +422,7 @@ class EnginePool extends EventEmitter {
 
   _resetSession() {
     this.sessionTotal = 0n;
+    this._stopping = null;   // a late 'stopped' from the old session must not end this one
     for (const g of this.gpus) { g.total = 0n; g.last = 0n; g.rate = 0; g.running = false; g.paused = false; }
   }
 
@@ -456,6 +457,19 @@ class EnginePool extends EventEmitter {
     }
     this._stopping = { kind: s ? s.kind : this.kind, waiting: new Set(running.map((g) => g.index)) };
     for (const g of running) g.engine.stopSearch();
+  }
+
+  // Resolves once a pending Stop has been answered by every GPU (at once when none is pending), or after `ms` anyway.
+  // A start must not overtake a stop: the old session's late 'stopped' would end the new one (a reloaded page that
+  // auto-starts right after the reload's stop). Every place that clears _stopping either emits an event or is a start.
+  whenStopped(ms = 3000) {
+    if (!this._stopping) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => { clearTimeout(t); this.off('event', check); resolve(); };
+      const check = () => { if (!this._stopping) done(); };
+      const t = setTimeout(done, ms); t.unref?.();
+      this.on('event', check);
+    });
   }
 
   // ---------------------------------------------------------------- events from one GPU

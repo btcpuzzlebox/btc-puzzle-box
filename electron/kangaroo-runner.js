@@ -108,13 +108,20 @@ class KangarooRunner extends EventEmitter {
     return this.stats();
   }
 
-  stop() {
+  // Let go of the walk (meta flushed, handler off, store closed, timer cleared) without telling the GPUs: a new search
+  // is about to take them over (native:start), and a stop sent now could arrive after it has begun.
+  release() {
     const run = this.run; if (!run) return;
     this._flush(true);
     this.pool.off('event', this._onEvent);
     clearInterval(this._statsTimer);
     run.store.close();
     this.run = null;
+  }
+
+  stop() {
+    if (!this.run) return;
+    this.release();
     if (this.pool.kind === 'kangaroo') this.pool.stopSearch();
   }
 

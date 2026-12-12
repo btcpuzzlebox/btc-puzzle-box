@@ -96,6 +96,13 @@ function formatFoundKeys(list, label = sealerLabel()) {
 // kept as the search's context (the target address from the main process's own puzzle table, never the page's), and a
 // key found becomes a claim record with that context at once, before the page hears of it. A later edit of the payout
 // field changes nothing; a hit just after a Stop still has its context.
+// The page is gone (reloaded, crashed, closed): nobody can see or stop the search any more, so end it. Hits, DPs and
+// vanity keys are already saved by the main process. Nothing running: nothing is sent to the workers.
+function stopOnPageGone({ engine, runner }) {
+  if (runner && runner.run) runner.stop();
+  else if (engine && engine.kind) engine.stopSearch();
+}
+
 function setupNative({ ipcMain, engine, getWebContents, isTrustedUrl, userDataDir, runner = null, kangarooTarget = null, onHit = () => {}, log = () => {},
                        claims = null, sealer = null, puzzleAddress = async () => null, isValidAddress = () => false, practiceTarget = async () => null }) {
   let context = null;   // { puzzle, address, payout } of the last search started
@@ -151,6 +158,8 @@ function setupNative({ ipcMain, engine, getWebContents, isTrustedUrl, userDataDi
   ipcMain.handle('native:start', guard(async (o) => {
     if (!o || typeof o !== 'object') throw new Error('invalid parameters');
     await arm(o, 'scan');
+    if (typeof engine.whenStopped === 'function') await engine.whenStopped();   // a stop still being answered goes first
+    if (runner && runner.run) runner.release();   // the scan replaces the walk; no stop to the GPUs, it would race the new start
     engine.startSearch({ rangeStart: o.rangeStart, rangeEnd: o.rangeEnd, pkh: o.pkh, throttle: o.throttle });
     return true;
   }));
@@ -167,6 +176,7 @@ function setupNative({ ipcMain, engine, getWebContents, isTrustedUrl, userDataDi
     const t = await kangarooTarget(o.puzzle);
     if (!t) throw new Error(`puzzle #${o.puzzle} is not a public-key puzzle`);
     await arm(o, 'kangaroo');
+    if (typeof engine.whenStopped === 'function') await engine.whenStopped();
     return runner.start(t);
   }));
   ipcMain.handle('native:kangaroo-stats', guard(() => (runner ? runner.stats() : null)));
@@ -183,5 +193,5 @@ function setupNative({ ipcMain, engine, getWebContents, isTrustedUrl, userDataDi
   }));
 }
 
-module.exports = { setupNative, saveFoundKey, listFoundKeys, gatherFoundKeys, formatFoundKeys };
+module.exports = { setupNative, stopOnPageGone, saveFoundKey, listFoundKeys, gatherFoundKeys, formatFoundKeys };
 
