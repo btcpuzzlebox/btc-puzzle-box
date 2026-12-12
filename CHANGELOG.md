@@ -4,7 +4,9 @@ What changed in each release, for people who use the app. The release script (`n
 section for the version it releases as the GitHub release notes, so write it before releasing: rename *Unreleased* to
 the version number.
 
-## Unreleased
+## 5.1.0
+
+A claim now leaves a file you can submit by hand, the app keeps a log, and the web page gets a browser version to try.
 
 - **Claim file**: as soon as a claim is signed, the app writes a plain-text file with both signed transactions (standard
   and Shield) into `claim-files/` in the data folder, with what they spend and pay and how to submit them privately. It
@@ -27,6 +29,12 @@ the version number.
 - **Content Security Policy**: the app page and the web page now say which scripts and servers they may use (only this app's own
   files and the explorers, pools and relays it already talks to), and the app's local server refuses to be framed. A script
   injected into the page can no longer load code or send data anywhere else.
+- **Pause on battery works on more Linux PCs**: the app now reads the power supply from the system itself every few
+  seconds, so unplugging the charger pauses the search within about 2 seconds and plugging it in resumes it. Before,
+  on some Linux desktops the search kept running on battery.
+- **Start and Stop fixes**: reloading the page (or a crash or a closed window) now stops the running search instead of
+  leaving it running where nobody could see or stop it; nothing found is lost. Stop now works while a GPU's worker is
+  restarting, and a Stop pressed just as a search starts is no longer missed.
 
 ## 5.0.0
 
