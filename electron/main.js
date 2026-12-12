@@ -13,6 +13,7 @@ const { isValidBitcoinAddress } = require('./address');
 const { EnginePool, discoverDevices, readGpuSensors, readHwmonSensors, readAdlSensors, mergeSensors } = require('./engine-pool');
 const { createPowerGuard, TEMP_LIMITS, SEARCH_WHEN, AWAY_MINUTES } = require('./power-guard');
 const { readIdleSeconds } = require('./idle');
+const { readOnBatteryLinux } = require('./power-source');
 const { createSmoother, TARGETS: SMOOTH_TARGETS } = require('./smooth');
 const { createBenchControl } = require('./benchmark');
 const { KangarooRunner } = require('./kangaroo-runner');
@@ -395,6 +396,12 @@ async function startNativeEngine() {
   try { onBattery = !!powerMonitor.isOnBatteryPower(); } catch { onBattery = false; }
   powerMonitor.on('on-battery', () => { onBattery = true; applyGuard(); });
   powerMonitor.on('on-ac', () => { onBattery = false; applyGuard(); });
+  // the event does not arrive on every Linux desktop: the kernel's power-supply files are read at every sensor poll too
+  const readPowerSource = () => {
+    const sys = process.platform === 'linux' ? readOnBatteryLinux() : null;
+    if (typeof sys === 'boolean') onBattery = sys;
+    else { try { onBattery = !!powerMonitor.isOnBatteryPower(); } catch { /* keep the last reading */ } }
+  };
   // Windows: AMD's ADL library, through a small helper (native/src/amd_sensors.c); nvidia-smi still wins for the same GPU
   const adlBin = process.platform === 'win32' ? findWorker('puzzlebox-amdsensors') : null;
   let polling = false;   // a poll never starts while the previous one is still running
@@ -402,6 +409,7 @@ async function startNativeEngine() {
     if (polling) return;
     polling = true;
     try {
+      readPowerSource();
       const s = await readGpuSensors({ ownPids: native.engine ? native.engine.ownPids() : [] });
       if (!native.engine) return;
       const vk = native.engine.gpuList().filter((g) => g.backend === 'vulkan' && g.pci);
