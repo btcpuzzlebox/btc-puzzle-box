@@ -11,6 +11,7 @@ const { saveKeyCopy, restoreKey, backupState } = createRequire(import.meta.url)(
 
 const fake = { seal: (t) => "SEALED:" + Buffer.from(t).toString("base64"), open: (b) => { if (!b.startsWith("SEALED:")) throw new Error("not mine"); return Buffer.from(b.slice(7), "base64").toString(); } };
 const io = { parse: ck.parseKey, text: ck.keyText };
+const posix = process.platform !== "win32";   // Windows has no 0600 (the mode bits read back as 0666)
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "kp-seal-"));
 
 test("with a sealer, a new key is written sealed: no nsec in the file, and it opens again", async () => {
@@ -77,7 +78,7 @@ test("a Linux keyring sealer seals an existing plain key in place, same key", as
     assert.equal(again.npub, r.npub); assert.equal(again.created, false);
     const text = fs.readFileSync(r.file, "utf8");
     assert.ok(ck.isSealed(text)); assert.doesNotMatch(text, /nsec1/); assert.equal(ck.parseKey(text).npub, r.npub);
-    assert.equal(fs.statSync(r.file).mode & 0o777, 0o600);
+    if (posix) assert.equal(fs.statSync(r.file).mode & 0o777, 0o600);
   } finally { ck.setKeySealer(null); }
 });
 

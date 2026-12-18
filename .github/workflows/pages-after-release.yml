@@ -1,0 +1,23 @@
+# Refreshes the web page, and with it the APT repository at /apt, whenever a release is published.
+# Why this is a workflow of its own: a "release" event runs on the release's tag, and the github-pages environment only
+# deploys from main, so pages.yml triggered by the release was rejected ("Tag v5.1.0 is not allowed to deploy to
+# github-pages", 2026-12-15) and /apt kept the old .deb until someone ran the workflow by hand. This one deploys nothing
+# itself: it starts pages.yml on main, which then downloads the new release's .deb. Starting a workflow with the built-in
+# token is allowed (it is the one trigger that does not need a personal token).
+# The release is published only after its files are uploaded (the release script's gh command makes a draft first), so the
+# .deb is there when pages.yml runs.
+name: Web page after a release
+on:
+  release:
+    types: [published]
+permissions:
+  actions: write
+  contents: read
+jobs:
+  refresh:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Start the Web page workflow on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main

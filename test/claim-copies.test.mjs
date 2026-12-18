@@ -12,6 +12,7 @@ import { loadNostrTools } from "../app/src/claim-libs.js";
 
 const require = createRequire(import.meta.url);
 const { restoreKey, backupState, saveKeyCopy } = require("../electron/claim-key-backup.js");
+const posix = process.platform !== "win32";   // Windows has no 0600 (the mode bits read back as 0666)
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "kp-copies-"));
 
 test("restore: a working saved key replaces the current one, which is kept; the copy counts as saved", async () => {
@@ -24,7 +25,7 @@ test("restore: a working saved key replaces the current one, which is kept; the 
   assert.match(r.replaced, /claim-key\.json\.replaced-2026-11-30T12-00-00-000Z$/);
   assert.equal(JSON.parse(fs.readFileSync(r.replaced, "utf8")).npub, b.npub, "the previous key is kept, not deleted");
   assert.ok(fs.readFileSync(b.file).equals(fs.readFileSync(saved)), "the restored key is the saved file, byte for byte");
-  assert.equal(fs.statSync(b.file).mode & 0o777, 0o600);
+  if (posix) assert.equal(fs.statSync(b.file).mode & 0o777, 0o600);
   assert.deepEqual(backupState(b.file), { npub: a.npub, at: "2026-11-30T12:00:00.000Z", savedTo: saved });
   assert.equal((await ensureKey(path.join(d, "install"))).npub, a.npub, "the app's next start uses the restored key");
   // the same key again: nothing changes
@@ -143,7 +144,7 @@ test("claim key files: a torn key file is set aside (never deleted) and a new ke
   const r = await ensureKey(dir);
   assert.equal(r.created, true); assert.ok(r.damaged && fs.readFileSync(r.damaged, "utf8") === '{"npub":"npub1', "kept, not deleted");
   assert.equal(JSON.parse(fs.readFileSync(r.file, "utf8")).npub, r.npub);
-  assert.equal(fs.statSync(r.file).mode & 0o777, 0o600);
+  if (posix) assert.equal(fs.statSync(r.file).mode & 0o777, 0o600);
   assert.deepEqual(fs.readdirSync(dir).filter((f) => f.includes(".tmp")), [], "no temp file left");
   const again = await ensureKey(dir);
   assert.equal(again.npub, r.npub); assert.equal(again.created, false); assert.equal(again.damaged, null);

@@ -37,3 +37,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node --test test/logfile.test.js test/data-folder.test.js test/key-sealer.test.js test/power-guard.test.js test/smooth.test.js test/claim-store.test.js
+      # The claim code that writes files and reads paths (claim file, key copies and restore, sealing, setup, vendored libs).
+      # New on Windows and not yet seen green there, so it is informational (continue-on-error) like the step above once was:
+      # once it has been green over a few pushes, delete continue-on-error and move the files into the step above. Unix-only checks
+      # (0600 file modes) are skipped on Windows inside the tests.
+      - name: Claim file and key tests (informational)
+        continue-on-error: true
+        run: node --test test/claim-file.test.js test/claim-copies.test.mjs test/claim-key-seal.test.mjs test/claim-setup.test.mjs test/claim-libs.test.mjs

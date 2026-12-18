@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import { setClaimRecipient, claimRecipient } from "../app/src/claim-relay.js";
 import { initClaimSetup, BACKUP_KEY, ACK_KEY } from "../app/src/claim-setup.js";
 import { orchestrateClaim } from "../app/src/claim-orchestrator.js";
@@ -91,7 +92,7 @@ test("setup: the install's key becomes the recipient; the first-run note shows u
 
 test("the local server serves the install's public settings only", async () => {
   const { startServer } = require("../electron/server.js");
-  const web = await startServer({ root: new URL("../app", import.meta.url).pathname, install: () => ({ claimNpub: NPUB, claimKeyFile: "/k/claim-key.json" }) });
+  const web = await startServer({ root: fileURLToPath(new URL("../app", import.meta.url)), install: () => ({ claimNpub: NPUB, claimKeyFile: "/k/claim-key.json" }) });
   try {
     const r = await fetch(`${web.origin}/__install.json`);
     assert.equal(r.status, 200); assert.equal(r.headers.get("cache-control"), "no-store");
@@ -122,7 +123,7 @@ test("key copy: byte for byte, 0600, recorded with no secret; never overwrites, 
   const rec = saveKeyCopy({ keyFile: file, dest, now: () => new Date("2026-11-30T10:00:00Z") });
   assert.deepEqual(rec, { npub: NPUB, at: "2026-11-30T10:00:00.000Z", savedTo: dest });
   assert.ok(fs.readFileSync(dest).equals(fs.readFileSync(file)));
-  assert.equal(fs.statSync(dest).mode & 0o777, 0o600);
+  if (process.platform !== "win32") assert.equal(fs.statSync(dest).mode & 0o777, 0o600);
   assert.deepEqual(backupState(file), rec);
   const state = fs.readFileSync(path.join(path.dirname(file), "backup.json"), "utf8");
   assert.ok(!state.includes("nsec"), "the record holds no secret");

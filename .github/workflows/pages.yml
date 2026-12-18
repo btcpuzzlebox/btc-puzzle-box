@@ -6,6 +6,8 @@
 # APT_GPG_KEY_ID (its id or email); without them /apt is left out and the page deploys as before.
 # The browser version: app/ is copied to /app at deploy time (never committed twice), so "Try it in your browser" on the
 # page runs the real WebGPU scan. It stores, signs and claims nothing; see app/src/browser-mode.js.
+# A published release refreshes /apt through pages-after-release.yml, which starts this workflow on main (a release event
+# would run on the tag, and the github-pages environment only deploys from main).
 # Users: curl the key from /apt/btc-puzzle-box.asc to /etc/apt/keyrings/, then
 #   deb [signed-by=/etc/apt/keyrings/btc-puzzle-box.asc] https://<pages domain>/apt ./
 name: Web page
@@ -13,8 +15,6 @@ on:
   push:
     branches: [main]
     paths: ["site/**", "app/**", ".github/workflows/pages.yml"]
-  release:
-    types: [published]
   workflow_dispatch:
 permissions:
   contents: read
@@ -41,7 +41,12 @@ jobs:
           set -euo pipefail
           if [ -z "$APT_GPG_KEY" ] || [ -z "$APT_GPG_KEY_ID" ]; then echo "no signing key: /apt skipped"; exit 0; fi
           mkdir -p site/apt
-          gh release download --repo "$GITHUB_REPOSITORY" --pattern '*_amd64.deb' --dir site/apt
+          # a few tries: the release's files can take a moment to be listed right after it is published
+          for try in 1 2 3 4 5; do
+            gh release download --repo "$GITHUB_REPOSITORY" --pattern '*_amd64.deb' --dir site/apt && break
+            [ "$try" = 5 ] && { echo "no .deb in the latest release"; exit 1; }
+            sleep 20
+          done
           echo "$APT_GPG_KEY" | gpg --batch --import
           cd site/apt
           dpkg-scanpackages --multiversion . > Packages

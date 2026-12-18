@@ -1,0 +1,3 @@
+# The vendored libraries are checked against MANIFEST.json by sha256 before the claim code loads them. Never convert their line
+# endings: a Windows checkout with autocrlf would change the hashes and the claim tests would refuse to run.
+app/vendor/** -text
