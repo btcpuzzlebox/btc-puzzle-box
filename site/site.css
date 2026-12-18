@@ -88,6 +88,11 @@ main { max-width: 1000px; margin: 0 auto; padding: 0 20px; }
 .range-num span { display: inline-block; }
 .range-cap { margin: 14px 0 0; max-width: 66ch; font-size: 15px; line-height: 1.6; color: var(--muted); }
 
+/* ---- Pages of their own (FAQ, Puzzle 71): the hero's headline, a notch smaller ---- */
+.page-head { padding-top: 56px; }
+.page-head h1 { margin: 0 0 16px; font: 800 clamp(32px, 5vw, 48px)/1.08 var(--font); letter-spacing: -0.03em; }
+.page-head .range { margin-top: 28px; }
+
 /* ---- Screenshots: the real app, framed like its window ---- */
 .shots figure { margin: 0 0 28px; }
 .shots img { display: block; width: 100%; height: auto; border-radius: var(--r-card); border: 1px solid var(--line-strong); box-shadow: 0 18px 50px rgba(10, 4, 14, 0.55); }

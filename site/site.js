@@ -2,10 +2,12 @@
 // button (the same as the app's About tab, app/src/about.js).
 
 // ---- the tab of the section in view
-const tabs = [...document.querySelectorAll(".tabs a")];
+// only the tabs that point at a section of this page (#id); the Puzzle 71 and FAQ tabs are pages of their own
+const tabs = [...document.querySelectorAll('.tabs a[href^="#"]')];
 const sections = tabs.map((a) => document.querySelector(a.getAttribute("href"))).filter(Boolean);
 const mark = (id) => { for (const a of tabs) a.setAttribute("aria-current", a.getAttribute("href") === `#${id}` ? "true" : "false"); };
 const pick = () => {
+  if (!sections.length) return;
   // the last section whose top has passed a line under the top bar; at the very bottom, the last one
   const line = 120;
   let cur = sections[0];

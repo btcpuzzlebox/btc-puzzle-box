@@ -5,22 +5,44 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://gc.zgo.at; style-src 'self'; img-src 'self' data: https://btc-puzzle-box.goatcounter.com; font-src 'self'; connect-src 'self' https://btc-puzzle-box.goatcounter.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#2a1b2e">
-<title>BTC Puzzle Box: search the Bitcoin puzzles on your GPU</title>
+<title>Bitcoin Puzzle 71: search it on your GPU with BTC Puzzle Box</title>
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
-  "@type": "WebSite",
-  "name": "BTC Puzzle Box",
-  "url": "https://btcpuzzlebox.github.io/btc-puzzle-box/"
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "name": "BTC Puzzle Box",
+      "url": "https://btcpuzzlebox.github.io/btc-puzzle-box/"
+    },
+    {
+      "@type": "SoftwareApplication",
+      "name": "BTC Puzzle Box",
+      "description": "A free, open-source desktop app that searches Bitcoin Puzzle 71 and the other 2015 Bitcoin puzzles on your NVIDIA, AMD or Intel graphics card, and your processor if you like. If it finds a key, it claims the prize privately to your own address.",
+      "url": "https://btcpuzzlebox.github.io/btc-puzzle-box/",
+      "image": "https://btcpuzzlebox.github.io/btc-puzzle-box/og-image.png",
+      "applicationCategory": "UtilitiesApplication",
+      "operatingSystem": "Ubuntu 24.04 or newer (64-bit), Windows 10 or 11 (64-bit)",
+      "isAccessibleForFree": true,
+      "license": "https://github.com/btcpuzzlebox/btc-puzzle-box/blob/main/LICENSE",
+      "downloadUrl": "https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest",
+      "softwareHelp": "https://btcpuzzlebox.github.io/btc-puzzle-box/faq/",
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      }
+    }
+  ]
 }
 </script>
-<meta name="description" content="A free, open-source desktop app for Ubuntu and Windows that searches the 2015 Bitcoin puzzles on your graphics card (NVIDIA, AMD or Intel), and your processor if you like. If it finds a key, it claims the prize privately to your own address.">
+<meta name="description" content="Free, open-source app for Ubuntu and Windows that searches Bitcoin Puzzle 71 and the other 2015 Bitcoin puzzles on your NVIDIA, AMD or Intel GPU. It claims any prize privately.">
 <link rel="canonical" href="https://btcpuzzlebox.github.io/btc-puzzle-box/">
 <!-- link previews (bitcointalk, Reddit, X, Telegram, Discord): absolute URLs, the image is 1200x630 -->
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="BTC Puzzle Box">
-<meta property="og:title" content="BTC Puzzle Box: search the Bitcoin puzzles on your GPU">
-<meta property="og:description" content="Free, open-source desktop app for Ubuntu and Windows. Searches the 2015 Bitcoin puzzles on your NVIDIA, AMD or Intel GPU, and your CPU if you like, and claims the prize privately to your own address.">
+<meta property="og:title" content="Bitcoin Puzzle 71: search it on your GPU with BTC Puzzle Box">
+<meta property="og:description" content="Free, open-source app for Ubuntu and Windows. Searches Bitcoin Puzzle 71 and the other 2015 Bitcoin puzzles on your NVIDIA, AMD or Intel GPU, and claims any prize privately to your own address.">
 <meta property="og:url" content="https://btcpuzzlebox.github.io/btc-puzzle-box/">
 <meta property="og:image" content="https://btcpuzzlebox.github.io/btc-puzzle-box/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -47,7 +69,8 @@
     <a class="tab" href="#how">How it works</a>
     <a class="tab" href="#safety">Safety</a>
     <a class="tab" href="#install">Install</a>
-    <a class="tab" href="#faq">FAQ</a>
+    <a class="tab" href="puzzle-71/">Puzzle 71</a>
+    <a class="tab" href="faq/">FAQ</a>
     <a class="tab" href="#about">About</a>
   </nav>
 </header>
@@ -70,7 +93,7 @@
     <p class="range-num" translate="no"><span>1,180,591,620,</span><span>717,411,303,424</span></p>
     <figcaption id="range-cap" class="range-cap">keys, and 7.1 BTC waits for whoever finds the one that opens it.
       A fast gaming GPU checks hundreds of millions of keys a second and would still need tens of thousands of years for an even
-      chance. We say so plainly: most people who run this will never find a key.</figcaption>
+      chance. We say so plainly: most people who run this will never find a key. <a href="puzzle-71/">More about Bitcoin Puzzle 71</a>.</figcaption>
   </figure>
 </section>
 
@@ -123,17 +146,6 @@
     <div><dt>Submitted privately</dt><dd>The claim goes to two private mining pools (Rebar Shield and MARA Slipstream), never the public mempool, where it could be front-run.</dd></div>
     <div><dt>A backup copy, encrypted</dt><dd>If this computer dies mid-claim, an encrypted copy of the signed claim (never the key) waits on Nostr relays, readable only with your install's own claim key.</dd></div>
     <div><dt>No account, no server</dt><dd>The app has no server of its own. It asks public block explorers (mempool.space, blockstream.info) about puzzle addresses (balances, whether someone else is spending your puzzle's prize, its outputs) and for network fee rates. To claim a prize it talks to those explorers, the two pools and Nostr relays; <strong>Check for backup copies</strong> asks the relays too. Only when you press <strong>Check for updates</strong> does it ask GitHub for the latest release. Nothing else leaves your computer. The browser version (<a href="app/">Try it in your browser</a>) is the same page with no claim: it stores and sends no key, and only the explorer lookups above leave your machine.</dd></div>
-  </dl>
-</section>
-
-<section id="shortcuts" class="sec" aria-labelledby="shortcuts-title">
-  <h2 id="shortcuts-title">Why there is no shortcut</h2>
-  <p class="lede">Tools and posts that promise to find a puzzle key faster turn up all the time. For puzzles whose public key is not known, none of them can work.</p>
-  <dl class="rows">
-    <div><dt>Matching the address's first characters</dt><dd>An address is a hash of the public key, and a hash scrambles everything: change one bit of the key and the whole address changes. A key whose address starts like the puzzle's is no nearer the real key than any other. Each match is luck, and it points nowhere.</dd></div>
-    <div><dt>A lookup table of keys</dt><dd>Puzzle #71 has 2<sup>70</sup> keys. Even at 20 bytes an entry, a table of them is about 24 zettabytes, roughly a billion 24 TB hard drives. Filling it means checking every key once, which is more work than the search it was meant to replace. Rainbow tables save space, not that work, and they only pay off when cracking many targets, while here each range holds one key.</dd></div>
-    <div><dt>Patterns in solved keys</dt><dd>The keys already found look random inside their ranges, with nothing that points to the next one. The app treats the key as equally likely to be anywhere in the range.</dd></div>
-    <div><dt>When there is a shortcut</dt><dd>Puzzles #135 to #160 have their public key on chain, and with it Pollard's kangaroo needs about the square root of the range in steps. The app uses it for those puzzles. It still means tens of thousands of years for #140 on one GPU.</dd></div>
   </dl>
 </section>
 
@@ -199,16 +211,11 @@ sudo apt update &amp;&amp; sudo apt install btc-puzzle-box</code></pre>
   </div>
 </section>
 
-<section id="faq" class="sec" aria-labelledby="faq-title">
-  <h2 id="faq-title">Questions about the Bitcoin puzzles</h2>
-  <dl class="rows">
-    <div><dt>What is the Bitcoin puzzle?</dt><dd>In 2015 a set of Bitcoin addresses was funded, each from a private key that lies in a known range. Puzzle number N has a key between 2<sup>N-1</sup> and 2<sup>N</sup>, so each puzzle is twice the work of the one before. The small ones were solved long ago; the larger ones still hold their prizes.</dd></div>
-    <div><dt>Can I really win?</dt><dd>Almost certainly not. A key in puzzle #71's range is one of 2<sup>70</sup>, and one graphics card checks a tiny slice of that. Most people who run the app will never find a key, and the electricity is real. It is a long shot, not an income.</dd></div>
-    <div><dt>Which puzzles can the app search?</dt><dd>Puzzles #71 to #120 by scanning the range, and puzzles #135 to #160, whose public keys are on chain, with Pollard's kangaroo. Solved puzzle #39 is there as a practice run, so you can watch a search finish.</dd></div>
-    <div><dt>Do I need an NVIDIA graphics card?</dt><dd>No. NVIDIA cards use the fastest engine (CUDA), AMD and Intel cards use Vulkan, and the processor can search too. There is also a <a href="app/">version that runs in your browser</a> on WebGPU, which claims nothing and keeps no key.</dd></div>
-    <div><dt>What happens if it finds a key?</dt><dd>The app checks the key again on the processor, saves it, signs the claim on your computer and sends it to private mining pools, so nobody can race you for the prize. The whole prize, minus the network fee, goes to your own address. <a href="#safety">How your key stays yours</a>.</dd></div>
-    <div><dt>Is it safe and free?</dt><dd>It is free and open source under the MIT License, the releases come with signed checksums, and the app has no server and no account. Read the <a href="https://github.com/btcpuzzlebox/btc-puzzle-box" data-goatcounter-click="github-repo">source</a> and check the signature before you run it.</dd></div>
-    <div><dt>Is there a faster way than searching?</dt><dd>Not for a puzzle whose public key is unknown. <a href="#shortcuts">Why there is no shortcut</a>.</dd></div>
+<section id="more" class="sec" aria-labelledby="more-title">
+  <h2 id="more-title">Read more</h2>
+  <dl class="rows rows-links">
+    <div><dt>Bitcoin Puzzle 71</dt><dd><a href="puzzle-71/">The range, the prize, the odds, and why there is no shortcut</a></dd></div>
+    <div><dt>Questions</dt><dd><a href="faq/">Can I really win? Which puzzles can it search? Is it safe and free?</a></dd></div>
   </dl>
 </section>
 
@@ -237,7 +244,7 @@ sudo apt update &amp;&amp; sudo apt install btc-puzzle-box</code></pre>
 </main>
 
 <footer class="foot">
-  <p>BTC Puzzle Box is open source under the MIT License. It is not affiliated with the creator of the Bitcoin puzzles.</p>
+  <p><a href="puzzle-71/">Bitcoin Puzzle 71</a> · <a href="faq/">FAQ</a> · BTC Puzzle Box is open source under the MIT License. It is not affiliated with the creator of the Bitcoin puzzles.</p>
 </footer>
 
 <script src="site.js" defer></script>

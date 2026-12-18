@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://gc.zgo.at; style-src 'self'; img-src 'self' data: https://btc-puzzle-box.goatcounter.com; font-src 'self'; connect-src 'self' https://btc-puzzle-box.goatcounter.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#2a1b2e">
+<title>Bitcoin Puzzle 71: range, prize and odds | BTC Puzzle Box</title>
+<meta name="description" content="Bitcoin Puzzle 71: a 7.1 BTC prize hidden among 2^70 keys. The range, the odds, why there is no shortcut, and how to search it on your GPU for free.">
+<link rel="canonical" href="https://btcpuzzlebox.github.io/btc-puzzle-box/puzzle-71/">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    { "@type": "ListItem", "position": 1, "name": "BTC Puzzle Box", "item": "https://btcpuzzlebox.github.io/btc-puzzle-box/" },
+    { "@type": "ListItem", "position": 2, "name": "Bitcoin Puzzle 71", "item": "https://btcpuzzlebox.github.io/btc-puzzle-box/puzzle-71/" }
+  ]
+}
+</script>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="BTC Puzzle Box">
+<meta property="og:title" content="Bitcoin Puzzle 71: range, prize and odds | BTC Puzzle Box">
+<meta property="og:description" content="Bitcoin Puzzle 71: a 7.1 BTC prize hidden among 2^70 keys. The range, the odds, why there is no shortcut, and how to search it on your GPU for free.">
+<meta property="og:url" content="https://btcpuzzlebox.github.io/btc-puzzle-box/puzzle-71/">
+<meta property="og:image" content="https://btcpuzzlebox.github.io/btc-puzzle-box/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" href="../icon-192.png">
+<link rel="stylesheet" href="../site.css">
+<script data-goatcounter="https://btc-puzzle-box.goatcounter.com/count"
+        async src="//gc.zgo.at/count.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="topbar">
+  <a class="brand-link" href="../" aria-label="BTC Puzzle Box, home page">
+    <svg class="brand-mark" width="28" height="28" viewBox="66 44 380 436" aria-hidden="true"><defs><linearGradient id="bm-g" gradientUnits="userSpaceOnUse" x1="180" y1="150" x2="330" y2="400"><stop offset="0" stop-color="#fbe3a6"/><stop offset="1" stop-color="#f0b43c"/></linearGradient></defs><polygon points="87,164 256,262 256,457 87,360" fill="#f3e9f0" fill-opacity="0.22"/><polygon points="256,262 425,164 425,360 256,457" fill="#f3e9f0" fill-opacity="0.14"/><polygon points="256,67 425,164 256,262 87,164" fill="#f3e9f0" fill-opacity="0.34"/><g fill="url(#bm-g)" transform="translate(256 268) scale(0.9) translate(-266 -276)"><path fill-rule="evenodd" d="M196 196H284A37 37 0 0 1 284 270H196ZM236 220H280A16 16 0 0 1 280 252H236Z M196 270H292A43 43 0 0 1 292 356H196ZM236 290H292A21 21 0 0 1 292 332H236Z"/><rect x="212" y="170" width="16" height="30"/><rect x="250" y="170" width="16" height="30"/><rect x="212" y="352" width="16" height="30"/><rect x="250" y="352" width="16" height="30"/></g><g fill="none" stroke="#f3e9f0" stroke-width="30" stroke-linejoin="round"><polygon points="256,67 425,164 425,360 256,457 87,360 87,164"/></g></svg>
+    <span class="brand-name">BTC Puzzle Box</span>
+  </a>
+  <nav class="tabs" aria-label="Sections">
+    <a class="tab" href="../#overview">Overview</a>
+    <a class="tab" href="../#how">How it works</a>
+    <a class="tab" href="../#safety">Safety</a>
+    <a class="tab" href="../#install">Install</a>
+    <a class="tab" href="../puzzle-71/" aria-current="true">Puzzle 71</a>
+    <a class="tab" href="../faq/">FAQ</a>
+    <a class="tab" href="../#about">About</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="sec page-head" aria-labelledby="page-title">
+  <h1 id="page-title">Bitcoin Puzzle 71</h1>
+  <p class="lede">Puzzle #71 is one of the 2015 Bitcoin puzzles: an address funded with 7.1 BTC, whose private key lies somewhere in a known range. BTC Puzzle Box searches that range on your graphics card, and on your processor if you like.</p>
+  <figure class="range" aria-labelledby="range-cap">
+    <p class="range-lead">Puzzle #71 hides its key among</p>
+    <p class="range-num" translate="no"><span>1,180,591,620,</span><span>717,411,303,424</span></p>
+    <figcaption id="range-cap" class="range-cap">keys, between 2<sup>70</sup> and 2<sup>71</sup>. We say so plainly: most people who run this will never find a key.</figcaption>
+  </figure>
+</section>
+
+<section id="numbers" class="sec" aria-labelledby="numbers-title">
+  <h2 id="numbers-title">The puzzle in numbers</h2>
+  <dl class="rows">
+    <div><dt>The range</dt><dd>Puzzle number N has a key between 2<sup>N-1</sup> and 2<sup>N</sup>, so puzzle #71 has 2<sup>70</sup> keys to look through, each as likely as any other.</dd></div>
+    <div><dt>The prize</dt><dd>7.1 BTC waits for whoever finds the key that opens it.</dd></div>
+    <div><dt>The speed</dt><dd>A fast gaming GPU checks hundreds of millions of keys a second.</dd></div>
+    <div><dt>The odds</dt><dd>At that speed, an even chance of finding the key takes tens of thousands of years on one card. It is a long shot, not an income, and the electricity is real. The app shows your own chance in the next hour, day and year, from your actual speed.</dd></div>
+    <div><dt>The public key</dt><dd>Puzzle #71's public key is not on chain, so the only way is to check keys one by one. The puzzles from #135 to #160 do reveal theirs, and the app searches those with Pollard's kangaroo.</dd></div>
+  </dl>
+</section>
+
+<section class="sec shots" aria-labelledby="shots-title">
+  <h2 id="shots-title">Searching puzzle #71</h2>
+  <figure>
+    <img src="../screenshots/search.png" width="1280" height="820" loading="lazy" alt="The Search tab during a search: the payout address and Stop button, the search record drawn to scale, and the live figures.">
+    <figcaption>The Search tab: where you have searched so far, drawn to scale, and your chance in the next hour, day and year at this speed.</figcaption>
+  </figure>
+  <dl class="rows">
+    <div><dt>Pick the puzzle</dt><dd>Choose #71, enter a Bitcoin address of your own for the payout, and press Start. Practice puzzle #39, already solved, lets you watch a search find a key; claiming is disabled for it.</dd></div>
+    <div><dt>If a key turns up</dt><dd>The app checks it again on the CPU, saves it, signs the claim on your computer and sends it to private mining pools, so nobody can race you for the prize. <a href="../#safety">How your key stays yours</a>.</dd></div>
+  </dl>
+  <div class="hero-actions">
+    <a class="btn btn-primary" href="https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest" data-goatcounter-click="github-repo">Download</a>
+    <a class="btn btn-secondary" href="../#install">How to install</a>
+    <a class="btn btn-secondary" href="../app/" data-goatcounter-click="try-in-browser">Try it in your browser</a>
+  </div>
+</section>
+
+<section id="shortcuts" class="sec" aria-labelledby="shortcuts-title">
+  <h2 id="shortcuts-title">Why there is no shortcut</h2>
+  <p class="lede">Tools and posts that promise to find a puzzle key faster turn up all the time. For puzzles whose public key is not known, none of them can work.</p>
+  <dl class="rows">
+    <div><dt>Matching the address's first characters</dt><dd>An address is a hash of the public key, and a hash scrambles everything: change one bit of the key and the whole address changes. A key whose address starts like the puzzle's is no nearer the real key than any other. Each match is luck, and it points nowhere.</dd></div>
+    <div><dt>A lookup table of keys</dt><dd>Puzzle #71 has 2<sup>70</sup> keys. Even at 20 bytes an entry, a table of them is about 24 zettabytes, roughly a billion 24 TB hard drives. Filling it means checking every key once, which is more work than the search it was meant to replace. Rainbow tables save space, not that work, and they only pay off when cracking many targets, while here each range holds one key.</dd></div>
+    <div><dt>Patterns in solved keys</dt><dd>The keys already found look random inside their ranges, with nothing that points to the next one. The app treats the key as equally likely to be anywhere in the range.</dd></div>
+    <div><dt>When there is a shortcut</dt><dd>Puzzles #135 to #160 have their public key on chain, and with it Pollard's kangaroo needs about the square root of the range in steps. The app uses it for those puzzles. It still means tens of thousands of years for #140 on one GPU.</dd></div>
+  </dl>
+</section>
+
+</main>
+
+<footer class="foot">
+  <p><a href="../">BTC Puzzle Box</a> is open source under the MIT License. It is not affiliated with the creator of the Bitcoin puzzles.</p>
+</footer>
+
+<script src="../site.js" defer></script>
+</body>
+</html>
