@@ -78,7 +78,8 @@ async function restoreKey({ keyFile, source, verify, now = () => new Date(), par
     replaced = `${keyFile}.replaced-${now().toISOString().replace(/[:.]/g, '-')}`;
     fs.copyFileSync(keyFile, replaced, fs.constants.COPYFILE_EXCL);
     fs.chmodSync(replaced, 0o600);
-    const rfd = fs.openSync(replaced, 'r'); try { fs.fsyncSync(rfd); } finally { fs.closeSync(rfd); }
+    // 'r+', not 'r': Windows refuses to flush a handle that was opened read-only (EPERM)
+    const rfd = fs.openSync(replaced, 'r+'); try { fs.fsyncSync(rfd); } finally { fs.closeSync(rfd); }
   }
   fs.renameSync(tmp, keyFile);
   if (elsewhere) record(); else { try { fs.unlinkSync(stateFile(keyFile)); } catch { /* none */ } }

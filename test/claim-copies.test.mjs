@@ -163,3 +163,16 @@ test("restore never leaves the install without a key file: copy aside first, the
   const aside = fs.readdirSync(path.dirname(b.file)).filter((f) => f.includes(".replaced-"));
   assert.equal(aside.length, 1); assert.ok(fs.readFileSync(path.join(path.dirname(b.file), aside[0])).equals(bBefore));
 });
+
+test("restore flushes the kept old key through a writable handle (Windows refuses fsync on a read-only one)", async () => {
+  const d = tmp();
+  const a = await ensureKey(path.join(d, "a")), b = await ensureKey(path.join(d, "install"));
+  // behave like Windows: a flush on a descriptor opened without write access fails with EPERM
+  const { openSync, fsyncSync } = fs, readOnly = new Set();
+  fs.openSync = (p, flags, ...rest) => { const fd = openSync(p, flags, ...rest); (flags === "r" || flags === undefined ? readOnly.add(fd) : readOnly.delete(fd)); return fd; };
+  fs.fsyncSync = (fd) => { if (readOnly.has(fd)) throw Object.assign(new Error("EPERM: operation not permitted, fsync"), { code: "EPERM" }); return fsyncSync(fd); };
+  try {
+    const r = await restoreKey({ keyFile: b.file, source: a.file, verify: selfTest });
+    assert.equal(r.npub, a.npub); assert.ok(fs.existsSync(r.replaced), "the old key is kept");
+  } finally { fs.openSync = openSync; fs.fsyncSync = fsyncSync; }
+});

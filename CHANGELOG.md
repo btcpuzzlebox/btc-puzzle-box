@@ -4,6 +4,12 @@ What changed in each release, for people who use the app. The release script (`n
 section for the version it releases as the GitHub release notes, so write it before releasing: rename *Unreleased* to
 the version number.
 
+## Unreleased
+
+Restoring a saved claim key works on Windows again when the app already has a claim key.
+
+- **Restoring a claim key on Windows**: "Restore a saved claim key…" no longer fails with "operation not permitted" when the app already has a claim key. The current key is still kept next to it as before.
+
 ## 5.1.0
 
 A claim now leaves a file you can submit by hand, the app keeps a log, and the web page gets a browser version to try.
