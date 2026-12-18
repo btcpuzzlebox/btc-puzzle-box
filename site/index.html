@@ -38,17 +38,22 @@
 </script>
 <meta name="description" content="Free, open-source app for Ubuntu and Windows that searches Bitcoin Puzzle 71 and the other 2015 Bitcoin puzzles on your NVIDIA, AMD or Intel GPU. It claims any prize privately.">
 <link rel="canonical" href="https://btcpuzzlebox.github.io/btc-puzzle-box/">
-<!-- link previews (bitcointalk, Reddit, X, Telegram, Discord): absolute URLs, the image is 1200x630 -->
+<!-- link previews (bitcointalk, Reddit, X, Telegram, Discord): absolute URLs, the image is 1200x630; every page carries the same set -->
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="BTC Puzzle Box">
 <meta property="og:title" content="Bitcoin Puzzle 71: search it on your GPU with BTC Puzzle Box">
-<meta property="og:description" content="Free, open-source app for Ubuntu and Windows. Searches Bitcoin Puzzle 71 and the other 2015 Bitcoin puzzles on your NVIDIA, AMD or Intel GPU, and claims any prize privately to your own address.">
+<meta property="og:description" content="Free, open-source app for Ubuntu and Windows that searches Bitcoin Puzzle 71 and the other 2015 Bitcoin puzzles on your NVIDIA, AMD or Intel GPU. It claims any prize privately.">
 <meta property="og:url" content="https://btcpuzzlebox.github.io/btc-puzzle-box/">
 <meta property="og:image" content="https://btcpuzzlebox.github.io/btc-puzzle-box/og-image.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="The BTC Puzzle Box app searching puzzle 71: progress across the key range, keys checked and the odds">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Bitcoin Puzzle 71: search it on your GPU with BTC Puzzle Box">
+<meta name="twitter:description" content="Free, open-source app for Ubuntu and Windows that searches Bitcoin Puzzle 71 and the other 2015 Bitcoin puzzles on your NVIDIA, AMD or Intel GPU. It claims any prize privately.">
+<meta name="twitter:image" content="https://btcpuzzlebox.github.io/btc-puzzle-box/og-image.png">
+<meta name="twitter:image:alt" content="The BTC Puzzle Box app searching puzzle 71: progress across the key range, keys checked and the odds">
+<meta name="twitter:url" content="https://btcpuzzlebox.github.io/btc-puzzle-box/">
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="stylesheet" href="site.css">
 <script data-goatcounter="https://btc-puzzle-box.goatcounter.com/count"
@@ -70,6 +75,7 @@
     <a class="tab" href="#safety">Safety</a>
     <a class="tab" href="#install">Install</a>
     <a class="tab" href="puzzle-71/">Puzzle 71</a>
+    <a class="tab" href="kangaroo/">Kangaroo</a>
     <a class="tab" href="faq/">FAQ</a>
     <a class="tab" href="#about">About</a>
   </nav>
@@ -118,7 +124,7 @@
     <div><dt>Your processor too</dt><dd>The CPU can search alongside the GPUs: switch it on in the app's <strong>Devices</strong> card. It is much slower than a GPU.</dd></div>
     <div><dt>WebGPU engine</dt><dd>For any other graphics card. It works almost everywhere, much more slowly.</dd></div>
     <div><dt>Puzzles #71 to #120</dt><dd>Pick any puzzle that still holds a prize. Its address comes from the 2015 transaction that created the puzzles, checked against the chain. Practice puzzle #39, already solved, lets you watch a search find a key; claiming is disabled for it.</dd></div>
-    <div><dt>Kangaroo mode</dt><dd>Puzzles #135 to #160 revealed their public keys, so Pollard's kangaroo needs far fewer steps. The work adds up across sessions and restarts. It needs a native engine (CUDA, Vulkan or CPU).</dd></div>
+    <div><dt>Kangaroo mode</dt><dd>For puzzles #135 to #160, which revealed their public keys. <a href="kangaroo/">How Pollard's kangaroo works here</a>.</dd></div>
     <div><dt>Vanity addresses</dt><dd>Finds a Bitcoin address (<code>1…</code> or <code>bc1q…</code>) with the start or end you choose, and saves each key to its own file.</dd></div>
     <div><dt>Search record</dt><dd>Keys checked across every session, drawn to scale against the range, and your chance of finding the key in the next hour, day and year.</dd></div>
     <div><dt>Closest call</dt><dd>The five checked keys whose addresses came nearest the puzzle's, with a native engine. A curiosity, not progress: it brings you no nearer the key.</dd></div>
@@ -215,6 +221,7 @@ sudo apt update &amp;&amp; sudo apt install btc-puzzle-box</code></pre>
   <h2 id="more-title">Read more</h2>
   <dl class="rows rows-links">
     <div><dt>Bitcoin Puzzle 71</dt><dd><a href="puzzle-71/">The range, the prize, the odds, and why there is no shortcut</a></dd></div>
+    <div><dt>Kangaroo mode</dt><dd><a href="kangaroo/">Puzzles #135 to #160, which revealed their public keys</a></dd></div>
     <div><dt>Questions</dt><dd><a href="faq/">Can I really win? Which puzzles can it search? Is it safe and free?</a></dd></div>
   </dl>
 </section>
@@ -244,7 +251,7 @@ sudo apt update &amp;&amp; sudo apt install btc-puzzle-box</code></pre>
 </main>
 
 <footer class="foot">
-  <p><a href="puzzle-71/">Bitcoin Puzzle 71</a> · <a href="faq/">FAQ</a> · BTC Puzzle Box is open source under the MIT License. It is not affiliated with the creator of the Bitcoin puzzles.</p>
+  <p><a href="puzzle-71/">Bitcoin Puzzle 71</a> · <a href="kangaroo/">Kangaroo mode</a> · <a href="faq/">FAQ</a> · BTC Puzzle Box is open source under the MIT License. It is not affiliated with the creator of the Bitcoin puzzles.</p>
 </footer>
 
 <script src="site.js" defer></script>

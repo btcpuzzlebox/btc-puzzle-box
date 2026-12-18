@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://gc.zgo.at; style-src 'self'; img-src 'self' data: https://btc-puzzle-box.goatcounter.com; font-src 'self'; connect-src 'self' https://btc-puzzle-box.goatcounter.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#2a1b2e">
+<title>Pollard's kangaroo for Bitcoin puzzles #135 to #160 | BTC Puzzle Box</title>
+<meta name="description" content="Bitcoin puzzles #135 to #160 revealed their public keys, so Pollard's kangaroo needs about the square root of the range in steps. How BTC Puzzle Box uses it.">
+<link rel="canonical" href="https://btcpuzzlebox.github.io/btc-puzzle-box/kangaroo/">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    { "@type": "ListItem", "position": 1, "name": "BTC Puzzle Box", "item": "https://btcpuzzlebox.github.io/btc-puzzle-box/" },
+    { "@type": "ListItem", "position": 2, "name": "Kangaroo mode", "item": "https://btcpuzzlebox.github.io/btc-puzzle-box/kangaroo/" }
+  ]
+}
+</script>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="BTC Puzzle Box">
+<meta property="og:title" content="Pollard's kangaroo for Bitcoin puzzles #135 to #160 | BTC Puzzle Box">
+<meta property="og:description" content="Bitcoin puzzles #135 to #160 revealed their public keys, so Pollard's kangaroo needs about the square root of the range in steps. How BTC Puzzle Box uses it.">
+<meta property="og:url" content="https://btcpuzzlebox.github.io/btc-puzzle-box/kangaroo/">
+<meta property="og:image" content="https://btcpuzzlebox.github.io/btc-puzzle-box/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The BTC Puzzle Box app searching puzzle 71: progress across the key range, keys checked and the odds">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Pollard's kangaroo for Bitcoin puzzles #135 to #160 | BTC Puzzle Box">
+<meta name="twitter:description" content="Bitcoin puzzles #135 to #160 revealed their public keys, so Pollard's kangaroo needs about the square root of the range in steps. How BTC Puzzle Box uses it.">
+<meta name="twitter:image" content="https://btcpuzzlebox.github.io/btc-puzzle-box/og-image.png">
+<meta name="twitter:image:alt" content="The BTC Puzzle Box app searching puzzle 71: progress across the key range, keys checked and the odds">
+<meta name="twitter:url" content="https://btcpuzzlebox.github.io/btc-puzzle-box/kangaroo/">
+<link rel="icon" type="image/png" href="../icon-192.png">
+<link rel="stylesheet" href="../site.css">
+<script data-goatcounter="https://btc-puzzle-box.goatcounter.com/count"
+        async src="//gc.zgo.at/count.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="topbar">
+  <a class="brand-link" href="../" aria-label="BTC Puzzle Box, home page">
+    <svg class="brand-mark" width="28" height="28" viewBox="66 44 380 436" aria-hidden="true"><defs><linearGradient id="bm-g" gradientUnits="userSpaceOnUse" x1="180" y1="150" x2="330" y2="400"><stop offset="0" stop-color="#fbe3a6"/><stop offset="1" stop-color="#f0b43c"/></linearGradient></defs><polygon points="87,164 256,262 256,457 87,360" fill="#f3e9f0" fill-opacity="0.22"/><polygon points="256,262 425,164 425,360 256,457" fill="#f3e9f0" fill-opacity="0.14"/><polygon points="256,67 425,164 256,262 87,164" fill="#f3e9f0" fill-opacity="0.34"/><g fill="url(#bm-g)" transform="translate(256 268) scale(0.9) translate(-266 -276)"><path fill-rule="evenodd" d="M196 196H284A37 37 0 0 1 284 270H196ZM236 220H280A16 16 0 0 1 280 252H236Z M196 270H292A43 43 0 0 1 292 356H196ZM236 290H292A21 21 0 0 1 292 332H236Z"/><rect x="212" y="170" width="16" height="30"/><rect x="250" y="170" width="16" height="30"/><rect x="212" y="352" width="16" height="30"/><rect x="250" y="352" width="16" height="30"/></g><g fill="none" stroke="#f3e9f0" stroke-width="30" stroke-linejoin="round"><polygon points="256,67 425,164 425,360 256,457 87,360 87,164"/></g></svg>
+    <span class="brand-name">BTC Puzzle Box</span>
+  </a>
+  <nav class="tabs" aria-label="Sections">
+    <a class="tab" href="../#overview">Overview</a>
+    <a class="tab" href="../#how">How it works</a>
+    <a class="tab" href="../#safety">Safety</a>
+    <a class="tab" href="../#install">Install</a>
+    <a class="tab" href="../puzzle-71/">Puzzle 71</a>
+    <a class="tab" href="../kangaroo/" aria-current="true">Kangaroo</a>
+    <a class="tab" href="../faq/">FAQ</a>
+    <a class="tab" href="../#about">About</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="sec page-head" aria-labelledby="page-title">
+  <h1 id="page-title">Kangaroo mode: puzzles #135 to #160</h1>
+  <p class="lede">Puzzles #135 to #160 revealed their public keys. With a public key, Pollard's kangaroo needs about the square root of the range in steps, instead of checking every key. BTC Puzzle Box uses it for those puzzles.</p>
+</section>
+
+<section id="how-it-works" class="sec" aria-labelledby="how-title">
+  <h2 id="how-title">What it does</h2>
+  <dl class="rows">
+    <div><dt>Which puzzles</dt><dd>#135 to #160, the puzzles whose public key is on chain. Pick one in the app and it searches in kangaroo mode.</dd></div>
+    <div><dt>Why it needs far fewer steps</dt><dd>With the public key known, Pollard's kangaroo needs about the square root of the range in steps. Without it, every key has to be tried, as for puzzles #71 to #120.</dd></div>
+    <div><dt>It adds up</dt><dd>The work adds up across sessions and restarts, so stopping the app, or restarting the computer, does not throw it away.</dd></div>
+    <div><dt>Which engines</dt><dd>A native engine: CUDA on NVIDIA cards, Vulkan on AMD and Intel cards (Ubuntu and Windows), or the processor.</dd></div>
+    <div><dt>If it finds the key</dt><dd>The claim works as for any other puzzle: it is signed on your computer and goes to private mining pools, and the whole prize, minus the network fee, goes to your own address. <a href="../#safety">How your key stays yours</a>.</dd></div>
+  </dl>
+  <p class="note">The square root of a huge range is still huge. It means tens of thousands of years for #140 on one GPU. We say so plainly: most people who run this will never find a key.</p>
+</section>
+
+<section class="sec" aria-labelledby="other-title">
+  <h2 id="other-title">The other puzzles</h2>
+  <dl class="rows rows-links">
+    <div><dt>Bitcoin Puzzle 71</dt><dd>Its public key is not known, so the app scans the range. <a href="../puzzle-71/">The range, the odds and why there is no shortcut</a>.</dd></div>
+    <div><dt>Questions</dt><dd><a href="../faq/">Can I really win? Which puzzles can it search? Is it safe and free?</a></dd></div>
+  </dl>
+  <div class="hero-actions">
+    <a class="btn btn-primary" href="https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest" data-goatcounter-click="github-repo">Download</a>
+    <a class="btn btn-secondary" href="../#install">How to install</a>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <p><a href="../">BTC Puzzle Box</a> is open source under the MIT License. It is not affiliated with the creator of the Bitcoin puzzles.</p>
+</footer>
+
+<script src="../site.js" defer></script>
+</body>
+</html>

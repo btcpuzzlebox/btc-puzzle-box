@@ -6,7 +6,7 @@ A free desktop app for Windows and Ubuntu that searches the 2015 Bitcoin puzzles
 Intel), and on the processor if you like. If it ever finds a key, it builds the claim on your computer and sends the whole
 prize, minus the network fee, privately, to your own address.
 
-- **Web page:** <https://btcpuzzlebox.github.io/btc-puzzle-box/>
+- **Web page:** <https://btcpuzzlebox.github.io/btc-puzzle-box/> ([Puzzle 71](https://btcpuzzlebox.github.io/btc-puzzle-box/puzzle-71/), [kangaroo mode](https://btcpuzzlebox.github.io/btc-puzzle-box/kangaroo/), [FAQ](https://btcpuzzlebox.github.io/btc-puzzle-box/faq/))
 - **Live demo:** <https://btcpuzzlebox.github.io/btc-puzzle-box/app/> (see [Try in browser](#try-in-browser))
 - **Download:** the [latest release](https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest) (Windows installer and zip,
   `.deb` and AppImage, with signed checksums)
@@ -14,6 +14,10 @@ prize, minus the network fee, privately, to your own address.
 
 The odds are tiny: most people who run it will never find a key, and the electricity is real. Read
 [License and disclaimer](#license-and-disclaimer) first.
+
+**Bitcoin Puzzle 71** is one of the puzzles the app searches: 7.1 BTC waits for the key that opens it, hidden among 2^70 keys
+(1,180,591,620,717,411,303,424). A fast gaming GPU checks hundreds of millions of keys a second and would still need tens
+of thousands of years for an even chance. More on the [Puzzle 71 page](https://btcpuzzlebox.github.io/btc-puzzle-box/puzzle-71/).
 
 ![The Search tab during a search: the payout address and Stop button, the search record drawn to scale, and the live figures](docs/screenshots/search.png)
 

@@ -26,7 +26,13 @@
 <meta property="og:image" content="https://btcpuzzlebox.github.io/btc-puzzle-box/og-image.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The BTC Puzzle Box app searching puzzle 71: progress across the key range, keys checked and the odds">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Bitcoin Puzzle 71: range, prize and odds | BTC Puzzle Box">
+<meta name="twitter:description" content="Bitcoin Puzzle 71: a 7.1 BTC prize hidden among 2^70 keys. The range, the odds, why there is no shortcut, and how to search it on your GPU for free.">
+<meta name="twitter:image" content="https://btcpuzzlebox.github.io/btc-puzzle-box/og-image.png">
+<meta name="twitter:image:alt" content="The BTC Puzzle Box app searching puzzle 71: progress across the key range, keys checked and the odds">
+<meta name="twitter:url" content="https://btcpuzzlebox.github.io/btc-puzzle-box/puzzle-71/">
 <link rel="icon" type="image/png" href="../icon-192.png">
 <link rel="stylesheet" href="../site.css">
 <script data-goatcounter="https://btc-puzzle-box.goatcounter.com/count"
@@ -46,6 +52,7 @@
     <a class="tab" href="../#safety">Safety</a>
     <a class="tab" href="../#install">Install</a>
     <a class="tab" href="../puzzle-71/" aria-current="true">Puzzle 71</a>
+    <a class="tab" href="../kangaroo/">Kangaroo</a>
     <a class="tab" href="../faq/">FAQ</a>
     <a class="tab" href="../#about">About</a>
   </nav>
@@ -69,7 +76,7 @@
     <div><dt>The prize</dt><dd>7.1 BTC waits for whoever finds the key that opens it.</dd></div>
     <div><dt>The speed</dt><dd>A fast gaming GPU checks hundreds of millions of keys a second.</dd></div>
     <div><dt>The odds</dt><dd>At that speed, an even chance of finding the key takes tens of thousands of years on one card. It is a long shot, not an income, and the electricity is real. The app shows your own chance in the next hour, day and year, from your actual speed.</dd></div>
-    <div><dt>The public key</dt><dd>Puzzle #71's public key is not on chain, so the only way is to check keys one by one. The puzzles from #135 to #160 do reveal theirs, and the app searches those with Pollard's kangaroo.</dd></div>
+    <div><dt>The public key</dt><dd>Puzzle #71's public key is not on chain, so the only way is to check keys one by one. The puzzles from #135 to #160 do reveal theirs, and the app searches those with <a href="../kangaroo/">Pollard's kangaroo</a>.</dd></div>
   </dl>
 </section>
 
@@ -97,7 +104,7 @@
     <div><dt>Matching the address's first characters</dt><dd>An address is a hash of the public key, and a hash scrambles everything: change one bit of the key and the whole address changes. A key whose address starts like the puzzle's is no nearer the real key than any other. Each match is luck, and it points nowhere.</dd></div>
     <div><dt>A lookup table of keys</dt><dd>Puzzle #71 has 2<sup>70</sup> keys. Even at 20 bytes an entry, a table of them is about 24 zettabytes, roughly a billion 24 TB hard drives. Filling it means checking every key once, which is more work than the search it was meant to replace. Rainbow tables save space, not that work, and they only pay off when cracking many targets, while here each range holds one key.</dd></div>
     <div><dt>Patterns in solved keys</dt><dd>The keys already found look random inside their ranges, with nothing that points to the next one. The app treats the key as equally likely to be anywhere in the range.</dd></div>
-    <div><dt>When there is a shortcut</dt><dd>Puzzles #135 to #160 have their public key on chain, and with it Pollard's kangaroo needs about the square root of the range in steps. The app uses it for those puzzles. It still means tens of thousands of years for #140 on one GPU.</dd></div>
+    <div><dt>When there is a shortcut</dt><dd>Puzzles #135 to #160 have their public key on chain, and with it Pollard's kangaroo needs about the square root of the range in steps. The app uses it for those puzzles (<a href="../kangaroo/">kangaroo mode</a>). It still means tens of thousands of years for #140 on one GPU.</dd></div>
   </dl>
 </section>
 
