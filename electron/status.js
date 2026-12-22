@@ -60,6 +60,7 @@ const CLAIM_TITLES = {
   stalled: 'BTC Puzzle Box: claim not confirming yet',
   unverifiable: 'BTC Puzzle Box: cannot verify the claim',
   reorg: 'BTC Puzzle Box: claim block was reorganized',
+  'ladder-refused': 'BTC Puzzle Box: higher-fee claim not sent',
 };
 function claimNotification(c) {
   if (!c || c.level === 'info') return null;                       // informational events stay in the log

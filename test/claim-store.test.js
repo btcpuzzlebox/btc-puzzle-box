@@ -258,3 +258,13 @@ test('an old record without signed.at or signed.shield still loads and can be ac
   assert.equal(old.state, 'signed'); assert.equal(old.signed.at, undefined);
   assert.equal(createClaimStore({ dir }).accept(r.id, { shield: { txid: 'e'.repeat(64) } }).signed.shield, undefined);
 });
+
+test('higher-fee versions are kept with the signed transaction; the receipt keeps their txids, not their hex', () => {
+  const dir = tmp(), s = createClaimStore({ dir, randomId: ids() });
+  const r = s.begin(hit({ priv: 'abc1' })); s.patch(r.id, { verified: true });
+  const ladder = [{ hex: 'dddd', txid: 'c'.repeat(64), fee: 2, userAmount: 5, feeRateSatPerVb: 200 }];
+  s.patch(r.id, { signed: { standardHex: 'aaaa', txid: 'a'.repeat(64), userAmount: 6, ladder } });
+  assert.deepEqual(s.get(r.id).signed.ladder, ladder);
+  const rec = s.accept(r.id, { slipstream: { txid: 'a'.repeat(64) } });
+  assert.deepEqual(rec.signed.ladder, [{ txid: 'c'.repeat(64), fee: 2, userAmount: 5, feeRateSatPerVb: 200 }]);
+});

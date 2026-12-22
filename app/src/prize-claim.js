@@ -19,6 +19,7 @@ const { btc, hex } = await loadBtcSigner();
 
 export const DUST_LIMIT_SATS     = 546n;           // the payout output must stay above standard dust
 export const FEE_RATE_SAT_PER_VB = 69n;
+export const RBF_SEQUENCE        = 0xfffffffd;     // BIP 125: opt in to replace-by-fee (the standard variant and its ladder)
 
 const P2PKH_INPUT_VBYTES = 148n;
 const OUTPUT_VBYTES      = 34n;
@@ -50,7 +51,8 @@ const bigIntToBytes32 = (n) => {
   return out;
 };
 
-export const buildSignedTx = ({ privBigInt, userAddress, utxos, feeRateSatPerVb }) => {
+// sequence: left out, the library's default (0xffffffff, not replaceable)
+export const buildSignedTx = ({ privBigInt, userAddress, utxos, feeRateSatPerVb, sequence }) => {
   const rate = feeRateSatPerVb === undefined ? FEE_RATE_SAT_PER_VB : normalizeFeeRate(feeRateSatPerVb);
   checkInputs(utxos);
   const totalInput = utxos.reduce((acc, u) => acc + BigInt(u.value), 0n);
@@ -62,7 +64,7 @@ export const buildSignedTx = ({ privBigInt, userAddress, utxos, feeRateSatPerVb 
 
   const tx = new btc.Transaction({ allowUnknownOutputs: false });
   for (const u of utxos) {
-    tx.addInput({ txid: u.txid, index: u.vout, nonWitnessUtxo: hex.decode(u.prevTxHex) });
+    tx.addInput({ txid: u.txid, index: u.vout, nonWitnessUtxo: hex.decode(u.prevTxHex), ...(sequence === undefined ? {} : { sequence }) });
   }
   tx.addOutputAddress(userAddress, userAmount);
 
@@ -76,6 +78,22 @@ export const buildSignedTx = ({ privBigInt, userAddress, utxos, feeRateSatPerVb 
     userAmount: Number(userAmount),
     feeRateSatPerVb: Number(rate),
   };
+};
+
+// The higher-fee versions of the standard variant: the same inputs and the same single output, only the fee differs.
+// A rate that cannot be built is dropped (and logged); it never stops the claim.
+export const buildLadder = ({ privBigInt, userAddress, utxos, rates = [], log = console.warn }) => {
+  const out = [];
+  for (const rate of rates) {
+    try {
+      const { hex: raw, txid, fee, userAmount, feeRateSatPerVb } =
+        buildSignedTx({ privBigInt, userAddress, utxos, feeRateSatPerVb: rate, sequence: RBF_SEQUENCE });
+      out.push({ hex: raw, txid, fee, userAmount, feeRateSatPerVb });
+    } catch (e) {
+      log(`higher-fee version at ${rate} sat/vB not built: ${String(e && e.message || e).slice(0, 200)}`);
+    }
+  }
+  return out;
 };
 
 export const buildShieldTx = ({ privBigInt, userAddress, utxos, shieldAddress, shieldFeerateSatPerVb }) => {

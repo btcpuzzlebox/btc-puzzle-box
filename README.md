@@ -242,6 +242,10 @@ folder: `%APPDATA%\BTC Puzzle Box\` on Windows, `~/.config/BTC Puzzle Box/` on U
   `claim-files/done/`; it is never deleted. **Save claim file…** (under **Manage backup and drill**, or in the tray) saves a
   copy where you choose, and **Show QR** shows the standard transaction as a QR code for a minute. Submit it privately
   only, at slipstream.mara.com: a public explorer or node reveals the public key and the prize is taken before it confirms.
+- **Higher-fee versions:** the claim is also signed at 2× and 4× the fee. If it has not confirmed after 6 and 12 blocks,
+  the app sends these privately to MARA Slipstream, nowhere else; a button in the claim status sends the next one sooner.
+- **Ready check:** under **Where the prize goes**, one line for each thing a win depends on, and "Ready to claim" or
+  "N things to check" on top. It only informs.
 - **Sealing:** the claim key and any puzzle key the app finds are sealed with your Windows account (DPAPI) on Windows, and with your login
   keyring on Linux when one exists. Otherwise they are plain files (mode 0600). A copy of a sealed file opens nowhere
   else, so back the claim key up with **Save a copy…**, which writes one you can restore on any computer. Sealing on

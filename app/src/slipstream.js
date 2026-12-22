@@ -95,7 +95,12 @@ const extractTxid = (payload) => {
 // `expectedTxid`: the txid of the transaction we signed; a different one in the answer is not an acceptance of ours.
 export const submitToSlipstream = async (rawHex, expectedTxid) => {
   const { res, payload } = await postJSON(SLIPSTREAM_SUBMIT_URL, { tx_hex: rawHex });
-  if (!res.ok) throw new Error(`Slipstream submit: ${errorText(payload, res.status)}`);
+  if (!res.ok) {
+    // the status goes with the error: a 4xx is Slipstream refusing this transaction, a 5xx or 429 is it being unwell
+    const e = new Error(`Slipstream submit: ${errorText(payload, res.status)}`);
+    e.status = res.status;
+    throw e;
+  }
   const txid = extractTxid(payload);
   if (!txid) {
     throw new Error(`Slipstream submit: accepted but returned no usable txid (${JSON.stringify(payload).slice(0, 160)})`);

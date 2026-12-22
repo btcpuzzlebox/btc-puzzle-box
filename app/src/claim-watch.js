@@ -26,11 +26,17 @@ export const WATCH_DEFAULTS = Object.freeze({
 const TXID_RE = /^[0-9a-f]{64}$/;
 const short = (t) => `${String(t).slice(0, 10)}...`;
 const WHICH = { standard: "standard", shield: "Shield" };
+const MAX_LADDER = 4;
+// every transaction of ours, as [which, txid]: the two variants, then the higher-fee versions of the standard one
+const ownTxids = ({ txids, ladderRates = [] }) => [
+  ["standard", txids.standard], ["shield", txids.shield],
+  ...(txids.ladder || []).map((t, i) => [ladderRates[i] ? `higher-fee (${ladderRates[i]} sat/vB)` : "higher-fee", t]),
+].filter(([, t]) => t);
 
 export function describeEvent(e) {
   const w = WHICH[e.which] || e.which;
   switch (e.kind) {
-    case "started": return `Watching the claim on public explorers (every ${Math.round(e.intervalMs / 1000)} s): standard ${short(e.txids.standard)}${e.txids.shield ? `, Shield ${short(e.txids.shield)}` : ""}.`;
+    case "started": return `Watching the claim on public explorers (every ${Math.round(e.intervalMs / 1000)} s): standard ${short(e.txids.standard)}${e.txids.shield ? `, Shield ${short(e.txids.shield)}` : ""}${e.txids.ladder ? `, ${e.txids.ladder.length} higher-fee version${e.txids.ladder.length === 1 ? "" : "s"}` : ""}.`;
     case "seen-in-mempool": return `The ${w} transaction ${short(e.txid)} is visible in the public mempool.`;
     case "confirmed": return `CONFIRMED: the ${w} transaction ${e.txid} is in block ${e.height} (${e.confirmations} confirmation${e.confirmations === 1 ? "" : "s"}).`;
     case "final": return `Claim final: ${e.confirmations} confirmations.`;
@@ -90,14 +96,13 @@ export const createClaimWatch = ({
     } catch (e) { return fail(e); }
     if (state.tipAtStart == null) state.tipAtStart = tip;
 
-    const mine = {};
+    const mine = [];
     const spenders = [];
     try {
-      for (const [which, txid] of Object.entries(state.txids)) {
-        if (!txid) continue;
+      for (const [which, txid] of ownTxids(state)) {
         const r = await get(`/tx/${txid}/status`);
         if (!r.found || !r.body) continue;
-        mine[which] = r.body.confirmed === true && Number.isInteger(r.body.block_height) ? { confirmed: true, height: r.body.block_height } : { confirmed: false };
+        mine.push({ which, txid, ...(r.body.confirmed === true && Number.isInteger(r.body.block_height) ? { confirmed: true, height: r.body.block_height } : { confirmed: false }) });
       }
       for (const op of state.outpoints) {
         const r = await get(`/tx/${op.txid}/outspend/${op.vout}`);
@@ -108,17 +113,17 @@ export const createClaimWatch = ({
     if (state.failures >= cfg.unverifiableAfter) { state.fired.unverifiable = false; emit({ kind: "recovered" }); }
     state.failures = 0;
 
-    const ours = new Set(Object.values(state.txids).filter(Boolean));
+    const ours = new Set(ownTxids(state).map(([, t]) => t));
     const events = [];
     const push = (ev) => { if (ev) events.push(ev); };
 
-    for (const [which, m] of Object.entries(mine)) if (!m.confirmed) push(once(`seen:${state.txids[which]}`, { kind: "seen-in-mempool", which, txid: state.txids[which] }));
+    for (const m of mine) if (!m.confirmed) push(once(`seen:${m.txid}`, { kind: "seen-in-mempool", which: m.which, txid: m.txid }));
 
-    const hit = Object.entries(mine).find(([, m]) => m.confirmed);
+    const hit = mine.find((m) => m.confirmed);
     if (hit) {
-      const [which, m] = hit, txid = state.txids[which], confirmations = tip - m.height + 1;
-      state.confirmed = { which, txid, height: m.height };
-      push(once(`confirmed:${txid}:${state.reorgs || 0}`, { kind: "confirmed", level: "success", which, txid, height: m.height, confirmations }));
+      const { which, txid, height } = hit, confirmations = tip - height + 1;
+      state.confirmed = { which, txid, height };
+      push(once(`confirmed:${txid}:${state.reorgs || 0}`, { kind: "confirmed", level: "success", which, txid, height, confirmations }));
       if (confirmations >= cfg.finalConfs) { push(once("final", { kind: "final", level: "success", which, txid, confirmations })); state.done = true; }
     } else if (state.confirmed) {
       state.reorgs = (state.reorgs || 0) + 1; state.confirmed = null;
@@ -155,15 +160,18 @@ export const createClaimWatch = ({
     const tx = info && info.txids;
     if (!tx || !TXID_RE.test(String(tx.standard))) throw new Error("claim watch needs the standard txid");
     if (tx.shield != null && !TXID_RE.test(String(tx.shield))) throw new Error("invalid Shield txid");
+    if (tx.ladder != null && !(Array.isArray(tx.ladder) && tx.ladder.length <= MAX_LADDER && tx.ladder.every((t) => TXID_RE.test(String(t))))) throw new Error("invalid higher-fee txids");
     if (!Array.isArray(info.outpoints) || info.outpoints.length === 0 || !info.outpoints.every((o) => o && TXID_RE.test(String(o.txid)) && Number.isInteger(o.vout) && o.vout >= 0))
       throw new Error("claim watch needs the prize outpoints");
   };
 
   return {
-    // info: { txids: { standard, shield|null }, outpoints: [{ txid, vout }] }
+    // info: { txids: { standard, shield|null, ladder? }, ladderRates?, outpoints: [{ txid, vout }] }
     start(info, { run = true } = {}) {
       validate(info);
-      state = { v: 1, txids: { standard: info.txids.standard, shield: info.txids.shield || null }, outpoints: info.outpoints.map((o) => ({ txid: o.txid, vout: o.vout })),
+      const ladder = info.txids.ladder && info.txids.ladder.length ? [...info.txids.ladder] : null;
+      state = { v: 1, txids: { standard: info.txids.standard, shield: info.txids.shield || null, ...(ladder ? { ladder } : {}) },
+        ...(ladder && info.ladderRates ? { ladderRates: info.ladderRates.map(Number) } : {}), outpoints: info.outpoints.map((o) => ({ txid: o.txid, vout: o.vout })),
         startedAt: now(), tipAtStart: null, confirmed: null, fired: {}, failures: 0, reorgs: 0, done: false };
       save();
       emit({ kind: "started", txids: state.txids });

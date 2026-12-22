@@ -27,6 +27,10 @@ test("Slipstream: a txid other than ours is not an acceptance", async () => {
   assert.deepEqual(await withFetch(answer(200, { status: "success", message: T }), () => submitToSlipstream("00", T)), { txid: T });
   await assert.rejects(withFetch(answer(200, { status: "success", message: OTHER }), () => submitToSlipstream("00", T)), /different transaction id/);
   await assert.rejects(withFetch(answer(403, { error: "nope" }), () => submitToSlipstream("00", T)), /nope/);
+  // the HTTP status travels with the error: the fee ladder tells a refusal (4xx) from an outage (5xx, 429)
+  for (const status of [400, 429, 503]) {
+    await assert.rejects(withFetch(answer(status, { error: "x" }), () => submitToSlipstream("00", T)), (e) => e.status === status);
+  }
 });
 
 test("the orchestrator hands each pool the txid it signed", async () => {
@@ -88,4 +92,28 @@ test("the Shield variant is handed to onShieldBuilt before it is submitted; a th
     buildStandard: () => std, buildShield: () => ({ ...sh, shieldFee: 99999999n }), getShieldInfo: async () => ({}), chooseTier: () => ({ address: A, feerateSatPerVb: 2n }),
     submitShield: async () => assert.fail("skipped"), submitSlipstream: async (h, t) => ({ txid: t }), onShieldBuilt: async () => none.push(1) });
   assert.deepEqual(none, []);
+});
+
+test("the higher-fee versions are signed before onBuilt, kept with the standard variant and never submitted at hit time", async () => {
+  const { orchestrateClaim } = await import("../app/src/claim-orchestrator.js");
+  const A = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
+  const std = { hex: "aa", txid: T, userAmount: 1, fee: 1 }, lad = [{ hex: "cc", txid: "ef".repeat(32), fee: 2, userAmount: 1, feeRateSatPerVb: 200 }];
+  const run = async (buildLadder) => {
+    const order = [], sent = [];
+    let built, seq, inPayload;
+    const r = await orchestrateClaim({ priv: 1n, privHex: "1", addr: "1x", destination: A, utxos: [{ value: 710000000 }], online: true, puzzle: 71, backup: false, ladderRates: [200] }, {
+      buildStandard: (o) => { seq = o.sequence; return std; }, buildLadder: (o) => { order.push("ladder"); return buildLadder(o); },
+      onBuilt: async (s) => { order.push("built"); built = s; },
+      buildPayload: (o) => { inPayload = o.ladder; return {}; },
+      buildShield: () => ({ hex: "bb", txid: OTHER, userAmount: 1, shieldFee: 1, shieldAddress: A }), getShieldInfo: async () => ({}), chooseTier: () => ({ address: A, feerateSatPerVb: 2n }),
+      submitShield: async (h, t) => { sent.push(h); return { txid: t }; }, submitSlipstream: async (h, t) => { sent.push(h); return { txid: t }; },
+    });
+    return { r, order, sent: sent.sort(), built, seq, inPayload };
+  };
+  let x = await run(() => lad);
+  assert.equal(x.seq, 0xfffffffd);
+  assert.deepEqual(x.order, ["ladder", "built"]); assert.deepEqual(x.built.ladder, lad);
+  assert.deepEqual(x.sent, ["aa", "bb"]); assert.deepEqual(x.r.variants.ladder, lad); assert.deepEqual(x.inPayload, lad);
+  x = await run(() => { throw new Error("no"); });
+  assert.deepEqual(x.built, std); assert.deepEqual(x.sent, ["aa", "bb"]); assert.deepEqual(x.r.variants.ladder, []); assert.equal(x.r.tier1.ok, true);
 });

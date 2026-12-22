@@ -17,6 +17,7 @@ import { addressToScript, parseTx, verifySpend } from "./tx-verify.mjs";
 import { containsKey, hexOf, p2pkhScriptFor, randomScalar, syntheticUtxos } from "./rehearsal-lib.mjs";
 import { PUZZLE_UTXOS } from "../app/src/puzzle-utxos.js";
 import { TARGET_ADDRESS } from "../app/src/config.js";
+import { ladderRates } from "../app/src/claim-fee.js";
 import { claimLibsPreflight, loadNostrTools } from "../app/src/claim-libs.js";
 import { privToAddress } from "../app/src/reference/address.js";
 
@@ -148,6 +149,30 @@ for (const rate of [20, 150, 1000]) {
   check("a UTXO too small to cover the fee and still pay out above dust is refused", refused);
 }
 
+// The fee ladder: the standard variant and its higher-fee versions, at full size, each checked on its own.
+const LADDER_RATES = ladderRates({ rate: RATE });
+{
+  const dest = DESTS[0][1];
+  const std = await attempt("replaceable standard variant", () => claim.buildSignedTx({ privBigInt: priv, userAddress: dest, utxos, sequence: claim.RBF_SEQUENCE }));
+  const ladder = await attempt("higher-fee versions", () => claim.buildLadder({ privBigInt: priv, userAddress: dest, utxos, rates: LADDER_RATES }));
+  const sh = await attempt("Shield variant beside the ladder", () => claim.buildShieldTx({ privBigInt: priv, userAddress: dest, utxos, shieldAddress: SHIELD_ADDR, shieldFeerateSatPerVb: 12 }));
+  if (std && ladder && sh) {
+    const inputsOf = (h) => parseTx(h).inputs.map((i) => `${i.txid}:${i.vout}`).join();
+    const sequences = (h, want) => parseTx(h).inputs.every((i) => i.sequence === want);
+    const vbytes = Number(claim.estimateClaimVbytes(utxos.length, 1));
+    check("higher-fee versions: both are built", ladder.length === 2, LADDER_RATES.join(", "));
+    check("ladder: the standard variant signals replace-by-fee, the Shield variant does not", sequences(std.hex, 0xfffffffd) && sequences(sh.hex, 0xffffffff));
+    let below = RATE;
+    for (const v of ladder) {
+      const name = `higher-fee version at ${v.feeRateSatPerVb} sat/vB`;
+      verifyVariant(name, v, [{ script: addressToScript(dest) }], v.feeRateSatPerVb * 0.99 - 1, v.feeRateSatPerVb * 1.02 + 3);
+      check(`${name}: same inputs as the standard variant, sequence 0xfffffffd`, inputsOf(v.hex) === inputsOf(std.hex) && sequences(v.hex, 0xfffffffd));
+      check(`${name}: fee = rate x vsize, payout above dust, rate above the one below`, v.fee === v.feeRateSatPerVb * vbytes && BigInt(v.userAmount) + BigInt(v.fee) === total && v.userAmount > 546 && v.feeRateSatPerVb > below, `fee ${v.fee}, user ${v.userAmount}`);
+      below = v.feeRateSatPerVb;
+    }
+  }
+}
+
 // ---------------------------------------------------------------- 4. orchestrator, pools replaced by recorders
 head("4. orchestrator end to end (pools and relays replaced by recorders)");
 const recipientSK = nostr.generateSecretKey();
@@ -161,7 +186,7 @@ const deps = (mode) => ({
   wrap: (payload, o) => relay.giftWrapClaim(payload, { ...o, recipientHex }),
   publish: async (w) => { rec.published.push(w); return { anyAccepted: true, perRelay: {}, eventId: w.id }; },
 });
-const input = (online, dest = DESTS[0][1], fell = false) => ({ priv, privHex, addr, destination: dest, fellBackToDev: fell, utxos, online, puzzle: 71 });
+const input = (online, dest = DESTS[0][1], fell = false) => ({ priv, privHex, addr, destination: dest, fellBackToDev: fell, utxos, online, puzzle: 71, ladderRates: LADDER_RATES });
 const decrypt = (wrap) => { const rumor = nostr.nip59.unwrapEvent(wrap, recipientSK); return { rumor, text: rumor.content }; };
 
 const A = await attempt("claim with the pools up", () => orch.orchestrateClaim(input(true), deps("ok")));
@@ -169,6 +194,8 @@ if (A) {
   check("pools up: no manual-claim fallback needed", A.showManualFallback === false, JSON.stringify(A.tier1 || {}).slice(0, 160));
   check("Slipstream was handed exactly the standard variant", rec.slip.length === 1 && rec.slip[0] === A.variants.standard.hex);
   check("Shield was handed exactly the Shield variant", rec.shield.length === 1 && A.variants.shield && rec.shield[0] === A.variants.shield.hex);
+  const submitted = [...rec.slip, ...rec.shield];
+  check("the higher-fee versions are signed, and none is sent at hit time", A.variants.ladder.length === LADDER_RATES.length && A.variants.ladder.every((v) => !submitted.includes(v.hex)));
   verifyVariant("the transaction actually submitted to Slipstream", { hex: rec.slip[0], txid: A.variants.standard.txid },
     [{ script: addressToScript(DESTS[0][1]) }], RATE - 1, RATE + 3);
   check("the relay copy was published once, and is the wrapped event returned", rec.published.length === 1 && rec.published[0].id === A.wrap.id);

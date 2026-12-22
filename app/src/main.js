@@ -11,7 +11,9 @@ import { PUZZLE_UTXOS } from "./puzzle-utxos.js";
 import { enqueue as enqueueClaim, wireAutoDrain, saveRecoveredKey, saveRecoveredKeyOrSealed, submitHexToPools } from "./claim-queue.js";
 import { claimLibsPreflight } from "./claim-libs.js";
 import { createClaimWatch } from "./claim-watch.js";
-import { createFeeTracker, decideClaimFee } from "./claim-fee.js";
+import { createFeeTracker, decideClaimFee, ladderRates } from "./claim-fee.js";
+import { createClaimLadder } from "./claim-ladder.js";
+import { createReadyCheck, checkPools, checkPrize, drillLine, payoutLine as readyPayoutLine, libsLine, READY_LINES, READY_REFRESH_MS } from "./ready-check.js";
 import { parseShareParams, isLikelyBitcoinAddress, isValidBitcoinAddress } from "./share.js";
 import { TARGET_ADDRESS, RANGE_START, RANGE_END } from "./config.js";
 import { claimRecipient } from "./claim-relay.js";
@@ -431,23 +433,41 @@ let adapterRef = null;
 const NATIVE_ENGINE = typeof window !== "undefined" && !!window.puzzleboxNative;
 if (NATIVE_ENGINE) initGpuPanel().catch((e) => console.warn("GPU panel:", e));
 let claimSetup = null;   // this install's claim key: the backup copy's recipient, and the reminder to copy the key
-if (!isBrowserMode()) initClaimSetup().then((c) => { claimSetup = c; }).catch((e) => console.warn("claim key setup:", e));   // a browser has no claim key
+// The Ready check under "Where the prize goes" (ready-check.js), desktop app only: a browser claims nothing. It only
+// informs: no line blocks Start, changes the tray or notifies.
+const ready = isBrowserMode() ? null : createReadyCheck({
+  list: $("claim-checks"), summary: $("ready-summary"), summaryText: $("ready-summary-text"), againLink: $("ready-again"),
+  lines: READY_LINES.map($).filter(Boolean), practice: PRACTICE,
+});
+// the pools and the prize (lines 6 and 7): plain GETs only, nothing of ours is sent
+const refreshReady = () => {
+  if (!ready || PRACTICE) return;
+  let snapshot = bundledUtxos(TARGET_ADDRESS);
+  if (!snapshot.length) { try { snapshot = cachedUtxos(TARGET_ADDRESS, window.localStorage); } catch { snapshot = []; } }
+  ready.refreshNetwork({ checkPools, checkPrize: () => checkPrize({ addr: TARGET_ADDRESS, snapshot }) });
+};
+ready?.onAgain(refreshReady);
+let payoutChecks = 0;
+const checkPayout = async () => {
+  if (!ready) return;
+  const n = ++payoutChecks;
+  const value = $("user-payout-address").value.trim();
+  const valid = !!value && await isValidBitcoinAddress(value).catch(() => false);
+  if (n === payoutChecks) ready.set("ready-payout", readyPayoutLine(value, valid));   // the last edit wins
+};
+if (!isBrowserMode()) initClaimSetup({ ready }).then((c) => { claimSetup = c; }).catch((e) => console.warn("claim key setup:", e));   // a browser has no claim key
 // Claim drill: the real claim code run offline in the main process (electron/claim-drill.js), result shown here.
 if (NATIVE_ENGINE && typeof window.puzzleboxNative.claimDrill === "function") {
   const box = document.getElementById("drill"), btn = document.getElementById("drill-run"), res = document.getElementById("drill-result"), rep = document.getElementById("drill-report");
   if (box) box.hidden = false;
   // the check line under "Where the prize goes": the last drill, kept by the main process (cfg.lastDrill)
+  let appVersion = null;
   const showDrill = (d) => {
-    const li = document.getElementById("drill-check");
-    if (!li) return;
-    const when = d && d.at ? new Date(d.at).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
-    li.className = !d ? "cc-todo" : d.ok ? "cc-ok" : "cc-bad";
-    li.textContent = !d ? "Claim drill not run yet: run it under Manage backup and drill" : d.ok ? `Claim drill passed on ${when}` : `Claim drill FAILED on ${when}: see Manage backup and drill`;
-    li.hidden = false;
+    ready?.set("drill-check", drillLine(d, appVersion));
     for (const id of ["claim-checks", "claim-manage"]) { const e = document.getElementById(id); if (e) e.hidden = false; }
   };
   showDrill(null);
-  desktopFetch("/__install.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((i) => { if (i && i.lastDrill) showDrill(i.lastDrill); }).catch(() => {});
+  desktopFetch("/__install.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((i) => { appVersion = (i && i.appVersion) || null; if (i && i.lastDrill) showDrill(i.lastDrill); }).catch(() => {});
   let report = null;
   btn?.addEventListener("click", async () => {
     btn.disabled = true; rep.hidden = true; res.className = "drill-result"; res.textContent = "Running the claim drill…";
@@ -459,7 +479,7 @@ if (NATIVE_ENGINE && typeof window.puzzleboxNative.claimDrill === "function") {
         ? `Passed: ${r.summary}${r.dest ? `, paying ${r.dest}` : " (no payout address set: test addresses used)"}.`
         : `FAILED: ${r.summary}. ${(r.failed || []).slice(0, 2).join(" ") || r.error || ""}`;
       rep.hidden = !report;
-      showDrill({ at: r.at || new Date().toISOString(), ok: !!r.ok });
+      showDrill({ at: r.at || new Date().toISOString(), ok: !!r.ok, version: appVersion });
       if (r.ok) noteFact({ drillOk: true });
     } catch (e) { res.className = "drill-result bad"; res.textContent = `The drill could not run: ${e.message}`; }
     finally { btn.disabled = false; }
@@ -484,6 +504,30 @@ const setClaimStatus = (text, level = "info") => {
   $("claim-status-text").textContent = text;
 };
 let claimWatch = null;
+// The higher-fee versions of the claim being watched (claim-ladder.js), and the button that sends the next one sooner.
+let claimLadder = null;
+const updateLadderButton = () => {
+  const btn = $("claim-ladder-send");
+  if (!btn) return;
+  const watched = claimWatch?.snapshot();
+  const v = watched && !watched.done && !watched.confirmed ? claimLadder?.nextUnsent() : null;
+  btn.hidden = !v;
+  if (v) { btn.textContent = `Send higher-fee version now (${v.rate} sat/vB)`; btn.disabled = claimLadder.sending(); }
+};
+const onLadderEvent = (e) => {
+  if (lastClaimLevel !== "critical") { lastClaimLevel = e.level; setClaimStatus(e.message, e.level); }
+  terminalLog(`CLAIM ${e.level} ${e.kind} ${e.message}`);
+  updateLadderButton();
+};
+const newLadder = () => {
+  claimLadder?.stop();
+  return createClaimLadder({ storage: window.localStorage, onEvent: onLadderEvent });
+};
+$("claim-ladder-send")?.addEventListener("click", () => {
+  const sent = claimLadder?.sendNext();
+  updateLadderButton();
+  sent?.finally(updateLadderButton);
+});
 // One handler for live and resumed watches. A critical event is never overwritten by a later informational one.
 const onClaimEvent = (e) => {
   if (claimStatusLevelRank(e.level) >= claimStatusLevelRank(lastClaimLevel) || e.kind === "started") {
@@ -493,12 +537,21 @@ const onClaimEvent = (e) => {
   // Machine-readable for the tray app, which turns warn/critical/success into desktop notifications (the window is
   // usually hidden): CLAIM <level> <kind> <message>. Public information only (txids, heights, outpoints).
   terminalLog(`CLAIM ${e.level || "info"} ${e.kind} ${e.message}`);
+  claimLadder?.onWatchEvent(e).then(updateLadderButton);
+  updateLadderButton();
 };
-const startClaimWatch = (info) => {
+// versions: the higher-fee versions signed with the claim, if any
+const startClaimWatch = (info, versions = []) => {
   try { claimWatch?.stop(); } catch { /* ignore */ }
+  claimLadder = newLadder();
+  claimLadder.start(versions);
   claimWatch = createClaimWatch({ storage: window.localStorage, onEvent: onClaimEvent });
   claimWatch.start(info);
+  updateLadderButton();
 };
+// what the watch needs to follow the higher-fee versions as well
+const ladderWatchInfo = (versions = []) => (versions.length
+  ? { txids: versions.map((v) => v.txid), rates: versions.map((v) => v.feeRateSatPerVb) } : null);
 let lastClaimLevel = "info";
 const claimStatusLevelRank = (l) => ({ info: 0, success: 1, warn: 2, critical: 3 })[l ?? "info"] ?? 0;
 
@@ -612,9 +665,13 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) =
       vbytes: estimateClaimVbytes,
     });
     terminalLog(`claim ${feeDecision.reason}`);
+    // higher-fee versions to sign now, in case the claim stalls; failing to choose them never stops the claim
+    let rates = [];
+    try { rates = ladderRates({ rate: feeDecision.rate, affordableMax: feeDecision.affordableMax }); }
+    catch (e) { terminalLog(`claim: no higher-fee versions: ${e.message}`); }
     result = await orchestrateClaim({
       priv, privHex: hex, addr, destination, fellBackToDev, utxos: claimUtxos,
-      feeRateSatPerVb: feeDecision.rate, puzzle: record ? record.puzzle : PUZZLE_NUMBER,
+      feeRateSatPerVb: feeDecision.rate, ladderRates: rates, puzzle: record ? record.puzzle : PUZZLE_NUMBER,
       backup: !!claimRecipient(),   // an encrypted backup copy to this install's own claim key, unless there is none or it is off
       online: navigator.onLine,
     }, report ? { onBuilt: (std) => report.signed(std, claimUtxos), onShieldBuilt: (sh) => report.shieldBuilt(sh) } : {});
@@ -646,13 +703,16 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) =
 
   // Follow the claim on public explorers (read-only). Started only for a claim that was actually submitted; a queued
   // (offline) claim is watched once it is relayed. The watch never signs, submits or holds the key.
+  const ladder = ladderWatchInfo(variants.ladder);
   if (!queued && variants && variants.standard) {
     startClaimWatch({
-      txids: { standard: variants.standard.txid, shield: variants.shield ? variants.shield.txid : null },
+      txids: { standard: variants.standard.txid, shield: variants.shield ? variants.shield.txid : null, ...(ladder ? { ladder: ladder.txids } : {}) },
+      ...(ladder ? { ladderRates: ladder.rates } : {}),
       // the inputs the claim actually spent (after any live refresh), not the original snapshot
       outpoints: claimUtxos.map((u) => ({ txid: u.txid, vout: u.vout })),
-    });
+    }, variants.ladder);
   }
+  if (variants.ladder?.length) terminalLog(`claim higher-fee versions signed (not sent): ${variants.ladder.map((v) => `${v.feeRateSatPerVb} sat/vB`).join(", ")}`);
 
   // Surface the signed hexes too (the key was logged + persisted on entry).
   console.log("standard tx:", variants.standard.txid, variants.standard.hex);
@@ -755,7 +815,8 @@ const claimReporter = (record) => {
     // not "safe": if the signed transaction cannot be stored, nothing is submitted (the attempt fails and is retried)
     signed: (std, utxos) => { standardTxid = std.txid; return shown(claimApi.claimUpdate(record.id, {
       utxos: utxos.map((u) => ({ txid: u.txid, vout: u.vout, value: Number(u.value), ...(u.prevTxHex ? { prevTxHex: u.prevTxHex } : {}) })),
-      signed: { standardHex: std.hex, txid: std.txid, userAmount: Number(std.userAmount), fee: Number(std.fee), feeRateSatPerVb: Number(std.feeRateSatPerVb) },
+      signed: { standardHex: std.hex, txid: std.txid, userAmount: Number(std.userAmount), fee: Number(std.fee), feeRateSatPerVb: Number(std.feeRateSatPerVb),
+        ...(std.ladder?.length ? { ladder: std.ladder.map((v) => ({ hex: v.hex, txid: v.txid, fee: Number(v.fee), userAmount: Number(v.userAmount), feeRateSatPerVb: Number(v.feeRateSatPerVb) })) } : {}) },
     })); },
     // the Shield variant, kept before it is submitted (the claim file): failing to keep it never stops the submission
     shieldBuilt: (sh) => shown(safe(claimApi.claimUpdate(record.id, {
@@ -775,6 +836,15 @@ const resubmitSigned = async (record) => {
   terminalLog(`claim ${record.id}: resent ${record.signed.txid}: shield ${shield.ok ? "ok" : shield.error}; slipstream ${slipstream.ok ? "ok" : slipstream.error}`);
   if (shield.ok || slipstream.ok) {
     await report.accepted({ shield, slipstream });
+    // signed while offline, or just before a crash: never watched, so its higher-fee versions would never go out
+    const { txid, shield: variant, ladder: versions = [] } = record.signed;
+    if (versions.length && record.utxos?.length && claimWatch?.snapshot()?.txids.standard !== txid) {
+      const ladder = ladderWatchInfo(versions);
+      try {
+        startClaimWatch({ txids: { standard: txid, shield: variant?.txid || null, ladder: ladder.txids }, ladderRates: ladder.rates,
+          outpoints: record.utxos.map((u) => ({ txid: u.txid, vout: u.vout })) }, versions);
+      } catch (e) { terminalLog(`claim watch could not start: ${e.message}`); }
+    }
     setBanner(`Claim for puzzle #${record.puzzle} accepted by a private pool (txid ${record.signed.txid}); it pays ${record.payout}.`);
   } else {
     await report.failed(`shield: ${shield.error}; slipstream: ${slipstream.error}`, !navigator.onLine);
@@ -1080,6 +1150,7 @@ const wireSearch = () => {
       searchPayout = pay;
     }
     claimSetup?.remind();   // no copy of the claim key saved yet: show the note again (the search still starts)
+    refreshReady();
     if (KANGAROO && !NATIVE_ENGINE) {
       setBanner(`Puzzle #${PUZZLE_NUMBER} is searched with the kangaroo method, which needs the desktop app's native engine. Pick a puzzle up to #120 to search in the browser.`, true);
       startBtn.disabled = false;
@@ -1127,6 +1198,7 @@ const wireSearch = () => {
     liveRung.resume();
     lifetime.startSession();
     coverage.startSession();
+    const readyTimer = setInterval(refreshReady, READY_REFRESH_MS);   // the pools and the prize, while it runs
     // (fee quotes are for the claim only)
     if (!PRACTICE) feeTracker.start();
     try {
@@ -1275,6 +1347,7 @@ const wireSearch = () => {
       });
     } finally {
       feeTracker.stop();
+      clearInterval(readyTimer);
       noteFact({ searching: false });
       keyStream?.stop();
       lifetime.flush();
@@ -1301,6 +1374,7 @@ const wireSearch = () => {
     // border/text doesn't stick after they start fixing the address.
     $("user-payout-address").removeAttribute("aria-invalid");
     payoutProblem(null);
+    checkPayout();
     // Persist what the user types (link-param prefills assign .value and so
     // never fire this — only the device owner's own typing updates storage).
     const typed = $("user-payout-address").value.trim();
@@ -1329,9 +1403,17 @@ const main = async () => {
   if (!isBrowserMode()) try {
     const w = createClaimWatch({ storage: window.localStorage, onEvent: onClaimEvent });
     if (w.resume()) claimWatch = w;
+    if (claimWatch) {
+      const l = newLadder();
+      if (l.resume()) { claimLadder = l; updateLadderButton(); }
+    }
   } catch (e) { terminalLog(`claim watch could not resume: ${e.message}`); }
 
+  ready?.set("ready-libs", libsLine(null));
+  checkPayout();
+  refreshReady();
   if (!isBrowserMode()) claimLibsPreflight().then((r) => {
+    ready?.set("ready-libs", libsLine(r.mode));
     if (r.mode === "vendored") {
       terminalLog(`Claim libraries: vendored and verified (${Object.entries(r.versions || {}).map(([k, v]) => `${k} ${v}`).join(", ")})`);
     } else if (r.mode === "cdn") {
@@ -1344,7 +1426,7 @@ const main = async () => {
       setBanner(`Claim libraries problem: ${r.problems.join("; ")}. A claim could fail. ` +
         "Re-run `npm run vendor:claim`, or restore app/vendor from your repository.", true);
     }
-  }).catch((e) => terminalLog(`ERROR claim libraries preflight: ${e.message}`));
+  }).catch((e) => { ready?.set("ready-libs", libsLine("broken")); terminalLog(`ERROR claim libraries preflight: ${e.message}`); });
 
 
   // No service worker is registered: nothing is cached for offline use.
@@ -1470,6 +1552,7 @@ const main = async () => {
   } catch { /* storage unavailable — start with an empty field */ }
   const share = parseShareParams();
   if (share.pay) $("user-payout-address").value = share.pay;
+  checkPayout();
 
   // Capability check: auto-run inline on first visit (or after code/driver
   // change). When cached for this (adapter, shader-source) combo, the section

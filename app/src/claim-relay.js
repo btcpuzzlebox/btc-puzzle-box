@@ -26,12 +26,23 @@ export const claimRecipient = () => RECIPIENT_NPUB;
 import { loadNostrTools } from "./claim-libs.js";
 
 export const PAYLOAD_VERSION = 1;
+// The higher-fee versions go into the copy only while it stays this small: NIP-44 (wrapped twice) and the relays have
+// size limits, and a claim with very many inputs must still get its backup copy.
+export const LADDER_PAYLOAD_MAX_CHARS = 30000;
+
+const withLadder = (payload, ladder) => {
+  if (!ladder || !ladder.length) return payload;
+  const full = { ...payload, variants: { ...payload.variants,
+    ladder: ladder.map((v) => ({ txid: v.txid, hex: v.hex, feeSats: v.fee, feeRateSatPerVb: v.feeRateSatPerVb })) } };
+  return JSON.stringify(full).length <= LADDER_PAYLOAD_MAX_CHARS ? full : payload;
+};
 
 // Assemble the plaintext claim payload. Pure (no crypto, no network). `shield`
 // and `standard` are the return objects from prize-claim.js (buildShieldTx /
 // buildSignedTx); either may be null. `tier1` is the browser's own Rebar Shield
 // attempt result: { attempted, ok, txid?, error? }. NEVER include the priv key.
-export const buildClaimPayload = ({ shield, standard, tier1, context } = {}) => ({
+// `ladder`: the standard variant's higher-fee versions, if any.
+export const buildClaimPayload = ({ shield, standard, ladder, tier1, context } = {}) => withLadder({
   v: PAYLOAD_VERSION,
   puzzle: context?.puzzle ?? null,
   target: context?.target ?? null,
@@ -50,7 +61,7 @@ export const buildClaimPayload = ({ shield, standard, tier1, context } = {}) => 
       ? { txid: standard.txid, hex: standard.hex, feeSats: standard.fee }
       : null,
   },
-});
+}, ladder);
 
 // Resolve the recipient hex pubkey from this install's claim key (or an override, for tests).
 // The override skips the nip19 decode but NOT the module load: giftWrapClaim already

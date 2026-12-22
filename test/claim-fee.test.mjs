@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FEE_POLICY, normalizeFeeRate, validQuote, chooseFeeRate, fetchFeeQuotes, createFeeTracker, decideClaimFee } from "../app/src/claim-fee.js";
+import { FEE_POLICY, normalizeFeeRate, validQuote, chooseFeeRate, fetchFeeQuotes, createFeeTracker, decideClaimFee, ladderRates } from "../app/src/claim-fee.js";
 
 const ok = (j) => async () => ({ ok: true, status: 200, json: async () => j });
 const SRC = [{ name: "a", url: "u1", pick: (j) => j.r }, { name: "b", url: "u2", pick: (j) => j.r }];
@@ -72,4 +72,19 @@ test("decideClaimFee: affordability bound from prize size", async () => {
   const d = await decideClaimFee({ fetchFn: ok({ r: 500 }), sources: SRC, totalInput: 600001000n, numInputs: 1, userPayout: 600000000n,
     vbytes: (i, o) => 10 + 148 * i + 34 * o });
   assert.equal(d.rate, 5); assert.equal(d.basis, "affordability");
+});
+
+test("ladderRates: 2x and 4x, held under the ceiling and what the prize can pay, only while higher", () => {
+  assert.deepEqual(ladderRates({ rate: 100 }), [200, 400]);
+  assert.deepEqual(ladderRates({ rate: 2000 }), [4000, 5000]);
+  assert.deepEqual(ladderRates({ rate: 5000 }), []);
+  assert.deepEqual(ladderRates({ rate: 100, affordableMax: 250 }), [200, 250]);
+  assert.deepEqual(ladderRates({ rate: 100, affordableMax: 150.7 }), [150]);
+  assert.deepEqual(ladderRates({ rate: 100, affordableMax: 100 }), []);
+  for (const bad of [{}, { rate: "100" }, { rate: NaN }, { rate: 100, affordableMax: "x" }]) assert.throws(() => ladderRates(bad), /finite number/);
+});
+
+test("decideClaimFee reports the affordability bound the ladder uses", async () => {
+  const d = await decideClaimFee({ tracker: { latest: () => ({ quotes: [] }) }, totalInput: 1_000_000n, numInputs: 1, userPayout: 1000n, vbytes: () => 192n });
+  assert.equal(d.affordableMax, 5203);
 });

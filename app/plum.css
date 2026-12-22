@@ -571,6 +571,7 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .checks .cc-bad { color: var(--fail); font-weight: 600; }
 .checks .cc-todo::before { background: none; box-shadow: inset 0 0 0 1.5px var(--muted); }
 #claim-checks { padding-top: 10px; border-top: 1px solid var(--line); }
+#ready-summary { font-weight: 600; color: var(--text); }
 /* Manage backup and drill: the controls, folded */
 .claim-manage { margin-top: 10px; font-size: 13px; color: var(--soft); }
 .claim-manage > summary { width: max-content; cursor: pointer; list-style: none; font: 600 13px/1.3 var(--font-body); color: var(--accent); }

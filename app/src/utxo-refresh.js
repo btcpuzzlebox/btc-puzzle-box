@@ -91,7 +91,7 @@ export const refreshUtxos = async (addr, snapshot, opts = {}) => {
     minTotalSats = 1_000_000n,   // 0.01 BTC: enough to pay the fee and still pay out; the claim sends whatever there is
   } = opts;
 
-  const fallback = (note) => ({ utxos: snapshot, source: "snapshot", added: [], removed: [], note });
+  const fallback = (note, seen = {}) => ({ utxos: snapshot, source: "snapshot", added: [], removed: [], note, ...seen });
 
   const run = async () => {
     const script = p2pkhScriptHex(addr);
@@ -126,7 +126,8 @@ export const refreshUtxos = async (addr, snapshot, opts = {}) => {
 
     const total = verified.reduce((a, u) => a + BigInt(u.value), 0n);
     if (verified.length === 0 || total < minTotalSats) {
-      return fallback(`live set unusable (${verified.length} verified, ${total} sats); using snapshot`);
+      // answered / liveCount / dropped: the explorer did answer, with this much (the Ready check tells spent from unreachable)
+      return fallback(`live set unusable (${verified.length} verified, ${total} sats); using snapshot`, { answered: true, liveCount: verified.length, dropped });
     }
     const liveKeys = new Set(verified.map((u) => `${u.txid}:${u.vout}`));
     const added = verified.filter((u) => !known.has(`${u.txid}:${u.vout}`)).map((u) => `${u.txid}:${u.vout}`);

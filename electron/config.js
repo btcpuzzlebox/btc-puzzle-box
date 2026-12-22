@@ -24,7 +24,7 @@ const DEFAULTS = {
   nativeFallbackVersion: null, // the app version that failed
   backupNagAt: null,      // when the 'save a copy of the claim key' reminder last showed
   gpu: { profile: 'default', tried: [], locked: false },
-  lastDrill: null,         // last claim drill: { at, ok, summary, dest }
+  lastDrill: null,         // last claim drill: { at, ok, summary, dest, version }
   gpus: {},               // per-GPU settings for the native engine: { [cuda index or "vulkan-<n>"]: { enabled, duty } }
 };
 

@@ -7,6 +7,7 @@
 // themselves, the note stays, and starting a search brings it back to their attention (remind()).
 import { setClaimRecipient } from "./claim-relay.js";
 import { desktopFetch } from "./browser-mode.js";
+import { applyLine } from "./ready-check.js";
 
 export const BACKUP_KEY = "puzzlebox.claimBackup";        // "off" = no backup copy
 export const ACK_KEY = "puzzlebox.claimKeyAcked";         // the npub whose file the user said they saved
@@ -15,7 +16,8 @@ const short = (npub) => `${npub.slice(0, 12)}…${npub.slice(-6)}`;
 
 const day = (iso) => String(iso).slice(0, 10);
 
-export const initClaimSetup = async ({ storage = window.localStorage, fetchFn = (...a) => desktopFetch(...a), bridge = globalThis.window && (window.puzzleboxNative || window.puzzleboxClaimKey) } = {}) => {
+// ready: the Ready check (ready-check.js) the two claim key lines are reported through; without it they are written here.
+export const initClaimSetup = async ({ storage = window.localStorage, fetchFn = (...a) => desktopFetch(...a), ready = null, bridge = globalThis.window && (window.puzzleboxNative || window.puzzleboxClaimKey) } = {}) => {
   let info = {};
   try { const r = await fetchFn("/__install.json", { cache: "no-store" }); if (r.ok) info = await r.json(); } catch { info = {}; }
   const npub = typeof info.claimNpub === "string" ? info.claimNpub : null;
@@ -24,6 +26,7 @@ export const initClaimSetup = async ({ storage = window.localStorage, fetchFn = 
   const get = (k) => { try { return storage.getItem(k); } catch { return null; } };
   const put = (k, v) => { try { v === null ? storage.removeItem(k) : storage.setItem(k, v); } catch { /* not remembered */ } };
   const $ = (id) => document.getElementById(id);
+  const lines = ready || { set: (id, line) => applyLine($(id), line) };
 
   const apply = () => {
     const off = get(BACKUP_KEY) === "off";
@@ -31,14 +34,15 @@ export const initClaimSetup = async ({ storage = window.localStorage, fetchFn = 
     if (!$("ckey")) return active;
     $("ckey").hidden = false;
     $("ckey-status").textContent = !npub ? "off (this install has no claim key)" : off ? "off" : `on, encrypted to your claim key ${short(npub)}`;
-    // the check line under "Where the prize goes", and the Manage section that holds the controls (app only: a key)
-    const check = $("ckey-check");
-    if (check) {
-      check.hidden = !npub;
-      check.className = off ? "cc-warn" : "cc-ok";
-      check.textContent = off ? "Backup copy off: turn it on under Manage backup and drill" : "Backup copy on, encrypted to your claim key";
-      if (npub) { if ($("claim-checks")) $("claim-checks").hidden = false; if ($("claim-manage")) $("claim-manage").hidden = false; }
-    }
+    // the check lines under "Where the prize goes", and the Manage section that holds the controls (app only: a key)
+    lines.set("ckey-check", !npub ? { hidden: true }
+      : off ? { state: "cc-warn", text: "Backup copy off: turn it on under Manage backup and drill" }
+        : { state: "cc-ok", text: "Backup copy on, encrypted to your claim key" });
+    lines.set("ready-keycopy", !npub ? { hidden: true }
+      : copy ? { state: "cc-ok", text: `Claim key copy saved on ${day(copy.at)}` }
+        : get(ACK_KEY) === npub ? { state: "cc-ok", text: "Claim key: you said you copied it" }
+          : { state: "cc-warn", text: "Claim key copy not saved yet" });
+    if (npub) { if ($("claim-checks")) $("claim-checks").hidden = false; if ($("claim-manage")) $("claim-manage").hidden = false; }
     $("ckey-toggle").hidden = !npub;
     $("ckey-toggle").textContent = off ? "Turn on" : "Turn off";
     const safe = !!copy || get(ACK_KEY) === npub;

@@ -21,6 +21,15 @@ const BACKOFF_MS = [30e3, 60e3, 120e3, 300e3, 600e3, 900e3];
 const OFFLINE_RETRY_MS = 10e3;
 const TXID_RE = /^[0-9a-f]{64}$/i;
 const HEX_RE = /^[0-9a-f]+$/i;
+const MAX_LADDER = 4;
+
+// one higher-fee version of the standard transaction (app/src/claim-ladder.js)
+function cleanLadderVersion(v) {
+  if (!v || typeof v.hex !== 'string' || !HEX_RE.test(v.hex) || v.hex.length > 800000 || !TXID_RE.test(String(v.txid)) ||
+      !Number.isSafeInteger(v.fee) || v.fee < 0 || !Number.isSafeInteger(v.userAmount) || v.userAmount < 0 ||
+      !Number.isFinite(v.feeRateSatPerVb) || v.feeRateSatPerVb <= 0 || v.feeRateSatPerVb > 100000) throw new Error('claim: bad higher-fee version');
+  return { hex: v.hex.toLowerCase(), txid: String(v.txid).toLowerCase(), fee: v.fee, userAmount: v.userAmount, feeRateSatPerVb: v.feeRateSatPerVb };
+}
 
 const backoff = (attempts, rng = Math.random) => {
   const base = BACKOFF_MS[Math.min(Math.max(attempts, 1), BACKOFF_MS.length) - 1];
@@ -47,6 +56,10 @@ function cleanUpdate(o) {
     c.signed = { standardHex: String(s.standardHex).toLowerCase(), txid: String(s.txid).toLowerCase(), userAmount: Number.isSafeInteger(Number(s.userAmount)) ? Number(s.userAmount) : null };
     if (s.fee !== undefined && Number.isSafeInteger(s.fee) && s.fee >= 0) c.signed.fee = s.fee;
     if (s.feeRateSatPerVb !== undefined && Number.isFinite(s.feeRateSatPerVb) && s.feeRateSatPerVb > 0 && s.feeRateSatPerVb <= 100000) c.signed.feeRateSatPerVb = s.feeRateSatPerVb;
+    if (s.ladder !== undefined) {
+      if (!Array.isArray(s.ladder) || s.ladder.length > MAX_LADDER) throw new Error('claim: bad higher-fee version');
+      if (s.ladder.length) c.signed.ladder = s.ladder.map(cleanLadderVersion);
+    }
   }
   if (o.shield !== undefined) {
     const h = o.shield;

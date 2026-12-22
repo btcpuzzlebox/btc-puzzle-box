@@ -15,7 +15,7 @@ const BUG = () => (typeof process !== "undefined" && process.env.STANDIN_BUG) ||
 
 export class Transaction {
   constructor(opts) { this.opts = opts; this.inputs = []; this.outputs = []; this.priv = null; this.raw = null; }
-  addInput({ txid, index, nonWitnessUtxo }) { this.inputs.push({ txid, vout: index, prevHex: Buffer.from(nonWitnessUtxo).toString("hex"), sequence: 0xfffffffd }); }
+  addInput({ txid, index, nonWitnessUtxo, sequence = 0xffffffff }) { this.inputs.push({ txid, vout: index, prevHex: Buffer.from(nonWitnessUtxo).toString("hex"), sequence }); }
   addOutputAddress(addr, amount) { this.outputs.push({ value: BigInt(amount), script: addressToScript(addr) }); }
   sign(privBytes) { this.priv = BigInt("0x" + Buffer.from(privBytes).toString("hex")); return this.inputs.length; }
   finalize() {

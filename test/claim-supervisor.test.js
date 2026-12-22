@@ -207,3 +207,13 @@ test('onSigned: on signed and shield updates and at start for signed claims; a t
   sup2.accepted(r2.id, { shield: { txid: TX } });
   assert.equal(calls.length, 1); assert.equal(calls[0].id, r2.id); assert.equal(calls[0].state, 'accepted');
 });
+
+test('cleanUpdate: signed.ladder is checked and kept; a bad version is refused', () => {
+  const s = { standardHex: '0200ff', txid: TX, userAmount: 7 };
+  const v = { hex: 'AABB', txid: 'CD'.repeat(32), fee: 5, userAmount: 6, feeRateSatPerVb: 200 };
+  assert.deepEqual(cleanUpdate({ signed: { ...s, ladder: [v] } }).signed.ladder, [{ ...v, hex: 'aabb', txid: 'cd'.repeat(32) }]);
+  assert.ok(!('ladder' in cleanUpdate({ signed: { ...s, ladder: [] } }).signed));
+  for (const bad of [{ hex: 'zz' }, { hex: 'aa'.repeat(400001) }, { txid: 'x' }, { fee: -1 }, { userAmount: 1.5 }, { feeRateSatPerVb: 0 }])
+    assert.throws(() => cleanUpdate({ signed: { ...s, ladder: [{ ...v, ...bad }] } }), /bad higher-fee version/, Object.keys(bad)[0]);
+  assert.throws(() => cleanUpdate({ signed: { ...s, ladder: [v, v, v, v, v] } }), /bad higher-fee version/);
+});

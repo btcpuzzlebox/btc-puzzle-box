@@ -115,3 +115,15 @@ test('the entry script loads the no-network guard, and only then the rehearsal',
   assert.deepEqual(entry, ['await import("./no-network.mjs");', 'await import("./claim-rehearsal.mjs");']);
   assert.ok(require('../package.json').build.files.includes('scripts/claim-drill-entry.mjs'), 'it ships in the packages');
 });
+
+test('the app records its version with a drill, and the page words this version, an older one and none', async () => {
+  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  assert.match(main, /cfg\.lastDrill = \{[^}]*version: app\.getVersion\(\) \}/);
+  assert.match(main, /appVersion: app\.getVersion\(\), lastDrill: [^\n]*version: cfg\.lastDrill\.version \|\| null/);
+  const { drillLine } = await import('../app/src/ready-check.js');
+  const at = '2026-12-14T10:00:00.000Z';
+  assert.deepEqual(drillLine({ at, ok: true, version: '5.2.0' }, '5.2.0'), { state: 'cc-ok', text: 'Claim drill passed on this version (Dec 14)' });
+  assert.deepEqual(drillLine({ at, ok: true, version: '5.1.0' }, '5.2.0'), { state: 'cc-warn', text: 'Claim drill passed on 5.1.0: run it again' });
+  assert.deepEqual(drillLine({ at, ok: true }, '5.2.0'), { state: 'cc-warn', text: 'Claim drill passed on an older version: run it again' });
+  assert.equal(drillLine({ at, ok: false, version: '5.2.0' }, '5.2.0').state, 'cc-bad');
+});

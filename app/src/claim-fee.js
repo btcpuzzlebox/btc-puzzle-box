@@ -25,6 +25,31 @@ export const normalizeFeeRate = (r) => {
   return n;
 };
 
+// Highest fee rate (sat/vB) the prize can pay for a one-output claim and still leave `userPayout` for the user.
+export const affordableFeeRate = ({ totalInput, userPayout, numInputs, vbytes }) => {
+  const v = BigInt(typeof vbytes === "function" ? vbytes(numInputs, 1) : vbytes);
+  return Number((BigInt(totalInput) - BigInt(userPayout)) / v);
+};
+
+// The higher-fee versions of the standard variant, signed with it in case the claim stalls: 2x and 4x the rate it
+// actually used, never above the builder's ceiling or what the prize can pay. A rate that is not higher than the one
+// below it is left out. affordableMax is optional (unknown: no bound of ours; the builder still refuses dust).
+export const ladderRates = ({ rate, affordableMax, ceiling = Number(MAX_FEE_RATE_SAT_PER_VB), steps = [2, 4] } = {}) => {
+  const num = (x, what) => {
+    if (typeof x !== "number" || !Number.isFinite(x)) throw new Error(`${what} must be a finite number, got ${String(x)}`);
+    return x;
+  };
+  const base = num(rate, "rate");
+  const max = Math.floor(Math.min(num(ceiling, "ceiling"), affordableMax === undefined ? Infinity : num(affordableMax, "affordableMax")));
+  const out = [];
+  let below = base;
+  for (const step of steps) {
+    const r = Math.min(Math.ceil(base * step), max);
+    if (r > below) { out.push(r); below = r; }
+  }
+  return out;
+};
+
 export const validQuote = (q, sane = FEE_POLICY.sane) =>
   typeof q === "number" && Number.isFinite(q) && q > 0 && q <= sane;
 
@@ -98,12 +123,11 @@ export const decideClaimFee = async ({ tracker, fetchFn, sources, totalInput, nu
     }
     let affordableMax;
     if (totalInput !== undefined && userPayout !== undefined && vbytes !== undefined) {
-      const v = BigInt(typeof vbytes === "function" ? vbytes(numInputs, 1) : vbytes);
       // fee for a one-output tx must still leave the user's payout
-      affordableMax = Number((BigInt(totalInput) - BigInt(userPayout)) / v);
+      affordableMax = affordableFeeRate({ totalInput, userPayout, numInputs, vbytes });
     }
-    return chooseFeeRate({ quotes: snap.quotes, floor: policy.floor, cap: policy.cap,
-                           headroom: policy.headroom, affordableMax });
+    return { ...chooseFeeRate({ quotes: snap.quotes, floor: policy.floor, cap: policy.cap,
+                                headroom: policy.headroom, affordableMax }), affordableMax };
   } catch (e) {
     return { rate: policy.floor, basis: "floor", used: [], dropped: [],
              reason: `fee ${policy.floor} sat/vB (floor; fee lookup failed: ${String(e && e.message || e).slice(0, 80)})` };

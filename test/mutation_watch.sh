@@ -18,11 +18,11 @@ mut "stall warnings continue after confirmation"   '    if (!hit) {
       const blocks' '    if (true) {
       const blocks'
 mut "only the first prize input is checked"        'for (const op of state.outpoints) {' 'for (const op of state.outpoints.slice(0, 1)) {'
-mut "the Shield txid is never watched"             'if (!txid) continue;' "if (!txid || which === 'shield') continue;"
+mut "the Shield txid is never watched"             '["shield", txids.shield],' '["shield", null],'
 mut "unverifiable needs one failure too many"      'if (state.failures >= cfg.unverifiableAfter) once("unverifiable"' 'if (state.failures > cfg.unverifiableAfter) once("unverifiable"'
 mut "state never persisted"                        'storage.setItem(storageKey, JSON.stringify(state));' 'void 0;'
 mut "stall clock restarts on every poll"           'if (state.tipAtStart == null) state.tipAtStart = tip;' 'state.tipAtStart = tip;'
-mut "confirmation count off by one"                'confirmations = tip - m.height + 1;' 'confirmations = tip - m.height;'
+mut "confirmation count off by one"                'confirmations = tip - height + 1;' 'confirmations = tip - height;'
 mut "an unknown tx (404) is treated as failure"    'if (res.status === 404) return { found: false };' 'if (res.status === 404) throw new Error("404");'
 mut "final depth ignored"                          'if (confirmations >= cfg.finalConfs) {' 'if (confirmations >= 1) {'
 mut "a reorg is not noticed"                       '} else if (state.confirmed) {' '} else if (false) {'

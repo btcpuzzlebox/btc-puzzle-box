@@ -486,7 +486,7 @@ function startClaimDrill(source = 'tray') {
   // a utility process: the app never starts its own binary as plain Node (RunAsNode fuse off, package.json)
   drillRunning = runClaimDrill({ fork: utilityProcess ? (m, a, o) => utilityProcess.fork(m, a, o) : null, root: unpackedDir(ROOT), dest: isValidBitcoinAddress(cfg.pay) ? cfg.pay : '', npub: claimKey ? claimKey.npub : '', reportDir: path.join(app.getPath('userData'), 'claim-drills') })
     .then((r) => {
-      cfg.lastDrill = { at: r.at, ok: r.ok, summary: r.summary, dest: r.dest }; save();
+      cfg.lastDrill = { at: r.at, ok: r.ok, summary: r.summary, dest: r.dest, version: app.getVersion() }; save();
       console.log(`[PuzzleBox] claim drill: ${r.ok ? 'PASSED' : 'FAILED'} ${r.summary}${r.reportFile ? ` (${r.reportFile})` : ''}`);
       if (source === 'tray') {
         dialog.showMessageBox({
@@ -1084,7 +1084,7 @@ app.whenReady().then(async () => {
   }
   const keySealed = () => { try { return !!(claimKey && claimKeyMod && claimKeyMod.isSealed(fs.readFileSync(claimKey.file, 'utf8'))); } catch { return false; } };
   const install = () => ({ version: app.getVersion(), claimNpub: claimKey ? claimKey.npub : null, claimKeyFile: claimKey ? claimKey.file : null, claimKeySealed: keySealed(), claimKeyStorage: keySealed() ? (process.platform === 'win32' ? 'windows' : 'keyring') : 'file', claimKeyCopy: claimKey ? backupState(claimKey.file, keyIo()) : null,
-    lastDrill: cfg.lastDrill ? { at: cfg.lastDrill.at, ok: !!cfg.lastDrill.ok } : null });
+    appVersion: app.getVersion(), lastDrill: cfg.lastDrill ? { at: cfg.lastDrill.at, ok: !!cfg.lastDrill.ok, version: cfg.lastDrill.version || null } : null });
   try {
     web = await startServer({ root: WEB_ROOT, port: cfg.port, onLog: onLogLine, install });
   } catch {

@@ -178,8 +178,10 @@ function createClaimStore({ dir, sealer = null, fs = nodeFs, now = () => Date.no
     if (!r) throw new Error('claim: no such claim in progress');
     if (r.sealedUnopened) throw new Error('claim: this record is sealed and cannot be opened here; it was kept');
     const { priv, sealed, sealedUnopened, privSealed, ...rest } = r;
-    // the receipt keeps the Shield variant's txid, not its hex (the standard hex and the inputs stay, as before)
+    // the receipt keeps the txids of the Shield variant and of the higher-fee versions, not their hex (the standard hex
+    // and the inputs stay, as before)
     if (rest.signed && rest.signed.shield) { const { hex, ...shieldRest } = rest.signed.shield; rest.signed = { ...rest.signed, shield: shieldRest }; }
+    if (rest.signed && rest.signed.ladder) rest.signed = { ...rest.signed, ladder: rest.signed.ladder.map(({ hex, ...v }) => v) };
     const receipt = { ...rest, state, privFp: fingerprint(priv), endedAt: now(), inFlightSince: null, nextAttemptAt: null, ...extra };
     writeAtomic(path.join(doneDir, `claim-${id}.json`), receipt);
     fs.unlinkSync(fileOf(id));

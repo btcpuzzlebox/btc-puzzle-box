@@ -229,6 +229,7 @@
     <div id="claim-status" role="status" aria-live="polite" hidden>
       <span class="tp-label">Claim status</span>
       <p id="claim-status-text"></p>
+      <button id="claim-ladder-send" type="button" class="btn-ghost drill-btn" hidden></button>
     </div>
 
     <!-- Payout notice. Shown before Start so where the prize goes is clear up front. -->
@@ -240,11 +241,17 @@
         <p class="disc-fine" data-browser-only hidden>Nothing is signed or sent from this page. Copy the key and claim with the desktop app.</p>
         <div class="disc-row" data-native-only><span>You get</span><strong data-practice="nothing: claiming is disabled">the whole prize, minus the network fee</strong></div>
         <p class="disc-fine" data-native-only data-practice="This puzzle is already solved. A key found here is shown and saved, but no transaction is signed or sent.">One transaction, signed here and sent privately (never through the public mempool), pays everything to your payout address.</p>
-        <!-- What is already taken care of, as check lines (claim-setup.js: the backup copy; main.js: the last claim drill).
-             Each line shows only where it applies, so in a browser the list stays hidden. -->
+        <!-- The Ready check (ready-check.js, desktop app): everything a win depends on, one line each, and one summary.
+             Each line shows only where it applies; in a browser the list stays hidden. -->
         <ul id="claim-checks" class="checks" hidden>
+          <li id="ready-summary" hidden><span id="ready-summary-text" role="status" aria-live="polite"></span> <button id="ready-again" class="linklike" type="button">Check again</button></li>
+          <li id="ready-payout" hidden></li>
+          <li id="ready-keycopy" hidden></li>
           <li id="ckey-check" hidden></li>
+          <li id="ready-libs" hidden></li>
           <li id="drill-check" hidden></li>
+          <li id="ready-pools" hidden></li>
+          <li id="ready-prize" hidden></li>
         </ul>
         <!-- The claim key's setup note: outside Manage, because Start brings it back to the user's attention (remind()). -->
         <div id="ckey-setup" class="ckey-setup" hidden>

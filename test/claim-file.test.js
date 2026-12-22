@@ -44,7 +44,7 @@ test('the guide names private services only', () => {
   assert.ok(GUIDE.includes('slipstream.mara.com') && GUIDE.includes('shield.rebarlabs.io'));
   const all = text(withShield());
   assert.ok(!/mempool\.space|blockstream|blockchair|electrum|sendrawtransaction|https?:\/\/(?!slipstream\.mara\.com|shield\.rebarlabs\.io)/i.test(all));
-  assert.match(GUIDE, /cannot be fee-bumped/); assert.match(GUIDE, /to 15 minutes/);
+  assert.match(GUIDE, /none of these transactions can be given\nanother fee without the key/); assert.match(GUIDE, /to 15 minutes/);
 });
 
 test('writeAuto: folder 0700, file 0600; a second call writes nothing; other content under the same name is left alone', () => {
@@ -122,4 +122,14 @@ test('saveCopy: never over an existing file, 0600, and a copy that reads back di
   const odd = { ...fs, readFileSync: (p, ...a) => (String(p) === bad ? 'else' : fs.readFileSync(p, ...a)) };
   assert.throws(() => createClaimFiles({ dir, fs: odd }).saveCopy(rec(), bad), /the copy did not read back the same/);
   assert.ok(!fs.existsSync(bad));
+});
+
+test('the HIGHER-FEE VERSIONS section: there with versions, absent without; the file name does not change', () => {
+  const { nameOf } = require('../electron/claim-file');
+  const ladder = [{ hex: '0200eeee', txid: STD2, fee: 20000, userAmount: 709980000, feeRateSatPerVb: 138 }];
+  const t = text(rec({}, { ladder }));
+  for (const want of ['HIGHER-FEE VERSIONS', 'submit privately only', 'Fee rate: 138 sat/vB', 'Fee: 20000 sats', 'Pays you: 709980000 sats', `Txid: ${STD2}`, 'HIGHER-FEE HEX: 0200eeee']) assert.ok(t.includes(want), want);
+  assert.ok(t.indexOf('HIGHER-FEE VERSIONS') < t.indexOf('HOW TO SUBMIT'));
+  assert.ok(!text(rec()).includes('HIGHER-FEE VERSIONS ('));
+  assert.equal(nameOf(rec({}, { ladder })), nameOf(rec()));
 });

@@ -29,11 +29,12 @@ const GUIDE = [
   'pauses that grow from 30 seconds to 15 minutes. After "Stop retrying the prize claim" the app sends nothing more, and',
   'this file is yours to submit.',
   '',
-  'Staleness: the fee and the inputs were fixed when the claim was signed. The transaction cannot be fee-bumped (sequence',
-  '0xffffffff, no RBF). This file is dead once any prize outpoint listed above is spent, which the app\'s claim status',
+  'Staleness: the fees and the inputs were fixed when the claim was signed, and none of these transactions can be given',
+  'another fee without the key. Where HIGHER-FEE VERSIONS are listed, one of them can replace a STANDARD transaction that',
+  'is not confirming. This file is dead once any prize outpoint listed above is spent, which the app\'s claim status',
   'reports. If the app builds the claim again, a newer file replaces this one (this one is then kept in superseded/).',
   '',
-  'Only one of the two variants can ever confirm, because both spend the same inputs, and both pay the same payout address.',
+  'Only one of these transactions can ever confirm, because all spend the same inputs, and all pay the same payout address.',
 ].join('\n');
 
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
@@ -68,6 +69,17 @@ function text(record) {
     out.push(`SHIELD HEX: ${sh.hex}`);
   } else {
     out.push('SHIELD: none (Rebar Shield was not reachable when the claim was signed)');
+  }
+  if (Array.isArray(s.ladder) && s.ladder.length) {
+    out.push('');
+    out.push('HIGHER-FEE VERSIONS (of the STANDARD transaction, for MARA Slipstream; submit privately only)');
+    for (const v of s.ladder) {
+      out.push(`Fee rate: ${num(v.feeRateSatPerVb)} sat/vB`);
+      out.push(`Fee: ${num(v.fee)} sats`);
+      out.push(`Pays you: ${num(v.userAmount)} sats`);
+      out.push(`Txid: ${v.txid}`);
+      out.push(`HIGHER-FEE HEX: ${v.hex}`);
+    }
   }
   out.push('');
   out.push('HOW TO SUBMIT');

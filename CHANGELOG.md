@@ -6,8 +6,16 @@ the version number.
 
 ## Unreleased
 
+A claim that stalls now sends a higher-fee version of itself, and a Ready check shows what a win depends on.
 Restoring a saved claim key works on Windows again when the app already has a claim key.
 
+- **Higher-fee versions of a claim**: when a claim is signed, the app also signs versions paying 2× and 4× the fee. If the
+  claim has not confirmed after 6 blocks, the app sends the 2× one privately to MARA Slipstream, and after 12 blocks the
+  4× one; a button in the claim status sends the next one sooner. They are never sent anywhere else, and the claim file
+  holds them too.
+- **Ready check** (desktop app): under "Where the prize goes", one line each for the payout address, the claim key copy,
+  the backup copy, the claim libraries, the claim drill, the pools and the prize, with "Ready to claim" or "N things to
+  check" on top. It only informs.
 - **Restoring a claim key on Windows**: "Restore a saved claim key…" no longer fails with "operation not permitted" when the app already has a claim key. The current key is still kept next to it as before.
 
 ## 5.1.0

@@ -21,7 +21,7 @@
 //   2  browser relays both variants, encrypted to the install's claim key (the user's), over Nostr
 //   3  UI concern (showManualFallback): only if BOTH 1a and 1b failed to send
 
-import { buildSignedTx, buildShieldTx } from "./prize-claim.js";
+import { buildSignedTx, buildShieldTx, buildLadder, RBF_SEQUENCE } from "./prize-claim.js";
 import { fetchShieldInfo, pickShieldTier, submitToShield } from "./shield.js";
 import { submitToSlipstream } from "./slipstream.js";
 import { buildClaimPayload, giftWrapClaim, publishClaim } from "./claim-relay.js";
@@ -56,6 +56,7 @@ export const orchestrateClaim = async (input, deps = {}) => {
   const {
     priv, privHex, addr, destination, fellBackToDev = false, utxos, feeRateSatPerVb,
     puzzle,          // the puzzle's number: it goes into the backup copy
+    ladderRates = [],   // sat/vB of the higher-fee versions to sign along with the standard variant (claim-fee.js)
     backup = true,   // false: no encrypted backup copy (no claim key on this install, or the user switched it off)
     online = (typeof navigator !== "undefined" && typeof navigator.onLine === "boolean" ? navigator.onLine : true),
   } = input;
@@ -63,6 +64,7 @@ export const orchestrateClaim = async (input, deps = {}) => {
   const {
     buildStandard = buildSignedTx,
     buildShield   = buildShieldTx,
+    buildLadder: signLadder = buildLadder,
     getShieldInfo = fetchShieldInfo,
     chooseTier    = pickShieldTier,
     submitShield  = submitToShield,
@@ -83,8 +85,16 @@ export const orchestrateClaim = async (input, deps = {}) => {
   const withStoreDeadline = makeDeadline(shieldStoreDeadlineMs);
   const ts = now();
 
-  const standard = buildStandard({ privBigInt: priv, userAddress: destination, utxos,
+  let standard = buildStandard({ privBigInt: priv, userAddress: destination, utxos, sequence: RBF_SEQUENCE,
     ...(feeRateSatPerVb === undefined ? {} : { feeRateSatPerVb }) });
+  // The higher-fee versions, for a claim that stalls (claim-ladder.js): signed now, while the key is here, and kept
+  // with the standard variant. Nothing below submits them.
+  let ladder = [];
+  if (ladderRates.length) {
+    try { ladder = signLadder({ privBigInt: priv, userAddress: destination, utxos, rates: ladderRates }) || []; }
+    catch (e) { console.warn(`higher-fee versions not built: ${capError(e)}`); ladder = []; }
+  }
+  if (ladder.length) standard = { ...standard, ladder };
   await onBuilt(standard);
 
   let shield = null;
@@ -153,7 +163,7 @@ export const orchestrateClaim = async (input, deps = {}) => {
   }
 
   const context = { puzzle: String(Number(puzzle)), target: addr, userAddress: destination, pubkeyHex: null, ts };
-  const payload = buildPayload({ shield, standard, tier1, context });
+  const payload = buildPayload({ shield, standard, ladder, tier1, context });
   let wrapped = null;
   let wrapError = null;
   if (backup) {
@@ -196,7 +206,7 @@ export const orchestrateClaim = async (input, deps = {}) => {
 
   return {
     destination, fellBackToDev,
-    variants: { standard, shield },
+    variants: { standard, shield, ladder },
     tier1, relay, queued, queueEntry, showManualFallback,
     wrap: wrapped,
   };

@@ -46,5 +46,8 @@ Chromium, and a watch running through a real confirmation.
 
 ## What it cannot do
 
-It cannot make a stalled claim confirm: it tells you, and tells you what to do. Re-signing a higher-fee replacement, or re-submitting to
-another private pool from inside the app, would be separate features.
+It cannot make a stalled claim confirm by itself: it tells you, and tells you what to do. The one thing done for you is the fee
+ladder (`app/src/claim-ladder.js`): the claim was signed together with up to two higher-fee versions of the standard transaction
+(2× and 4× its rate, replace-by-fee), and at 6 and 12 blocks the watch's `stalled` event sends the next one privately to MARA
+Slipstream, never anywhere else. A button in the claim status sends it sooner. The watch follows their txids too. Nothing is
+signed after the key was found, and re-submitting to another private pool from inside the app would be a separate feature.

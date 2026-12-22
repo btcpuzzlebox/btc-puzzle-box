@@ -191,3 +191,31 @@ test("messages are specific and readable", () => {
   assert.match(describeEvent({ kind: "lost-race", outpoint: "x:0", spender: FOREIGN, spenderConfirmed: true }), /already confirmed/);
   assert.match(describeEvent({ kind: "started", intervalMs: 60000, txids: { standard: STD, shield: null } }), /every 60 s/);
 });
+
+test("higher-fee versions: a confirmed one is confirmed/final, never a lost race; a foreign spender still is", async () => {
+  const L1 = T("c"), L2 = T("d");
+  const info = { ...INFO, txids: { ...INFO.txids, ladder: [L1, L2] }, ladderRates: [200, 400] };
+  const r = await rig(); r.w.start(info, { run: false });
+  r.world.txs[L1] = { confirmed: false };
+  await r.w.pollOnce();
+  assert.equal(r.of("seen-in-mempool")[0].which, "higher-fee (200 sat/vB)");
+  r.world.txs[L2] = { confirmed: true, block_height: 101 }; r.world.tip = 106;
+  r.world.outspends[`${P1}:0`] = { txid: L2, confirmed: true };
+  await r.w.pollOnce();
+  assert.equal(r.of("confirmed")[0].which, "higher-fee (400 sat/vB)"); assert.equal(r.of("final").length, 1);
+  assert.equal(r.of("lost-race").length, 0);
+  const s = await rig(); s.w.start(info, { run: false });
+  s.world.outspends[`${P1}:0`] = { txid: FOREIGN, confirmed: true };
+  await s.w.pollOnce();
+  assert.equal(s.of("lost-race").length, 1);
+});
+
+test("higher-fee versions: an old saved watch without them resumes; more than 4 or a bad txid is refused", async () => {
+  const storage = memStorage();
+  storage.setItem("claimWatch", JSON.stringify({ v: 1, txids: { standard: STD, shield: null }, outpoints: INFO.outpoints, tipAtStart: 100, fired: {}, done: false }));
+  const r = await rig(newWorld(), { storage });
+  assert.equal(r.w.resume({ run: false }), true);
+  assert.equal((await r.w.pollOnce()).ok, true);
+  for (const ladder of [[T("c"), T("d"), T("e"), T("3"), T("4")], ["zz"]])
+    assert.throws(() => r.w.start({ ...INFO, txids: { ...INFO.txids, ladder } }, { run: false }), /higher-fee/);
+});
