@@ -4,7 +4,7 @@ What changed in each release, for people who use the app. The release script (`n
 section for the version it releases as the GitHub release notes, so write it before releasing: rename *Unreleased* to
 the version number.
 
-## Unreleased
+## 5.2.0
 
 A claim that stalls now sends a higher-fee version of itself, and a Ready check shows what a win depends on.
 Restoring a saved claim key works on Windows again when the app already has a claim key.
@@ -16,7 +16,8 @@ Restoring a saved claim key works on Windows again when the app already has a cl
 - **Ready check** (desktop app): under "Where the prize goes", one line each for the payout address, the claim key copy,
   the backup copy, the claim libraries, the claim drill, the pools and the prize, folded under "Ready to claim" or "N
   things to check": click it to see them. It only informs.
-- **Restoring a claim key on Windows**: "Restore a saved claim key…" no longer fails with "operation not permitted" when the app already has a claim key. The current key is still kept next to it as before.
+- **Restoring a claim key on Windows**: "Restore a saved claim key…" no longer fails with "operation not permitted" when
+  the app already has a claim key. The current key is still kept next to it as before.
 
 ## 5.1.0
 
