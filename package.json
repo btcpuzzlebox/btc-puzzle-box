@@ -1,7 +1,7 @@
 {
   "name": "btc-puzzle-box",
   "productName": "BTC Puzzle Box",
-  "version": "5.1.0",
+  "version": "5.2.0",
   "description": "BTC Puzzle Box: Bitcoin puzzle and vanity address search as an Ubuntu tray app (native CUDA engine or WebGPU)",
   "author": "BTC Puzzle Box <btcpuzzlebox@proton.me>",
   "homepage": "https://btcpuzzlebox.github.io/btc-puzzle-box/",
