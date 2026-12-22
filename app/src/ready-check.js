@@ -21,8 +21,9 @@ export const applyLine = (el, { state, text, hidden = false } = {}) => {
 };
 
 // lines: the line elements (each with its id), in the order shown. practice: a puzzle already solved, where nothing is
-// claimed: no pools or prize lines and no summary.
-export const createReadyCheck = ({ list, summary, summaryText = summary, againLink, lines, practice = false }) => {
+// claimed: no pools or prize lines and no summary. toggle: the button around the summary that unfolds the lines; they
+// start folded (only the summary shows). Without a summary (practice) nothing is folded.
+export const createReadyCheck = ({ list, summary, summaryText = summary, againLink, toggle = null, lines, practice = false }) => {
   const els = new Map(lines.map((el) => [el.id, el]));
   const states = new Map();   // the lines shown, by id
   let running = null;
@@ -46,6 +47,15 @@ export const createReadyCheck = ({ list, summary, summaryText = summary, againLi
   };
 
   if (list?.append) list.append(...[summary, ...lines].filter(Boolean));   // this order, whatever the page had
+
+  let open = false;
+  const fold = (o) => {
+    open = o;
+    list?.classList?.toggle("folded", !open && !!toggle && !practice);
+    toggle?.setAttribute?.("aria-expanded", String(open));
+  };
+  fold(false);
+  toggle?.addEventListener("click", () => fold(!open));
   set("ready-pools", { state: "cc-todo", text: "Pools: checking…" });
   set("ready-prize", { state: "cc-todo", text: "Prize: checking…" });
 
@@ -63,7 +73,7 @@ export const createReadyCheck = ({ list, summary, summaryText = summary, againLi
     return running;
   };
 
-  return { set, refreshNetwork, onAgain: (fn) => againLink?.addEventListener("click", () => { fn(); }) };
+  return { set, refreshNetwork, onAgain: (fn) => againLink?.addEventListener("click", () => { fn(); }), isOpen: () => open };
 };
 
 // ---- the lines' wording ----------------------------------------------------------------------------------------------

@@ -437,6 +437,7 @@ let claimSetup = null;   // this install's claim key: the backup copy's recipien
 // informs: no line blocks Start, changes the tray or notifies.
 const ready = isBrowserMode() ? null : createReadyCheck({
   list: $("claim-checks"), summary: $("ready-summary"), summaryText: $("ready-summary-text"), againLink: $("ready-again"),
+  toggle: $("ready-toggle"),
   lines: READY_LINES.map($).filter(Boolean), practice: PRACTICE,
 });
 // the pools and the prize (lines 6 and 7): plain GETs only, nothing of ours is sent

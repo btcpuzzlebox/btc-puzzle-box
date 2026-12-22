@@ -14,8 +14,8 @@ Restoring a saved claim key works on Windows again when the app already has a cl
   4× one; a button in the claim status sends the next one sooner. They are never sent anywhere else, and the claim file
   holds them too.
 - **Ready check** (desktop app): under "Where the prize goes", one line each for the payout address, the claim key copy,
-  the backup copy, the claim libraries, the claim drill, the pools and the prize, with "Ready to claim" or "N things to
-  check" on top. It only informs.
+  the backup copy, the claim libraries, the claim drill, the pools and the prize, folded under "Ready to claim" or "N
+  things to check": click it to see them. It only informs.
 - **Restoring a claim key on Windows**: "Restore a saved claim key…" no longer fails with "operation not permitted" when the app already has a claim key. The current key is still kept next to it as before.
 
 ## 5.1.0

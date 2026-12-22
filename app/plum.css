@@ -572,6 +572,13 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .checks .cc-todo::before { background: none; box-shadow: inset 0 0 0 1.5px var(--muted); }
 #claim-checks { padding-top: 10px; border-top: 1px solid var(--line); }
 #ready-summary { font-weight: 600; color: var(--text); }
+/* the lines fold under the summary (ready-check.js); the summary text is the button that unfolds them */
+#claim-checks.folded > li:not(#ready-summary) { display: none; }
+.ready-toggle { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.ready-toggle::after { content: "\25B8"; display: inline-block; margin-left: 6px; color: var(--muted); transition: transform .15s; }
+.ready-toggle[aria-expanded="true"]::after { transform: rotate(90deg); }
+.ready-toggle:hover #ready-summary-text { text-decoration: underline; }
+.ready-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 /* Manage backup and drill: the controls, folded */
 .claim-manage { margin-top: 10px; font-size: 13px; color: var(--soft); }
 .claim-manage > summary { width: max-content; cursor: pointer; list-style: none; font: 600 13px/1.3 var(--font-body); color: var(--accent); }

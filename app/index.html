@@ -242,9 +242,10 @@
         <div class="disc-row" data-native-only><span>You get</span><strong data-practice="nothing: claiming is disabled">the whole prize, minus the network fee</strong></div>
         <p class="disc-fine" data-native-only data-practice="This puzzle is already solved. A key found here is shown and saved, but no transaction is signed or sent.">One transaction, signed here and sent privately (never through the public mempool), pays everything to your payout address.</p>
         <!-- The Ready check (ready-check.js, desktop app): everything a win depends on, one line each, and one summary.
-             Each line shows only where it applies; in a browser the list stays hidden. -->
+             Each line shows only where it applies; in a browser the list stays hidden. The lines are folded under the
+             summary until it is clicked (ready-toggle). -->
         <ul id="claim-checks" class="checks" hidden>
-          <li id="ready-summary" hidden><span id="ready-summary-text" role="status" aria-live="polite"></span> <button id="ready-again" class="linklike" type="button">Check again</button></li>
+          <li id="ready-summary" hidden><button id="ready-toggle" class="ready-toggle" type="button" aria-expanded="false" aria-controls="claim-checks"><span id="ready-summary-text" role="status" aria-live="polite"></span></button> <button id="ready-again" class="linklike" type="button">Check again</button></li>
           <li id="ready-payout" hidden></li>
           <li id="ready-keycopy" hidden></li>
           <li id="ckey-check" hidden></li>

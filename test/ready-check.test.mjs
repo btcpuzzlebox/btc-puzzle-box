@@ -102,3 +102,22 @@ test("wording: payout, libraries, drill", () => {
   assert.equal(libsLine("cdn").state, "cc-warn"); assert.equal(libsLine("broken").state, "cc-bad");
   assert.equal(drillLine(null, "1.0.0").state, "cc-todo");
 });
+
+test("the lines start folded under the summary; the toggle unfolds and folds them", () => {
+  const classes = new Set();
+  const list = { ...el("claim-checks"), append() {}, classList: { toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) } };
+  const toggle = { ...el("ready-toggle"), attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
+  const ready = createReadyCheck({ list, summary: el("ready-summary"), summaryText: el("ready-summary-text"), toggle, lines: READY_LINES.map(el) });
+  assert.ok(classes.has("folded")); assert.equal(toggle.attrs["aria-expanded"], "false"); assert.equal(ready.isOpen(), false);
+  toggle.handlers.click();
+  assert.ok(!classes.has("folded")); assert.equal(toggle.attrs["aria-expanded"], "true"); assert.equal(ready.isOpen(), true);
+  toggle.handlers.click();
+  assert.ok(classes.has("folded"));
+});
+
+test("the practice puzzle has no summary, so its lines are never folded", () => {
+  const classes = new Set();
+  const list = { ...el("claim-checks"), append() {}, classList: { toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) } };
+  createReadyCheck({ list, summary: el("ready-summary"), toggle: el("ready-toggle"), lines: READY_LINES.map(el), practice: true });
+  assert.ok(!classes.has("folded"));
+});
