@@ -109,7 +109,8 @@ body { min-height: 100vh; background: var(--bg); }
 #disclosure-block { background: var(--sunk); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: none; }
 #tab-pause-notice, #claim-status { background: var(--sunk); border: 1px solid var(--line); border-radius: var(--r-card); }
 #claim-status.success { box-shadow: inset 3px 0 0 var(--pass); }
-#claim-status.warn { box-shadow: inset 3px 0 0 var(--second); }
+/* a warning is amber, like the Ready check's warning dots (.checks .cc-warn), not the blue --second */
+#claim-status.warn { border-left-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
 #claim-status.critical { background: rgba(255, 154, 154, 0.1); border-color: var(--fail); }
 #result-banner { border-radius: var(--r-card); background: rgba(159, 220, 180, 0.08); border: 1px solid var(--pass); }
 #result-banner.fail { background: rgba(255, 154, 154, 0.08); border-color: var(--fail); }
