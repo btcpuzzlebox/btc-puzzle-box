@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
-const { setupNative, saveFoundKey, listFoundKeys, gatherFoundKeys, formatFoundKeys } = require('../electron/native-glue');
+const { setupNative, saveFoundKey, keepFoundKey, listFoundKeys, gatherFoundKeys, formatFoundKeys } = require('../electron/native-glue');
 const { NativeEngine } = require('../electron/native');
 
 const setup = () => {
@@ -72,6 +72,8 @@ test('saveFoundKey with a sealer: the file ends sealed (0600), with the help lin
   assert.match(t, /^private key \(sealed with your login keyring\): YWJjMTIz$/m);
   assert.ok(!/private key \(hex\)/.test(t)); assert.ok(!t.includes('abc123'));
   assert.match(t, /Show found key/); assert.match(t, /--show-found-key/);
+  assert.match(t, /may be the only copy of the key/);   // after the claim the app itself keeps only a fingerprint
+  assert.match(t, /^saved: 2026/m);   // when it was written: at the end of an older claim that is long after the key was found
   assert.equal(fs.statSync(f).mode & 0o777, 0o600);
   assert.deepEqual(fs.readdirSync(dir), [path.basename(f)], 'no temp file left');
 });
@@ -340,4 +342,98 @@ test('native:start and native:start-kangaroo wait for a stop still being answere
   const k = handlers['native:start-kangaroo'](good, { puzzle: 135 });
   await new Promise((r) => setImmediate(r)); answer(); await k;
   assert.deepEqual(log, ['wait', 'answered', 'start', 'wait', 'answered', 'kangaroo']);
+});
+
+// ---- one file per key (keepFoundKey), whichever engine found it
+const foundFiles = (dir) => fs.readdirSync(dir).filter((f) => f.startsWith('FOUND-KEY-')).sort();
+const at = (day) => new Date(`2026-02-0${day}T00:00:00Z`);
+
+test('keepFoundKey: one file per key, however the key is written; a deleted one is written again', () => {
+  for (const sealer of [null, kr()]) {
+    const dir = tmpDir(), logs = [];
+    const f = keepFoundKey(dir, 'abc123', at(1), sealer, (l) => logs.push(l));
+    for (const same of ['abc123', 'ABC123', 'abc123'.padStart(64, '0'), '0abc123']) assert.equal(keepFoundKey(dir, same, at(2), sealer), f);
+    assert.deepEqual(foundFiles(dir), [path.basename(f)]);
+    assert.equal(logs.filter((l) => /key safety copy written/.test(l)).length, 1);
+    assert.notEqual(keepFoundKey(dir, 'abc124', at(3), sealer), f, 'another key: its own file');
+    fs.unlinkSync(f);
+    const g = keepFoundKey(dir, 'abc123', at(4), sealer);
+    assert.ok(fs.existsSync(g)); assert.equal(foundFiles(dir).length, 2);
+    assert.equal(keepFoundKey(dir, 'not hex', at(5), sealer), null);
+    assert.equal(foundFiles(dir).length, 2);
+  }
+});
+
+test('keepFoundKey: a file that cannot be opened or read does not count', () => {
+  const dir = tmpDir();
+  const sealed = keepFoundKey(dir, 'abc123', at(1), kr());
+  const locked = kr({ open: () => { throw new Error('locked'); } });
+  const plain = keepFoundKey(dir, 'abc123', at(2), locked);
+  assert.notEqual(plain, sealed); assert.match(fs.readFileSync(plain, 'utf8'), /^private key \(hex\): abc123$/m);
+  fs.writeFileSync(plain, 'private key (hex): \n');
+  const third = keepFoundKey(dir, 'abc123', at(3), locked);
+  assert.equal(foundFiles(dir).length, 3); assert.match(fs.readFileSync(third, 'utf8'), /abc123/);
+});
+
+test('saveFoundKey: the file and its folder are synced, plain and sealed; a file not written whole is taken away', (t) => {
+  const dir = tmpDir(), real = fs.fsyncSync, synced = [];
+  t.mock.method(fs, 'fsyncSync', (fd) => { synced.push(fs.fstatSync(fd).isDirectory() ? 'folder' : 'file'); return real(fd); });
+  saveFoundKey(dir, 'abc123', at(1));
+  assert.deepEqual(synced.splice(0), ['file', 'folder']);
+  // not with writeSync, which takes a short write for a whole one: the sealed text replaces the plain one
+  const short = t.mock.method(fs, 'writeSync', () => 0);
+  saveFoundKey(dir, 'def456', at(2), kr());
+  short.mock.restore();
+  assert.deepEqual(synced, ['file', 'folder', 'file', 'folder']);
+  assert.deepEqual(listFoundKeys(dir, kr()).map((e) => [e.key, e.sealed]), [['abc123', false], ['def456', true]]);
+  const write = fs.writeFileSync;
+  const half = t.mock.method(fs, 'writeFileSync', (to, text, ...rest) => { write(to, String(text).slice(0, 120), ...rest); throw new Error('ENOSPC: no space left on device'); });
+  assert.throws(() => keepFoundKey(dir, '777', at(3)), /ENOSPC/);
+  half.mock.restore();
+  assert.equal(foundFiles(dir).length, 2);
+});
+
+test('keepFoundKey: a file that did not sync, or could not be sealed, stays, and is written once more before it counts', (t) => {
+  const dir = tmpDir(), real = fs.fsyncSync, kinds = () => listFoundKeys(dir, kr()).map((e) => [e.key, e.sealed]);
+  let bad = true;
+  t.mock.method(fs, 'fsyncSync', (fd) => { if (bad) throw new Error('EIO: i/o error, fsync'); return real(fd); });
+  assert.throws(() => keepFoundKey(dir, 'abc123', at(1), kr()), /EIO/);
+  assert.deepEqual(kinds(), [['abc123', false]], 'it may be the only copy of the key');
+  assert.throws(() => keepFoundKey(dir, 'abc123', at(2), kr()), /EIO/, 'it can be read, but may not be on disk');
+  const write = fs.writeFileSync, full = t.mock.method(fs, 'writeFileSync', () => { throw new Error('ENOSPC: no space left on device'); });
+  assert.throws(() => keepFoundKey(dir, 'abc123', at(2), kr()), /ENOSPC/);
+  full.mock.restore();
+  assert.equal(fs.writeFileSync, write);
+  assert.deepEqual(kinds(), [['abc123', false]], 'still one file, with the key in it');
+  bad = false;
+  keepFoundKey(dir, '000ABC123', at(3), kr());
+  assert.deepEqual(kinds(), [['abc123', true]]);
+  // another program holds the plain file, so the sealed text cannot replace it: tried again the next time
+  const held = t.mock.method(fs, 'renameSync', () => { throw new Error('EPERM: operation not permitted, rename'); });
+  const f = keepFoundKey(dir, 'def456', at(4), kr());
+  assert.deepEqual(kinds()[1], ['def456', false]);
+  held.mock.restore();
+  const locked = t.mock.method(fs, 'openSync', () => { throw new Error('EBUSY: resource busy or locked, open'); });
+  assert.equal(keepFoundKey(dir, 'def456', at(5), kr()), f, 'the key is on disk: that it is still plain stops nothing');
+  locked.mock.restore();
+  assert.deepEqual(kinds()[1], ['def456', false]);
+  assert.equal(keepFoundKey(dir, 'def456', at(5), kr()), f);
+  assert.deepEqual(kinds(), [['abc123', true], ['def456', true]]);
+  const done = fs.readFileSync(f, 'utf8');
+  keepFoundKey(dir, 'def456', at(6), kr());
+  assert.equal(fs.readFileSync(f, 'utf8'), done, 'a finished file is left as it is');
+});
+
+test('claims: a native key gets exactly one file, with the store asking for it too', async () => {
+  const dir = tmpDir(), handlers = {}, logs = [];
+  const engine = Object.assign(new EventEmitter(), { whenReady: async () => ({}), startSearch: () => {}, stopSearch: () => {}, setThrottle: () => {} });
+  const asked = [];
+  const store = createClaimStore({ dir: path.join(dir, 'claims'), keepKey: (k) => { asked.push(k); keepFoundKey(dir, k); } });
+  setupNative({ ipcMain: { handle: (ch, fn) => { handlers[ch] = fn; } }, engine, getWebContents: () => null, isTrustedUrl: () => true, userDataDir: dir, log: (l) => logs.push(l),
+    claims: createClaimSupervisor({ store, setTimer: () => null }), puzzleAddress: async () => T71, isValidAddress: () => true });
+  await handlers['native:start']({ senderFrame: { url: 'x' } }, { ...start71, payout: PAY });
+  engine.emit('event', { ev: 'hit', priv: '0006FF95D' });
+  assert.deepEqual(asked, ['6ff95d']);
+  assert.equal(foundFiles(dir).length, 1);
+  assert.ok(!logs.some((l) => /could not write/.test(l)), logs.join('\n'));
 });

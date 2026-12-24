@@ -630,7 +630,7 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) =
   const { kept: keySaved, storage: keyStorage } = await saveRecoveredKeyOrSealed({ privHex: hex, address: addr }, { puzzle: PUZZLE_NUMBER });
   // the note follows what was actually kept: only the fingerprint when the sealed claim record holds the key
   const keyNote = keySaved === "sealed"
-    ? `The key is ${keyStorage === "windows" ? "sealed to your Windows account (only you, on this computer, can open it)" : "sealed with your login keyring"} in the app's claim record; open it with the tray's "Show found key…"${keyStorage === "windows" ? "" : " (or run btc-puzzle-box --show-found-key)"}.`
+    ? `The key is ${keyStorage === "windows" ? "sealed to your Windows account (only you, on this computer, can open it)" : "sealed with your login keyring"} in the app's folder; open it with the tray's "Show found key…"${keyStorage === "windows" ? "" : " (or run btc-puzzle-box --show-found-key)"}.`
     : keySaved
     ? `The key is saved in this browser (localStorage "puzzlecrack.recoveredKeys") — copy it somewhere safe now.`
     : `WARNING: could not save the key to this browser. COPY IT NOW, it exists nowhere else.`;

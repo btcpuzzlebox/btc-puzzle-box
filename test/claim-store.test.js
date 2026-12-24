@@ -5,6 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const { createClaimStore, fingerprint } = require('../electron/claim-store');
 
 const T71 = '1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU', PAY = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
@@ -65,7 +66,7 @@ test('atomic writes: a crash mid-write leaves the old record whole; a damaged re
   const real = createClaimStore({ dir, randomId: ids() });
   const r = real.begin(hit()); real.patch(r.id, { verified: true });
   const before = fs.readFileSync(path.join(dir, `claim-${r.id}.json`), 'utf8');
-  const crashing = { ...fs, writeSync: (fd, s) => { fs.writeSync(fd, String(s).slice(0, 30)); throw new Error('power cut'); } };
+  const crashing = { ...fs, writeFileSync: (fd, s) => { fs.writeSync(fd, String(s).slice(0, 30)); throw new Error('power cut'); } };
   const s2 = createClaimStore({ dir, fs: crashing });
   assert.throws(() => s2.patch(r.id, { lastError: 'x' }), /power cut/);
   assert.equal(fs.readFileSync(path.join(dir, `claim-${r.id}.json`), 'utf8'), before);
@@ -75,6 +76,19 @@ test('atomic writes: a crash mid-write leaves the old record whole; a damaged re
   assert.equal(createClaimStore({ dir, log: (l) => logs.push(l) }).active().length, 1);
   assert.ok(fs.readdirSync(dir).some((f) => f.startsWith('claim-00000000000000ff.json.corrupt-')));
   assert.match(logs[0], /not a valid record/);
+});
+
+test('a nearly full disk that takes only part of a record: an error, and the old record stays', { skip: process.platform === 'win32' }, () => {
+  const dir = tmp();
+  const s = createClaimStore({ dir, randomId: ids() }), r = s.begin(hit());
+  s.patch(r.id, { verified: true });
+  // the shell's file-size limit makes a real short write: the first 16 KB are taken, and nothing says the rest was not
+  const code = `const s = require(${JSON.stringify(path.join(__dirname, '..', 'electron', 'claim-store'))}).createClaimStore({ dir: ${JSON.stringify(dir)} });
+    try { s.patch('${r.id}', { signed: { standardHex: '02'.repeat(20000), txid: 'ab'.repeat(32) } }); console.log('no error'); } catch (e) { console.log(e.code); }`;
+  assert.equal(execFileSync('sh', ['-c', 'trap "" XFSZ; ulimit -f 32; exec "$0" -e "$1"', process.execPath, code], { encoding: 'utf8' }).trim(), 'EFBIG');
+  const after = createClaimStore({ dir }).get(r.id);
+  assert.equal(after.state, 'found'); assert.equal(after.priv, KEY);
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.endsWith('.tmp')), [], 'and the room it took is given back');
 });
 
 test('a record another program holds for a moment (EBUSY) is skipped for that pass, never set aside, and back on the next', () => {
@@ -267,4 +281,54 @@ test('higher-fee versions are kept with the signed transaction; the receipt keep
   assert.deepEqual(s.get(r.id).signed.ladder, ladder);
   const rec = s.accept(r.id, { slipstream: { txid: 'a'.repeat(64) } });
   assert.deepEqual(rec.signed.ladder, [{ txid: 'c'.repeat(64), fee: 2, userAmount: 5, feeRateSatPerVb: 200 }]);
+});
+
+// ---- the key's own file (keepKey: electron/native-glue.js keepFoundKey in the app)
+test('a file is asked for on a new key, a repeated one and one whose claim ended, once the record is written', () => {
+  const dir = tmp(), asked = [];
+  const s = createClaimStore({ dir, randomId: ids(), keepKey: (k) => asked.push([k, fs.readdirSync(dir).filter((x) => x.endsWith('.json')).length]) });
+  const r = s.begin(hit());
+  assert.deepEqual(asked, [[KEY, 1]], 'a new key: the record is there first');
+  s.begin(hit({ priv: `000${KEY.toUpperCase()}` }));
+  assert.deepEqual(asked.splice(0), [[KEY, 1], [KEY, 1]], 'the same key again');
+  s.patch(r.id, { verified: true });
+  assert.deepEqual(asked, [], 'not on every change');
+  s.accept(r.id, { shield: { txid: 'a'.repeat(64) } });
+  assert.deepEqual(asked.splice(0).map((a) => a[0]), [KEY], 'the end of the claim');
+  assert.equal(s.begin(hit()).state, 'accepted');
+  assert.deepEqual(asked.map((a) => a[0]), [KEY], 'found again after its claim ended');
+  // a record that will not open here still has the key just found
+  const sdir = tmp(), again = [];
+  createClaimStore({ dir: sdir, sealer: fakeSealer(), randomId: ids() }).begin(hit());
+  const locked = createClaimStore({ dir: sdir, sealer: fakeSealer({ open: () => { throw new Error('locked'); } }), keepKey: (k) => again.push(k) });
+  assert.equal(locked.begin(hit()).sealedUnopened, true);
+  assert.deepEqual(again, [KEY]);
+});
+
+test('no file for the key: begin goes on; accept and dismiss fail with the record and its key kept, and work later', () => {
+  const dir = tmp(), logs = [];
+  let full = true;
+  const s = createClaimStore({ dir, randomId: ids(), log: (l) => logs.push(l), keepKey: () => { if (full) throw new Error('ENOSPC: no space left on device'); } });
+  const a = s.begin(hit()), d = s.begin(hit({ priv: '1234' }));
+  assert.equal(a.state, 'unverified'); assert.equal(s.begin(hit()).id, a.id);
+  assert.match(logs[0], /no file of its own yet \(ENOSPC/);
+  logs.length = 0;
+  const why = /^the key could not be saved to a file of its own \(ENOSPC: no space left on device\)$/;
+  const before = fs.readFileSync(path.join(dir, `claim-${a.id}.json`), 'utf8');
+  assert.throws(() => s.accept(a.id, { shield: { txid: 'a'.repeat(64) } }), (e) => why.test(e.message));
+  assert.equal(logs.length, 1); assert.match(logs[0], /could not be saved to a file of its own \(ENOSPC/);
+  assert.throws(() => s.dismiss(d.id, 'x'), (e) => why.test(e.message));
+  assert.equal(fs.readFileSync(path.join(dir, `claim-${a.id}.json`), 'utf8'), before, 'the record is as it was, with its key');
+  assert.deepEqual(s.receipts(), []); assert.equal(s.active().length, 2);
+  full = false;
+  assert.equal(s.accept(a.id, { shield: { txid: 'a'.repeat(64) } }).state, 'accepted');
+  assert.equal(s.dismiss(d.id, 'x').state, 'dismissed');
+  assert.equal(s.active().length, 0);
+});
+
+test('no record can be written: the key gets its own file all the same, and begin says so', () => {
+  const dir = tmp(), asked = [];
+  const held = { ...fs, renameSync: () => { throw new Error('EPERM: operation not permitted, rename'); } };   // Windows: another program holds the new file
+  assert.throws(() => createClaimStore({ dir, fs: held, keepKey: (k) => asked.push(k) }).begin(hit()), /EPERM/);
+  assert.deepEqual(asked, [KEY]);
 });

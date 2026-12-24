@@ -24,7 +24,7 @@ const { createClaimFiles } = require('./claim-file');
 const { createExplorerNet, EXPLORER_HOSTS } = require('./explorer-net');
 const { saveKeyCopy, backupState, restoreKey, backupNagDue } = require('./claim-key-backup');
 const { pathToFileURL } = require('node:url');
-const { setupNative, stopOnPageGone, gatherFoundKeys, formatFoundKeys } = require('./native-glue');
+const { setupNative, stopOnPageGone, keepFoundKey, gatherFoundKeys, formatFoundKeys } = require('./native-glue');
 const { makeSealer, sealerLabel } = require('./key-sealer');
 const { setupVanity, unpackedDir } = require('./vanity');
 const { resolveDataFolder } = require('./data-folder');
@@ -682,8 +682,17 @@ function giveUpClaims() {
   const b = dialog.showMessageBoxSync({ type: 'warning', buttons: ['Go back', 'Stop retrying'], defaultId: 0, cancelId: 0,
     message: 'Really stop? Only do this if you will submit the claim yourself, privately.' });
   if (b !== 1) return;
-  for (const c of list) { try { claims.giveUp(c.id); } catch (e) { console.error('[PuzzleBox] give up:', e.message); } }
+  const failed = [];
+  for (const c of list) {
+    try { claims.giveUp(c.id); } catch (e) {
+      console.error('[PuzzleBox] give up:', e.message);
+      // no record any more: it ended while the questions were open (a pool accepted it), so there is nothing left to stop
+      if (fs.existsSync(claimStore.fileOf(c.id))) failed.push({ puzzle: c.puzzle, why: e.message });
+    }
+  }
   refresh();
+  if (failed.length) dialog.showErrorBox('BTC Puzzle Box: the claim was not stopped',
+    failed.map((f) => `The claim for puzzle #${f.puzzle} was not stopped, and nothing was deleted: ${f.why}.`).join('\n\n'));
 }
 // The puzzle's target address from the main process's own copy of the on-chain table, never from the page.
 const pageModule = (...file) => import(pathToFileURL(path.join(unpackedDir(WEB_ROOT), 'src', ...file)).href);
@@ -714,7 +723,9 @@ function startClaims() {
     relaunch();
     return deferred ? 'deferred' : 'restarting';
   });
-  const store = claimStore = createClaimStore({ dir: path.join(app.getPath('userData'), 'claims'), sealer: keySealer, isValidAddress: isValidBitcoinAddress, log: (l) => console.log(`[PuzzleBox] ${l}`) });
+  const store = claimStore = createClaimStore({ dir: path.join(app.getPath('userData'), 'claims'), sealer: keySealer, isValidAddress: isValidBitcoinAddress, log: (l) => console.log(`[PuzzleBox] ${l}`),
+    // no tray or window work here: an error in it would stop a claim from ending (the tray follows the supervisor's changes)
+    keepKey: (priv) => keepFoundKey(app.getPath('userData'), priv, new Date(), keySealer, (l) => console.log(redact(`[PuzzleBox] ${l}`))) });
   const pageWc = () => (win && !win.isDestroyed() && !win.webContents.isDestroyed() ? win.webContents : null);
   claimFiles = createClaimFiles({ dir: path.join(app.getPath('userData'), 'claim-files'), log: (l) => console.log(`[PuzzleBox] ${l}`) });
   claims = createClaimSupervisor({

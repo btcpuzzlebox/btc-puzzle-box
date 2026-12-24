@@ -93,6 +93,9 @@ test('recoveredKeys: the storage field passes through; a Windows-sealed answer s
   // the page's note and banner pick their wording from it
   const page = fs.readFileSync(path.join(__dirname, '..', 'app', 'src', 'main.js'), 'utf8');
   assert.match(page, /keyStorage === "windows" \? "sealed to your Windows account \(only you, on this computer, can open it\)"/);
+  // the claim record goes when the claim ends, the key's file stays: the note names the folder
+  assert.match(page, /in the app's folder; open it with the tray's "Show found key…"/);
+  assert.doesNotMatch(page, /in the app's claim record/);
   assert.match(page, /r\.storage === "windows"/);
 });
 

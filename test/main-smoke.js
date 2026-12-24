@@ -33,11 +33,17 @@ const fakeElectron = {
   nativeImage: { createFromPath: (p) => ({ p }) },
   powerSaveBlocker: { start: () => 1, stop() {} },
   powerMonitor: { on() {} },
-  dialog: { showMessageBox: async () => { rec.dialogs = (rec.dialogs || 0) + 1; return { response: rec.dialogResponse }; }, showMessageBoxSync: () => 0 },
+  dialog: { showMessageBox: async () => { rec.dialogs = (rec.dialogs || 0) + 1; return { response: rec.dialogResponse }; }, showMessageBoxSync: () => (rec.syncAnswers || []).shift() ?? 0, showErrorBox: (title, text) => { (rec.errorBoxes ??= []).push([title, text]); } },
+  clipboard: { writeText: (t) => { rec.copied = t; } },
   shell: { openExternal() {}, openPath: async (p) => { rec.opened = p; return ''; } },
   session: { defaultSession: { webRequest: { onBeforeRequest() {} }, setPermissionRequestHandler() {} } },
   ipcMain: { handle: (ch, fn) => { rec.handlers[ch] = fn; }, on: (ch, fn) => { rec.handlers[ch] = fn; } },
 };
+// a pretend login keyring, for the WebGPU part only: the native part reads the claim record in plain form
+if (mode === 'webgpu') {
+  fakeElectron.safeStorage = { isEncryptionAvailable: () => true, getSelectedStorageBackend: () => 'gnome_libsecret',
+    encryptString: (t) => Buffer.from(`SEALED:${t}`), decryptString: (b) => b.toString().replace(/^SEALED:/, '') };
+}
 const origLoad = Module._load;
 Module._load = function (req, ...rest) { return req === 'electron' ? fakeElectron : origLoad.call(this, req, ...rest); };
 
@@ -55,6 +61,78 @@ if (mode === 'native') {
 require('../electron/main.js');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const flatten = (items) => items.flatMap((i) => (i.submenu ? [i, ...flatten(i.submenu)] : [i]));
+
+// A key the WebGPU engine finds comes over claim:begin. It is in a file of its own at once, and still there, and in the
+// tray, after its claim was accepted or stopped (with the pretend keyring the record holds it sealed, the receipt not at all).
+async function webgpuFoundKey(sender) {
+  // the page's channels are set up a moment after the window
+  for (let i = 0; i < 100 && !rec.handlers['claim:begin']; i++) await sleep(50);
+  const PAY = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
+  const files = () => fs.readdirSync(userData).filter((f) => f.startsWith('FOUND-KEY-'));
+  const item = (label) => flatten(rec.menus.at(-1)).find((i) => i.label === label);
+  const begin = (priv) => rec.handlers['claim:begin'](sender, { priv: priv.padStart(64, '0'), puzzle: 71, payout: PAY, verified: true });
+  const inProgress = async () => (await rec.handlers['claim:list'](sender)).length;
+  const removeFiles = () => { for (const f of files()) fs.unlinkSync(path.join(userData, f)); };
+  // Show found key… > Show, then Copy on each key's box
+  const shownKeys = async () => {
+    const keys = [];
+    fakeElectron.clipboard.writeText = (t) => keys.push(t);
+    rec.dialogResponse = 1;
+    item('Show found key…').click();
+    await sleep(50);
+    rec.dialogResponse = undefined;
+    return keys;
+  };
+
+  const KEY = '6ff95d5675a4be277e';
+  const a = await begin(KEY);
+  assert.equal(files().length, 1, 'the key has its own file at once');
+  const file = path.join(userData, files()[0]);
+  assert.match(fs.readFileSync(file, 'utf8'), /^private key \(sealed with your login keyring\): /m);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  removeFiles();   // deleted during the claim: written again when it ends
+  await rec.handlers['claim:accepted'](sender, a.id, { slipstream: { txid: 'ab'.repeat(32) } });
+  assert.equal(await inProgress(), 0);
+  assert.equal(files().length, 1, 'still in its file after the claim was accepted');
+  assert.ok(item('Show found key…'), 'and in the tray');
+  assert.deepEqual(await shownKeys(), [KEY]);
+
+  // stopped from the tray while the file cannot be written: nothing is deleted, and a message says why
+  removeFiles();
+  await begin('1234abcd');
+  removeFiles();
+  const realOpen = fs.openSync;
+  fs.openSync = (p, ...a) => { if (String(p).includes('FOUND-KEY-')) throw new Error('ENOSPC: no space left on device'); return realOpen(p, ...a); };
+  try { rec.syncAnswers = [1, 1]; item('Stop retrying the prize claim…').click(); } finally { fs.openSync = realOpen; }
+  assert.equal(await inProgress(), 1, 'the claim stays in progress');
+  assert.equal(rec.errorBoxes.length, 1);
+  assert.equal(rec.errorBoxes[0][0], 'BTC Puzzle Box: the claim was not stopped');
+  assert.match(rec.errorBoxes[0][1], /puzzle #71 was not stopped, and nothing was deleted: the key could not be saved to a file of its own \(ENOSPC: no space left on device\)/);
+  // the receipt is written, but the record cannot be removed: still in progress, so it says so again
+  const realUnlink = fs.unlinkSync;
+  fs.unlinkSync = (p) => { if (/claim-[0-9a-f]+\.json$/.test(String(p))) throw new Error('EPERM: operation not permitted, unlink'); return realUnlink(p); };
+  try { rec.syncAnswers = [1, 1]; item('Stop retrying the prize claim…').click(); } finally { fs.unlinkSync = realUnlink; }
+  assert.equal(await inProgress(), 1);
+  assert.match(rec.errorBoxes[1][1], /was not stopped, and nothing was deleted: EPERM/);
+  rec.syncAnswers = [1, 1]; item('Stop retrying the prize claim…').click();
+  assert.equal(await inProgress(), 0);
+  // a pool accepts it while the questions are open: there is nothing left to stop
+  const b = await begin('5678abcd'), ask = fakeElectron.dialog.showMessageBoxSync;
+  fakeElectron.dialog.showMessageBoxSync = () => { rec.handlers['claim:accepted'](sender, b.id, { slipstream: { txid: 'cd'.repeat(32) } }).catch(() => {}); return 1; };
+  item('Stop retrying the prize claim…').click();
+  fakeElectron.dialog.showMessageBoxSync = ask;
+  assert.equal((await begin('5678abcd')).state, 'accepted');
+  removeFiles(); await begin('1234abcd');   // found again after its claim ended: it gets its file again
+  assert.equal(rec.errorBoxes.length, 2, 'no message when all went well');
+  assert.equal(files().length, 1, 'still in its file after the claim was stopped');
+  assert.ok(item('Show found key…'), 'and in the tray');
+  assert.deepEqual(await shownKeys(), ['1234abcd']);
+  // found again after its claim ended, with no file left: it gets one, and the tray item is back
+  removeFiles();
+  assert.equal((await begin(KEY)).state, 'accepted');
+  assert.equal(files().length, 1);
+  assert.deepEqual(await shownKeys(), [KEY]);
+}
 
 (async () => {
   readyResolve();
@@ -129,6 +207,7 @@ const flatten = (items) => items.flatMap((i) => (i.submenu ? [i, ...flatten(i.su
     assert.ok(rec.handlers['claim:begin'] && rec.handlers['claim:ready'], 'claims in progress work in webgpu mode too');
     assert.ok(st.gpuModes.length > 1, 'GPU modes offered in Options');
     assert.equal(rec.handlers['native:info'], undefined, 'no native IPC in webgpu mode');
+    await webgpuFoundKey(okSender);
     console.log('SMOKE OK (webgpu mode)'); process.exit(0);
   }
 

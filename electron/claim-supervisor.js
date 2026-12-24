@@ -157,11 +157,11 @@ function createClaimSupervisor({
     isPageReady: () => pageReady,
     // the page found (or was handed) a key and is about to run its claim now: the record, with the lease taken
     begin(o, ctx) {
-      const r = store.begin({ priv: o.priv, puzzle: ctx.puzzle, address: ctx.address, payout: ctx.payout, source: ctx.source });
-      if (r.state === 'accepted' || r.state === 'dismissed') return r;
-      const held = store.patch(r.id, { inFlightSince: now(), lastAttemptAt: now(), ...(o.verified === true ? { verified: true } : {}) });
-      changed();
-      return held;
+      try {
+        const r = store.begin({ priv: o.priv, puzzle: ctx.puzzle, address: ctx.address, payout: ctx.payout, source: ctx.source });
+        if (r.state === 'accepted' || r.state === 'dismissed') return r;
+        return store.patch(r.id, { inFlightSince: now(), lastAttemptAt: now(), ...(o.verified === true ? { verified: true } : {}) });
+      } finally { changed(); }   // also for a claim that ended before, and after an error: the key may just have got its file
     },
     update(id, o) {
       leased(id);
@@ -173,16 +173,17 @@ function createClaimSupervisor({
     },
     accepted(id, pools) {
       leased(id);
-      const rec = store.accept(id, pools);
-      log(`claim ${id}: accepted by ${Object.keys(rec.pools).join(' and ')}`);
-      hook(onAccepted, rec, 'claim file move');
-      changed();
-      return rec;
+      try {
+        const rec = store.accept(id, pools);
+        log(`claim ${id}: accepted by ${Object.keys(rec.pools).join(' and ')}`);
+        hook(onAccepted, rec, 'claim file move');
+        return rec;
+      } finally { changed(); }
     },
     failed(id, o = {}) { const r = fail(leased(id), o.error, o.offline === true); changed(); return r; },
-    dismiss(id, reason) { leased(id); const rec = store.dismiss(id, reason); changed(); return rec; },
+    dismiss(id, reason) { leased(id); try { return store.dismiss(id, reason); } finally { changed(); } },
     // the user stops retrying (tray, with a confirmation): the receipt keeps why, the FOUND-KEY file keeps the key
-    giveUp(id) { leased(id); const rec = store.dismiss(id, 'stopped by the user (the key stays in its FOUND-KEY file)', { any: true }); changed(); return rec; },
+    giveUp(id) { leased(id); try { return store.dismiss(id, 'stopped by the user (the key stays in its FOUND-KEY file)', { any: true }); } finally { changed(); } },
     active: () => store.active(),
     busy: () => { try { return store.active().some((r) => !r.sealedUnopened); } catch { return false; } },
     // public view for the tray and the page: no key

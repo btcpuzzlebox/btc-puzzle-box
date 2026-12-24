@@ -1,6 +1,7 @@
 'use strict';
 // Connects a NativeEngine to the page: IPC handlers with sender validation, event forwarding, and a
-// last-resort copy of any key the worker reports. Pure Node (ipcMain etc. are injected) so it is testable.
+// last-resort copy of any key the worker reports (the FOUND-KEY files, which the claims of either engine use too).
+// Pure Node (ipcMain etc. are injected) so it is testable.
 const fs = require('node:fs');
 const path = require('node:path');
 const { sealChecked, sealerLabel } = require('./key-sealer');
@@ -13,30 +14,46 @@ const { sealChecked, sealerLabel } = require('./key-sealer');
 const sealedLine = (label) => `private key (sealed with ${label.with}): `;
 const SEALED_RE = /^private key \(sealed with [^)\n]+\): ([A-Za-z0-9+/=]+)\s*$/m;   // any label: Linux and Windows files alike
 const PLAIN_LINE = 'private key (hex): ';
-const foundKeyText = (line, now) => `BTC Puzzle Box found a key that matches the target address.\n${line}\nfound: ${now.toISOString()}\n` +
-  'Keep this file private. The app also keeps the key in its own storage and uses it to build the claim.\n';
+const foundKeyText = (line, now) => `BTC Puzzle Box found a key that matches the target address.\n${line}\nsaved: ${now.toISOString()}\n` +
+  'Keep this file, and keep it private: once the claim has ended, it may be the only copy of the key.\n';
 // Windows: only the tray item, as the app's .exe is not on the PATH there
 const sealedHelp = (label) => `The key is ${label.where}: this file alone does not open it. To see it, use the tray menu's "Show found key…"` +
   (label.storage === 'windows' ? '.\n' : ' or run: btc-puzzle-box --show-found-key\n');
+// a new name in a folder is on disk only once the folder is synced too
+const syncDir = (dir) => { try { const d = fs.openSync(dir, 'r'); try { fs.fsyncSync(d); } finally { fs.closeSync(d); } } catch { /* not every fs allows it */ } };
+// What is left to do for a file of this run: 'sync' (the key may not be on disk yet), then 'seal' (still plain). Meanwhile
+// the file stays, as it may be the only copy of the key, and keepFoundKey does the rest the next time it is asked.
+const left = new Map();
+function writePlain(file, privHex, now, again = false) {
+  const fd = fs.openSync(file, again ? 'r+' : 'wx', 0o600);   // again: over the old text, which is just as long
+  left.set(file, 'sync');
+  let whole = again;   // a new file that could not be written whole is taken away again
+  try { fs.writeFileSync(fd, foundKeyText(PLAIN_LINE + privHex, now)); whole = true; fs.fsyncSync(fd); }
+  catch (e) { if (!whole) { try { fs.unlinkSync(file); } catch { /* leave it */ } } throw e; }
+  finally { fs.closeSync(fd); }
+  syncDir(path.dirname(file));
+  left.set(file, 'seal');
+}
+function sealInPlace(file, privHex, now, sealer, log) {
+  const sealed = sealChecked(sealer, privHex);
+  const label = sealerLabel(sealer.backend);
+  if (!sealed) { log('found-key file: the seal did not check out; the key stays in the plain 0600 file'); return; }
+  const tmp = `${file}.tmp`;
+  try {
+    try { fs.unlinkSync(tmp); } catch { /* none */ }
+    const fd = fs.openSync(tmp, 'wx', 0o600);
+    try { fs.writeFileSync(fd, foundKeyText(sealedLine(label) + sealed, now) + sealedHelp(label)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }   // all of it or an error: a short write must not replace the plain file
+    fs.renameSync(tmp, file);
+    left.delete(file);
+    syncDir(path.dirname(file));
+  } catch (e) { try { fs.unlinkSync(tmp); } catch { /* none */ } log(`found-key file: could not rewrite it sealed (${e.message}); it stays plain`); }
+}
 function saveFoundKey(dir, privHex, now = new Date(), sealer = null, log = () => {}) {
   if (!/^[0-9a-f]{1,64}$/i.test(privHex)) return null;
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `FOUND-KEY-${now.toISOString().replace(/[:.]/g, '-')}.txt`);
-  fs.writeFileSync(file, foundKeyText(PLAIN_LINE + privHex, now), { mode: 0o600, flag: 'wx' });
-  if (sealer) {
-    const sealed = sealChecked(sealer, privHex);
-    const label = sealerLabel(sealer.backend);
-    if (!sealed) log('found-key file: the seal did not check out; the key stays in the plain 0600 file');
-    else {
-      const tmp = `${file}.tmp`;
-      try {
-        try { fs.unlinkSync(tmp); } catch { /* none */ }
-        const fd = fs.openSync(tmp, 'wx', 0o600);
-        try { fs.writeSync(fd, foundKeyText(sealedLine(label) + sealed, now) + sealedHelp(label)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-        fs.renameSync(tmp, file);
-      } catch (e) { try { fs.unlinkSync(tmp); } catch { /* none */ } log(`found-key file: could not rewrite it sealed (${e.message}); it stays plain`); }
-    }
-  }
+  writePlain(file, privHex, now);
+  if (sealer) sealInPlace(file, privHex, now, sealer, log);
   return file;
 }
 
@@ -61,6 +78,22 @@ function listFoundKeys(dir, sealer = null) {
     } else out.push({ file, key: null, ok: false, sealed: false });
   }
   return out;
+}
+
+// The file that holds this key: the one already there, else a new one. A file that cannot be read or opened does not
+// count. Compared as numbers: the page sends 64 digits with leading zeros, the worker does not.
+function keepFoundKey(dir, privHex, now = new Date(), sealer = null, log = () => {}) {
+  if (!/^[0-9a-f]{1,64}$/i.test(privHex)) return null;
+  const key = BigInt(`0x${privHex}`);
+  const have = listFoundKeys(dir, sealer).find((e) => e.ok && BigInt(`0x${e.key}`) === key);
+  if (!have) {
+    const file = saveFoundKey(dir, privHex, now, sealer, log);
+    log(`key safety copy written: ${file}`);
+    return file;
+  }
+  if (left.get(have.file) === 'sync') writePlain(have.file, have.key, now, true);
+  if (sealer && left.get(have.file) === 'seal') sealInPlace(have.file, have.key, now, sealer, log);
+  return have.file;
 }
 
 // Every found key the user can ask to see: the FOUND-KEY files, and the claim records sealed with the sealer (opened or
@@ -143,7 +176,7 @@ function setupNative({ ipcMain, engine, getWebContents, isTrustedUrl, userDataDi
         try { const r = claims.onHit(String(m.priv), { ...context, source: m.kind === 'kangaroo' ? 'kangaroo' : 'scan' }); log(`claim in progress: ${r.id}`); }
         catch (e) { log(`could not write the claim record: ${e.message}`); }
       } else if (claims) log('a key was found with no search context; the page will start its claim');
-      try { const f = saveFoundKey(userDataDir, String(m.priv), new Date(), sealer, log); log(`key safety copy written: ${f}`); }
+      try { keepFoundKey(userDataDir, String(m.priv), new Date(), sealer, log); }   // the claim record may have had it written already
       catch (e) { log(`could not write key safety copy: ${e.message}`); }
       try { onHit(); } catch { /* UI only */ }
     }
@@ -193,5 +226,5 @@ function setupNative({ ipcMain, engine, getWebContents, isTrustedUrl, userDataDi
   }));
 }
 
-module.exports = { setupNative, stopOnPageGone, saveFoundKey, listFoundKeys, gatherFoundKeys, formatFoundKeys };
+module.exports = { setupNative, stopOnPageGone, saveFoundKey, keepFoundKey, listFoundKeys, gatherFoundKeys, formatFoundKeys };
 

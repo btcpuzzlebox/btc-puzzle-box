@@ -217,3 +217,30 @@ test('cleanUpdate: signed.ladder is checked and kept; a bad version is refused',
     assert.throws(() => cleanUpdate({ signed: { ...s, ladder: [{ ...v, ...bad }] } }), /bad higher-fee version/, Object.keys(bad)[0]);
   assert.throws(() => cleanUpdate({ signed: { ...s, ladder: [v, v, v, v, v] } }), /bad higher-fee version/);
 });
+
+test('a full disk: an accepted and a stopped claim stay in progress, and end once there is room', () => {
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'kp-sup-')), 'claims');
+  let full = true, changes = 0;
+  const files = new Set();
+  const store = createClaimStore({ dir, keepKey: (k) => { if (full) throw new Error('ENOSPC: no space left on device'); files.add(k); } });
+  const sup = createClaimSupervisor({ store, setTimer: () => null, onChange: () => changes++ });
+  const a = sup.begin({ priv: '1234abcd' }, CTX), b = sup.begin({ priv: '5678' }, CTX);
+  changes = 0;
+  assert.throws(() => sup.accepted(a.id, { shield: { txid: TX } }), /could not be saved/);
+  assert.throws(() => sup.giveUp(b.id), /could not be saved/);
+  assert.throws(() => sup.dismiss(b.id, 'false key'), /could not be saved/);
+  assert.equal(changes, 3, 'the error may come after the key got its file: the tray looks again');
+  assert.deepEqual(sup.active().map((r) => r.priv).sort(), ['1234abcd', '5678']);
+  assert.deepEqual(store.receipts(), []); assert.ok(sup.busy());
+  full = false;
+  assert.equal(sup.accepted(a.id, { shield: { txid: TX } }).state, 'accepted');
+  assert.equal(sup.giveUp(b.id).state, 'dismissed');
+  assert.equal(sup.busy(), false); assert.deepEqual([...files].sort(), ['1234abcd', '5678']);
+  // found again after its claim ended: it may just have got its file, so the change is reported (the tray item)
+  changes = 0;
+  assert.equal(sup.begin({ priv: '5678' }, CTX).state, 'dismissed');
+  assert.equal(changes, 1);
+  // and after an error: the record could not be written, the key's file perhaps could
+  assert.throws(() => createClaimSupervisor({ store: { begin: () => { throw new Error('EPERM'); } }, setTimer: () => null, onChange: () => changes++ }).begin({ priv: '9abc' }, CTX), /EPERM/);
+  assert.equal(changes, 2);
+});

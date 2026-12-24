@@ -130,7 +130,8 @@ Verified here, on the CPU, with the **same source files** the GPU compiles (`fe.
 - **Two independent verifications of every hit**: the worker re-derives the hash160 on the CPU, then the page
   re-derives the address with its own JS code (`secp.js`, `ripemd160.js`) and checks the range.
 - **Safety copy**: the moment the worker reports a hit, the main process writes it to
-  `~/.config/BTC Puzzle Box/FOUND-KEY-<time>.txt` (mode 0600, never overwritten), before the page does anything.
+  `~/.config/BTC Puzzle Box/FOUND-KEY-<time>.txt` (mode 0600, never overwritten), before the page does anything. A key
+  the WebGPU engine finds gets the same file as soon as the page hands it over for its claim, and no claim ends without it.
 - The worker exits when the app does (stdin closing is treated as quit), so it never keeps the GPU busy
   as an orphan.
 
