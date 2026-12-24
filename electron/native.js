@@ -224,7 +224,8 @@ class NativeEngine extends EventEmitter {
     await new Promise((resolve) => {
       const t1 = setTimeout(() => { try { p.kill('SIGTERM'); } catch {} }, 2000);
       const t2 = setTimeout(() => { try { p.kill('SIGKILL'); } catch {} resolve(); }, 5000);
-      p.once('exit', () => { clearTimeout(t1); clearTimeout(t2); resolve(); });
+      // 'close', not 'exit': only then has everything the worker printed been read, and its last line may be a key
+      p.once('close', () => { clearTimeout(t1); clearTimeout(t2); resolve(); });
     });
   }
 }

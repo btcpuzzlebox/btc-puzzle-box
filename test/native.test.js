@@ -179,3 +179,18 @@ test('stopSearch with no worker process (waiting to restart) ends the search wit
     eng.closing = true;
   }
 });
+
+test('shutdown waits until the last line of the worker was read: it can come after its exit, and may be a key', async () => {
+  const { spawnFn, procs } = fakeSpawner();
+  const eng = new NativeEngine({ bin: 'w', spawnFn, log: quiet }), seen = [];
+  eng.on('event', (m) => seen.push(m.ev));
+  eng._spawn();
+  const down = eng.shutdown().then(() => seen.push('down'));
+  assert.deepEqual(procs[0].lines, ['quit']);
+  procs[0].emit('exit', 0, null);
+  await new Promise(setImmediate);
+  procs[0].say({ ev: 'hit', priv: 'abc' });
+  procs[0].emit('close', 0, null);
+  await down;
+  assert.deepEqual(seen, ['hit', 'down']);
+});

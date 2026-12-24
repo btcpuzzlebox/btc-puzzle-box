@@ -51,6 +51,17 @@ test('every enabled GPU searches; progress is summed, and a worker restart is ne
   assert.deepEqual(g.map((x) => x.total), ['1000', '1000', '0']);
 });
 
+test('quitting: a key from the launch that was still running is passed on, and nothing else', async () => {
+  const { pool, engines, events } = mk(); await pool.start(); await tick(); pool.startSearch(P);
+  engines[1].shutdown = async () => {
+    engines[1].say({ ev: 'progress', total: '5', rate: 1 }, 'puzzle');
+    engines[1].say({ ev: 'hit', priv: 'abc' }, 'puzzle'); engines[1].say({ ev: 'stopped', reason: 'hit' }, 'puzzle');
+  };
+  events.length = 0;
+  await pool.shutdown();
+  assert.deepEqual(events, [{ m: { ev: 'hit', priv: 'abc', gpu: 1 }, k: 'puzzle' }]);
+});
+
 test('a closest call and the chunk layout of every GPU reach the page; the pool says closest when a GPU does', async () => {
   const { pool, engines, events } = mk(); await pool.start(); pool.startSearch(P);
   engines[1].say({ ev: 'progress', total: '10', rate: 5, chunk: 'ab', span: '4112', threads: 16, cdone: '513' });

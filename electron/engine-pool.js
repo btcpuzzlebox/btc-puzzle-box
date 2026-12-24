@@ -474,7 +474,7 @@ class EnginePool extends EventEmitter {
 
   // ---------------------------------------------------------------- events from one GPU
   _onEngineEvent(g, m, kind) {
-    if (this.closing) return;
+    if (this.closing && m.ev !== 'hit') return;   // quitting: the launch that was still running may hold the key
     switch (m.ev) {
       case 'ready': return;   // handled by start()'s promise
       case 'progress': {

@@ -9,6 +9,7 @@ the version number.
 - **A found key is never deleted with its claim**: every key found for a prize puzzle now gets its own FOUND-KEY file,
   also with the WebGPU engine. A claim that a pool accepted, or that you stopped, ends only once that file is written.
   And a disk that is nearly full no longer damages a claim in progress.
+- **A key found as you quit** is no longer lost: it is saved like any other, and its claim goes on at the next start.
 - **A found key has its own box**: the Search tab opens and shows the key, where the claim stands, **Copy key** and,
   folded, the signed transaction with **Copy transaction**. Later messages no longer cover it.
 - **Tabs open at the top**: opening a tab from the tray menu or an achievement pop-up while the page was scrolled down no

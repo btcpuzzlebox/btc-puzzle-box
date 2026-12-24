@@ -9,7 +9,7 @@ const assert = require('node:assert');
 
 const mode = process.argv[2] || 'native';
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'kp-smoke-'));
-const rec = { paths: [], switches: [], hwAccelOff: false, windows: [], menus: [], notes: [], handlers: {}, appHandlers: {}, trayIcons: [], tips: [] };
+const rec = { paths: [], switches: [], hwAccelOff: false, windows: [], menus: [], notes: [], handlers: {}, appHandlers: {}, trayIcons: [], tips: [], power: {} };
 let readyResolve; const ready = new Promise((r) => { readyResolve = r; });
 
 class FakeWC { constructor() { this.sent = []; } send(...a) { this.sent.push(a); } setWindowOpenHandler() {} on() {} setBackgroundThrottling() {} isDestroyed() { return false; } async executeJavaScript() { return ''; } }
@@ -32,7 +32,7 @@ const fakeElectron = {
   Menu: { buildFromTemplate: (t) => t },
   nativeImage: { createFromPath: (p) => ({ p }) },
   powerSaveBlocker: { start: () => 1, stop() {} },
-  powerMonitor: { on() {} },
+  powerMonitor: { on(ev, fn) { rec.power[ev] = fn; } },
   dialog: { showMessageBox: async () => { rec.dialogs = (rec.dialogs || 0) + 1; return { response: rec.dialogResponse }; }, showMessageBoxSync: () => (rec.syncAnswers || []).shift() ?? 0, showErrorBox: (title, text) => { (rec.errorBoxes ??= []).push([title, text]); } },
   clipboard: { writeText: (t) => { rec.copied = t; } },
   shell: { openExternal() {}, openPath: async (p) => { rec.opened = p; return ''; } },
@@ -281,6 +281,14 @@ async function webgpuFoundKey(sender) {
   rec.appHandlers['before-quit'](bq);
   assert.ok(bq.prevented, 'quit refused while a claim is in progress');
 
+  // "Really quit": the window goes, and the launch that was still running holds a key
+  bq.prevented = false; rec.syncAnswers = [1, 1]; rec.appHandlers['before-quit'](bq);
+  assert.ok(!bq.prevented, 'quits when told twice');
+  win.isDestroyed = () => true;
+  const { NativeEngine } = require('../electron/native'), shutdown = NativeEngine.prototype.shutdown;
+  NativeEngine.prototype.shutdown = function () { const done = shutdown.call(this); this._handle({ ev: 'hit', priv: '5a827999abcdef1234' }); return done; };
+  const windows = rec.windows.length;
+
   // clean shutdown: will-quit must stop the worker
   let quitCalls = 0; fakeElectron.app.quit = () => { quitCalls++; };
   const ev = { preventDefault() { ev.prevented = true; } };
@@ -288,5 +296,10 @@ async function webgpuFoundKey(sender) {
   assert.ok(ev.prevented, 'quit is deferred until the worker is stopped');
   for (let i = 0; i < 100 && quitCalls === 0; i++) await sleep(100);
   assert.equal(quitCalls, 1, 'app.quit() re-issued after worker shutdown');
+  assert.equal(fs.readdirSync(userData).filter((f) => f.startsWith('FOUND-KEY-')).length, 2, 'the key found while quitting has its file too');
+  assert.equal((await rec.handlers['claim:list'](good)).length, 2, 'and its claim, for the next start');
+  assert.match(rec.notes.at(-1).body, /found as the app closed/);
+  rec.power.resume();   // every claim looks for the page: none is opened for it any more
+  assert.equal(rec.windows.length, windows);
   console.log('SMOKE OK (native mode)'); process.exit(0);
 })().catch((e) => { console.error('SMOKE FAILED:', e && e.stack || e); process.exit(1); });

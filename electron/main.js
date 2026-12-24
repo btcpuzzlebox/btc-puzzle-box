@@ -451,7 +451,8 @@ async function startNativeEngine() {
     onHit: () => {
       foundKeysChanged();
       showWindow();
-      notify('BTC Puzzle Box: puzzle key found!', 'Open the window now. A private copy of the key was also saved in the app data folder.', 'critical');
+      notify('BTC Puzzle Box: puzzle key found!', quitting ? 'It was found as the app closed. The key is saved: start the app again.'
+        : 'Open the window now. A private copy of the key was also saved in the app data folder.', 'critical');
     },
     log: (l) => console.log(redact(l)),
   });
@@ -732,8 +733,9 @@ function startClaims() {
     onSigned: (r) => claimFiles.writeAuto(r), onAccepted: (rec) => claimFiles.retire(rec.id),
     store, log: (l) => console.log(`[PuzzleBox] ${l}`), notify: (t, b) => notify(t, b, 'critical'), sealLabel: sealWords(),
     sendToPage: (r) => { const wc = pageWc(); if (!wc || wc.isLoading()) return false; wc.send('claim:run', r); return true; },
-    // the first window is made by the app's own start (after the engine): before that there is nothing to bring back
-    ensurePage: () => { if (!win) return; if (win.isDestroyed()) createWindow(); else if (win.webContents.isCrashed()) win.loadURL(pageUrl()); },
+    // the first window is made by the app's own start (after the engine): before that there is nothing to bring back, and
+    // while the app quits nothing is
+    ensurePage: () => { if (!win || quitting) return; if (win.isDestroyed()) createWindow(); else if (win.webContents.isCrashed()) win.loadURL(pageUrl()); },
     onChange: () => {
       foundKeysChanged();
       if (relaunchPending && !claims.busy()) { relaunchPending = false; relaunch(); return; }
