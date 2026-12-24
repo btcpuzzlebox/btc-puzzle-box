@@ -9,7 +9,7 @@ const { spawn } = require('node:child_process');
 const { EventEmitter } = require('node:events');
 
 const HEX = /^[0-9a-f]{1,30}$/i;
-const HEX40 = /^[0-9a-f]{40}$/i;
+const HEX40 = /^[0-9a-f]{40}$/i, HEXS = /^(?:[0-9a-f]{2})+$/i;
 
 class NativeEngine extends EventEmitter {
   constructor({ bin, args = [], spawnFn = spawn, maxRestarts = 6, backoffMs = 1000, readyTimeoutMs = 180000, log = console.log } = {}) {
@@ -164,12 +164,26 @@ class NativeEngine extends EventEmitter {
     if (ok.length && this.kind === 'kangaroo') this._write(`kreseed ${ok.join(' ')}`);
   }
 
-  // Vanity address search. plan = { mode 1|2, plo, phi (40 hex or '-'), sufMod, sufRes (decimal strings), want }.
+  // Vanity address search. plan = { mode 1|2, plo, phi (40 hex or '-'), sufMod, sufRes (decimal strings), want }, a bc1q
+  // plan (type p2wpkh, mode 1|3, windows, rows), or a pattern machine (mode 'dfa', dfa: app/src/vanity-dfa.js encodeMachine).
   startVanity(plan, throttle = 100) {
     if (this.kind === 'puzzle') throw new Error('The puzzle search is running. Stop it first: the GPU runs one search at a time.');
     if (this.kind === 'vanity') throw new Error('A vanity search is already running.');
     const duty = Number.isInteger(throttle) && throttle >= 1 && throttle <= 100 ? throttle : 100;
     this._unpause();
+    if (plan && plan.mode === 'dfa') {
+      // the same checks as the worker's: one byte per state and class, every next state and class in range
+      const d = plan.dfa || {}, A = d.atype === 1 ? 32 : 58, int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+      const bytes = (s) => (typeof s === 'string' && HEXS.test(s) ? s.match(/../g).map((x) => parseInt(x, 16)) : null);
+      const cls = d.rep === 0 ? bytes(d.cls) : null, next = bytes(d.next);
+      const okD = (d.atype === 0 || d.atype === 1) && (d.atype === 1 ? [0, 6] : [0, 7, 8]).includes(d.cut) && (d.rep === 0 || d.rep === 1) &&
+        int(d.nstate, 1, 256) && (d.rep === 1 ? d.nsym === 2 && d.cls === '-' : int(d.nsym, 1, A) && !!cls && cls.length === A && cls.every((k) => k < d.nsym)) &&
+        int(d.start, 0, d.nstate - 1) && typeof d.accept === 'string' && d.accept.length === d.nstate && /^[01]+$/.test(d.accept) &&
+        !!next && next.length === d.nstate * d.nsym && next.every((q) => q < d.nstate) && int(plan.want, 1, 1000);
+      if (!okD) throw new Error('invalid vanity parameters');
+      return this._beginVanity({ type: d.atype === 1 ? 'p2wpkh' : 'p2pkh', mode: 'dfa', want: plan.want,
+        dfa: { atype: d.atype, cut: d.cut, rep: d.rep, nstate: d.nstate, nsym: d.nsym, start: d.start, accept: d.accept, cls: d.cls, next: d.next } }, duty);
+    }
     if (plan && plan.type === 'p2wpkh') {
       // bc1q: mode 1 = one prefix window (+ optional parity rows), mode 3 = parity rows only
       const wins = Array.isArray(plan.windows) ? plan.windows : null, rows = Array.isArray(plan.rows) ? plan.rows : null;
@@ -179,12 +193,7 @@ class NativeEngine extends EventEmitter {
         rows.every((r) => r && HEX40.test(r.row) && /[1-9a-f]/i.test(r.row) && (r.bit === 0 || r.bit === 1)) &&
         Number.isInteger(plan.want) && plan.want >= 1 && plan.want <= 1000;
       if (!okB) throw new Error('invalid vanity parameters');
-      this.kind = 'vanity';
-      this.vanity = { type: 'p2wpkh', mode: plan.mode, windows: wins.map((w) => ({ lo: w.lo, hi: w.hi })), rows: rows.map((r) => ({ row: r.row, bit: r.bit })), want: plan.want, found: 0 };
-      this.desiredDuty = duty;
-      this.desired = this._vanityLine();
-      if (this.info) this._write(this.desired);
-      return;
+      return this._beginVanity({ type: 'p2wpkh', mode: plan.mode, windows: wins.map((w) => ({ lo: w.lo, hi: w.hi })), rows: rows.map((r) => ({ row: r.row, bit: r.bit })), want: plan.want }, duty);
     }
     const dec = (v) => typeof v === 'string' && /^\d{1,15}$/.test(v);
     const okMode = plan && (plan.mode === 1 || plan.mode === 2);
@@ -193,14 +202,17 @@ class NativeEngine extends EventEmitter {
       wins.every((w) => w && HEX40.test(w.lo) && HEX40.test(w.hi) && w.lo.toLowerCase() <= w.hi.toLowerCase());
     const okRes = res && res.length <= 64 && res.every(dec) && dec(plan.sufMod) && (res.length === 0 ? plan.sufMod === '0' && plan.mode === 1 : BigInt(plan.sufMod) >= 2n && res.every((r) => BigInt(r) < BigInt(plan.sufMod)));
     if (!okMode || !okWin || !okRes || !Number.isInteger(plan.want) || plan.want < 1 || plan.want > 1000) throw new Error('invalid vanity parameters');
-    this.kind = 'vanity';
-    this.vanity = { mode: plan.mode, windows: plan.windows.map((w) => ({ lo: w.lo, hi: w.hi })), residues: [...plan.residues], sufMod: plan.sufMod, want: plan.want, found: 0 };
-    this.desiredDuty = duty;
-    this.desired = this._vanityLine();
-    if (this.info) this._write(this.desired);
+    this._beginVanity({ mode: plan.mode, windows: plan.windows.map((w) => ({ lo: w.lo, hi: w.hi })), residues: [...plan.residues], sufMod: plan.sufMod, want: plan.want }, duty);
+  }
+  // A checked vanity session (startVanity), from its first address on
+  _beginVanity(v, duty) {
+    this.kind = 'vanity'; this.vanity = { ...v, found: 0 };
+    this.desiredDuty = duty; this.desired = this._vanityLine();
+    if (this.info) this._write(this.desired);   // else sent on 'ready'
   }
   _vanityLine() {
     const v = this.vanity, left = Math.max(1, v.want - v.found);
+    if (v.mode === 'dfa') { const d = v.dfa; return ['vanitydfa', d.atype, left, this.desiredDuty || 100, d.cut, d.rep, d.nstate, d.nsym, d.start, d.accept, d.cls, d.next].join(' '); }
     const wins = v.windows.map((w) => `${w.lo} ${w.hi}`).join(' ');
     if (v.type === 'p2wpkh') {
       return ['vanitybech', v.mode, left, this.desiredDuty || 100, v.windows.length, v.rows.length, wins, v.rows.map((r) => `${r.row} ${r.bit}`).join(' ')].filter((x) => x !== '').join(' ');

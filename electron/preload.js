@@ -85,7 +85,12 @@ if (native) contextBridge.exposeInMainWorld('puzzleboxNative', {
 // Vanity tab of the main window (app/src/vanity.js); the puzzle code never uses this.
 if (native) contextBridge.exposeInMainWorld('puzzleboxVanity', {
   info: () => ipcRenderer.invoke('vanity:info'),
-  start: (o) => ipcRenderer.invoke('vanity:start', { prefix: String(o.prefix || ''), suffix: String(o.suffix || ''), want: Number(o.want), ignoreCase: o.ignoreCase === true, type: o.type === 'p2wpkh' ? 'p2wpkh' : 'p2pkh' }),
+  start: (o) => ipcRenderer.invoke('vanity:start', {
+    kind: String(o.kind || 'ends'), type: o.type === 'p2wpkh' ? 'p2wpkh' : 'p2pkh', want: Number(o.want),
+    prefix: String(o.prefix || ''), suffix: String(o.suffix || ''), ignoreCase: o.ignoreCase === true,                  // starts / ends with
+    cls: String(o.cls || ''), except: Number(o.except), run: Number(o.run), char: String(o.char || ''),  // made only of, repeated
+    source: String(o.source || ''),                                                                      // regexp
+  }),
   stop: () => ipcRenderer.invoke('vanity:stop'),
   list: () => ipcRenderer.invoke('vanity:list'),
   openFolder: () => ipcRenderer.invoke('vanity:open-folder'),

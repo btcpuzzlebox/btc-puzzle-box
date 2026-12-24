@@ -12,7 +12,10 @@
 // bech32 (bc1q, see buildBechPlan): characters after "bc1q" are hash160 bits (5 each), so a prefix is one exact window;
 // the last 6 characters are the BIP173 checksum, which is affine over GF(2) in the hash160 bits, so every bit of a suffix
 // character is parity(hash160 & row) == bit: a few AND/popcount tests per key on the GPU.
-export const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+// The other kinds (made only of, repeated, regexp) are state machines from app/src/vanity-dfa.js (buildMachinePlan).
+import { B58, BECH32, CLASSES, ALPHABET, classMachine, repeatMachine, compileRegexp, machineOdds, pickCut, encodeMachine } from "./vanity-dfa.js";
+
+export { B58, BECH32 };   // the alphabets are defined with the state machines
 export const MAX_SUFFIX_CHARS = 7;       // 58^7 < 2^47: the worker's 16-bit Horner step stays within 64 bits
 export const MAX_PATTERN_CHARS = 11;     // prefix chars after the leading "1", plus suffix chars
 export const MAX_WANT = 1000;
@@ -71,7 +74,6 @@ export const suffixParams = (suffix) => ({ mod: pow(58n, suffix.length), res: nu
 export const hex40 = (n) => n.toString(16).padStart(40, "0");
 
 // ---------------------------------------------------------------- bech32 (P2WPKH, bc1q...)
-export const BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
 export const MAX_BECH_CHARS = 12;        // prefix + suffix characters; 5 rows per suffix character <= MAX_LIN (60)
 const GEN = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
 // The 39 characters after "bc1" ("q" + 32 data + 6 checksum) of the P2WPKH address of a 160-bit hash160 (BigInt).
@@ -123,9 +125,9 @@ const buildBechPlan = ({ prefix, suffix, want }) => {
   return plan;
 };
 
-// Everything the worker needs, or { error }. `prefix` may be typed with or without its leading "1" (or "bc1q").
-// type: "p2pkh" (1..., the default) or "p2wpkh" (bc1q...).
-export const buildPlan = ({ prefix = "", suffix = "", want = 1, ignoreCase = false, type = "p2pkh" } = {}) => {
+// Starts / ends with: everything the worker needs, or { error }. `prefix` may be typed with or without its leading "1"
+// (or "bc1q"). type: "p2pkh" (1..., the default) or "p2wpkh" (bc1q...).
+const buildEndsPlan = ({ prefix = "", suffix = "", want = 1, ignoreCase = false, type = "p2pkh" } = {}) => {
   if (type === "p2wpkh") return buildBechPlan({ prefix: String(prefix).trim(), suffix: String(suffix).trim(), want });
   if (type !== "p2pkh") return { error: "Unknown address type." };
   ignoreCase = !!ignoreCase;
@@ -163,6 +165,55 @@ export const buildPlan = ({ prefix = "", suffix = "", want = 1, ignoreCase = fal
   return plan;
 };
 
+export const MAX_RUN = 20;
+export const MAX_EXCEPT = 40;
+// Cost per key relative to a prefix search, measured as app/src/vanity-dfa.js COST was: a 1... suffix alone needs the
+// double SHA-256 of every key, a bc1q one a few parity tests; with a prefix the suffix is tested only inside the window.
+const ENDS_COST = { p2pkh: { 1: 1, 2: 2.06 }, p2wpkh: { 1: 1, 3: 1.04 } };
+// Made only of, repeated, regexp: the machine for the worker's `vanitydfa` (plan.dfa), the odds, and the speed
+// relative to a prefix search (plan.speed). The pattern itself (plan.pattern) is what app/src/vanity-check.js checks.
+const buildMachinePlan = (wish) => {
+  const type = wish.type === undefined ? "p2pkh" : wish.type;
+  if (type !== "p2pkh" && type !== "p2wpkh") return { error: "Unknown address type." };
+  const bech = type === "p2wpkh", want = wish.want === undefined ? 1 : wish.want;
+  if (!Number.isInteger(want) || want < 1 || want > MAX_WANT) return { error: `Number of addresses must be 1 to ${MAX_WANT}.` };
+  let pattern, m;
+  if (wish.kind === "only") {
+    const cls = wish.cls, except = wish.except === undefined ? 0 : wish.except;
+    if (!Object.hasOwn(CLASSES, cls)) return { error: "Pick what the address is made of." };
+    if (bech && cls === "capitals") return { error: "bc1q addresses have no capital letters." };
+    if (!Number.isInteger(except) || except < 0 || except > MAX_EXCEPT) return { error: `Others allowed must be 0 to ${MAX_EXCEPT}.` };
+    pattern = { kind: "only", type, cls, except }; m = classMachine(type, cls, except);
+  } else if (wish.kind === "repeat") {
+    const run = wish.run === undefined ? 8 : wish.run, ch = String(wish.char || "").trim(), char = bech ? ch.toLowerCase() : ch;
+    if (!Number.isInteger(run) || run < 2 || run > MAX_RUN) return { error: `Times in a row must be 2 to ${MAX_RUN}.` };
+    if ([...char].length > 1) return { error: "Enter one character, or leave it empty for any character." };
+    if (char && !ALPHABET[type].includes(char)) return { error: `"${char}" cannot appear in a ${bech ? "bc1q" : "Bitcoin"} address.` };
+    pattern = { kind: "repeat", type, run, char }; m = repeatMachine(type, run, char);
+  } else if (wish.kind === "regexp") {
+    const source = String(wish.source || "").trim(), ignoreCase = !bech && wish.ignoreCase === true;
+    const r = compileRegexp(source, { type, ignoreCase });
+    if (r.error) return { error: r.error };
+    pattern = { kind: "regexp", type, source, ignoreCase }; m = r.machine;
+  } else return { error: "Unknown kind of pattern." };
+  const probability = machineOdds(m);
+  if (!(probability > 0)) return { error: `No ${bech ? "bc1q" : "1..."} address can match this pattern.` };
+  const { cut, cost } = pickCut(m);
+  return { kind: pattern.kind, type, want, pattern, mode: "dfa", dfa: encodeMachine(m, cut), speed: 1 / cost,
+           probability, expectedKeys: 1 / probability };
+};
+
+// Everything the worker needs, or { error }. wish.kind: "ends" (the default: prefix / suffix, see buildEndsPlan),
+// "only" (cls, except), "repeat" (run, char) or "regexp" (source, ignoreCase); wish.type and wish.want for all.
+export const buildPlan = (wish = {}) => {
+  const kind = wish.kind === undefined ? "ends" : wish.kind;
+  if (kind !== "ends") return buildMachinePlan(wish);
+  const plan = buildEndsPlan(wish);
+  if (plan.error) return plan;
+  return { kind: "ends", ...plan, speed: 1 / ENDS_COST[plan.type][plan.mode],
+           pattern: { kind: "ends", type: plan.type, prefix: plan.prefix, suffix: plan.suffix, ignoreCase: plan.ignoreCase } };
+};
+
 // Time to find ONE address, given a key rate (keys/s): the expected value and the chance-based figures.
 export const estimate = (plan, keysPerSecond) => {
   const rate = keysPerSecond > 0 ? keysPerSecond : 4e8;
@@ -179,10 +230,3 @@ export const fmtDuration = (s) => {
   return "under a second";
 };
 
-// Final, exact check of a finished address against what was asked for.
-export const addressMatches = (addr, prefix, suffix, ignoreCase = false) => {
-  if (prefix && prefix !== "1" && !prefix.startsWith("1") && !prefix.startsWith("bc1q")) prefix = "1" + prefix;
-  if (typeof addr !== "string") return false;
-  if (ignoreCase) return addr.toLowerCase().startsWith((prefix || "").toLowerCase()) && addr.toLowerCase().endsWith((suffix || "").toLowerCase());
-  return addr.startsWith(prefix || "") && addr.endsWith(suffix || "");
-};

@@ -1601,5 +1601,147 @@
     "a": "bc1qnnea3ayeycu9j55egg8demw5l2vz444l8euerz"
    }
   ]
- }
+ },
+ "odds": [
+  {
+   "kind": "only",
+   "type": "p2pkh",
+   "cls": "letters",
+   "except": 0,
+   "p": 0.0029565453945510833
+  },
+  {
+   "kind": "only",
+   "type": "p2pkh",
+   "cls": "capitals",
+   "except": 0,
+   "p": 3.615457287364305e-13
+  },
+  {
+   "kind": "only",
+   "type": "p2pkh",
+   "cls": "small",
+   "except": 0,
+   "p": 8.636168555094445e-14
+  },
+  {
+   "kind": "only",
+   "type": "p2pkh",
+   "cls": "digits",
+   "except": 0,
+   "p": 4.9231565275449405e-27
+  },
+  {
+   "kind": "only",
+   "type": "p2pkh",
+   "cls": "digits",
+   "except": 9,
+   "p": 6.927029844165012e-13
+  },
+  {
+   "kind": "only",
+   "type": "p2pkh",
+   "cls": "letters",
+   "except": 3,
+   "p": 0.1977489348189749
+  },
+  {
+   "kind": "only",
+   "type": "p2pkh",
+   "cls": "capitals",
+   "except": 12,
+   "p": 0.010166835858945806
+  },
+  {
+   "kind": "only",
+   "type": "p2wpkh",
+   "cls": "letters",
+   "except": 0,
+   "p": 3.547795614246592e-06
+  },
+  {
+   "kind": "only",
+   "type": "p2wpkh",
+   "cls": "digits",
+   "except": 6,
+   "p": 9.616705672329877e-13
+  },
+  {
+   "kind": "only",
+   "type": "p2wpkh",
+   "cls": "small",
+   "except": 2,
+   "p": 0.000438196351311236
+  },
+  {
+   "kind": "only",
+   "type": "p2wpkh",
+   "cls": "digits",
+   "except": 0,
+   "p": 1.1628298791800049e-21
+  },
+  {
+   "kind": "repeat",
+   "type": "p2pkh",
+   "run": 5,
+   "char": "",
+   "p": 2.5149510320829e-06
+  },
+  {
+   "kind": "repeat",
+   "type": "p2pkh",
+   "run": 8,
+   "char": "",
+   "p": 1.155450892999437e-11
+  },
+  {
+   "kind": "repeat",
+   "type": "p2pkh",
+   "run": 9,
+   "char": "",
+   "p": 1.9154165071620412e-13
+  },
+  {
+   "kind": "repeat",
+   "type": "p2pkh",
+   "run": 4,
+   "char": "z",
+   "p": 2.518671235388838e-06
+  },
+  {
+   "kind": "repeat",
+   "type": "p2pkh",
+   "run": 3,
+   "char": "1",
+   "p": 0.0001511706481241348
+  },
+  {
+   "kind": "repeat",
+   "type": "p2pkh",
+   "run": 2,
+   "char": "1",
+   "p": 0.009037644359815624
+  },
+  {
+   "kind": "repeat",
+   "type": "p2wpkh",
+   "run": 6,
+   "char": "",
+   "p": 9.536740006042208e-07
+  },
+  {
+   "kind": "repeat",
+   "type": "p2wpkh",
+   "run": 9,
+   "char": "",
+   "p": 2.6460611479526284e-11
+  },
+  {
+   "kind": "repeat",
+   "type": "p2wpkh",
+   "run": 4,
+   "char": "q",
+   "p": 3.2364924393496465e-05
+  }
+ ]
 }

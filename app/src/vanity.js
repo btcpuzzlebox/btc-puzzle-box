@@ -1,12 +1,18 @@
 // Vanity tab of the main window. All work happens in the native worker; this panel takes the wish, shows the estimate,
 // drives Start/Stop and lists the keys (which the app has already saved to files).
 import { buildPlan, estimate, fmtDuration } from "./vanity-pattern.js";
+import { describePattern, matchSpans, parsePattern } from "./vanity-check.js";
 import { markRunning } from "./tabs.js";
 import { noteFact } from "./achievements.js";
 
 const api = typeof window !== "undefined" ? window.puzzleboxVanity : undefined;
 const $ = (id) => document.getElementById(id);
-const RATE_KEY = "puzzlebox.vanity.rate";
+// Keys/s of a prefix search: the last search's speed over its plan's `speed` (each plan says how fast it runs against a
+// prefix search), so one measured number estimates every kind of pattern.
+const RATE_KEY = "puzzlebox.vanity.prefixRate";
+// Each address found costs the worker a fresh base (one address per base), time its 15 s rate window counts as searching:
+// the speed is kept only after a stretch with none found, or an easy pattern would keep a fraction of the real speed.
+const RATE_QUIET_MS = 20000;
 const DEFAULT_RATE = 4e8;     // typical for a laptop RTX 4050 until this machine has been measured
 
 const store = {
@@ -26,40 +32,77 @@ const fmtRate = (r) => (r > 0 ? `${(r / 1e6).toFixed(0)} Mkeys/s` : "–");
 const fmtOdds = (p) => `1 in ${fmtBig(1 / p)}`;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 
-const state = { phase: "idle", plan: null, startedAt: 0, total: 0, rate: 0, found: 0, timer: null, puzzleBusy: false, ready: false };
+const state = { phase: "idle", plan: null, startedAt: 0, total: 0, rate: 0, found: 0, foundAt: 0, timer: null, puzzleBusy: false, ready: false };
 
 // ---------------------------------------------------------------- the wish and its estimate
+// Each kind's own fields; the address type, How many and ignore-case (ends and regexp) are shared.
+const FIELDS = { ends: ["prefix", "suffix"], only: ["only-cls", "only-except"], repeat: ["rep-run", "rep-char"], regexp: ["regexp"] };
+const KINDS = Object.keys(FIELDS);
+const KIND_INPUTS = [...KINDS.map((k) => `kind-${k}`), ...FIELDS.only, ...FIELDS.repeat, ...FIELDS.regexp];   // prefix, suffix: below
+// What each class can use, in words: 0, O, I and l look alike on the screen.
+const CLASS_CHARS = {
+  p2pkh: { digits: "digits are 1 to 9, base58 has no zero", letters: "base58 has no capital I or O and no small L", capitals: "base58 has no I or O", small: "base58 has no small L" },
+  p2wpkh: { digits: "digits are 0 and 2 to 9, bech32 has no 1", letters: "bech32 has no b, i or o", small: "bech32 has no b, i or o" },
+};
+const KIND_HELP = {
+  only: (b32, w) => `Counted after the ${b32 ? "bc1q" : "1"} at the start${CLASS_CHARS[w.type][w.cls] ? `: ${CLASS_CHARS[w.type][w.cls]}` : ""}. ` +
+    "Each other character allowed makes it much easier.",
+  repeat: (b32) => `Anywhere after the ${b32 ? "bc1q" : "1"} at the start. Leave the character empty for any one, such as 77777777 or ${b32 ? "qqqqqqqq" : "zzzzzzzz"}.`,
+  regexp: (b32) => `Tested on the whole address, with its ${b32 ? "bc1q" : "1"} at the start${b32 ? " (bc1q addresses have one case)" : ""}.`,
+};
+const EASIER = { ends: "Try a shorter pattern.", only: "Allow more other characters.", repeat: "Try fewer times in a row.", regexp: "Try a shorter or looser expression." };
 const readType = () => ($("type-p2wpkh").checked ? "p2wpkh" : "p2pkh");
+const readKind = () => KINDS.find((k) => $(`kind-${k}`).checked) || "ends";
 const readWish = () => {
   const type = readType();
-  return { type, prefix: $("prefix").value.trim(), suffix: $("suffix").value.trim(), want: Number($("want").value), ignoreCase: type === "p2pkh" && $("ignore-case").checked };
+  return { type, kind: readKind(), prefix: $("prefix").value.trim(), suffix: $("suffix").value.trim(), want: Number($("want").value), ignoreCase: type === "p2pkh" && $("ignore-case").checked,
+           cls: $("only-cls").value, except: Number($("only-except").value), run: Number($("rep-run").value), char: $("rep-char").value.trim(), source: $("regexp").value.trim() };
 };
 
+// A long regular expression takes a tenth of a second to compile, so the regexp field waits for a pause in typing.
+let wishTimer = 0;
+const renderSoon = () => { clearTimeout(wishTimer); wishTimer = setTimeout(renderWish, 150); };
+
 function renderWish() {
-  const w = readWish();
-  const empty = !w.prefix && !w.suffix;
+  clearTimeout(wishTimer); wishTimer = 0;
+  const w = readWish(), b32 = w.type === "p2wpkh", fixed = b32 ? "bc1q" : "1";
+  const empty = w.kind === "ends" ? !w.prefix && !w.suffix : w.kind === "regexp" && !w.source;
   const plan = empty ? null : buildPlan(w);
   const err = plan && plan.error ? plan.error : "";
   $("pattern-error").hidden = !err; $("pattern-error").textContent = err;
-  for (const id of ["prefix", "suffix"]) $(id).setAttribute("aria-invalid", err ? "true" : "false");
-  const b32 = w.type === "p2wpkh";
-  $("fixed").textContent = b32 ? "bc1q" : "1";
-  $("chars-help").hidden = b32; $("chars-help-b32").hidden = !b32;
+  for (const k of KINDS) {
+    $(`k-${k}`).hidden = k !== w.kind;
+    for (const id of FIELDS[k]) $(id).setAttribute("aria-invalid", err && k === w.kind ? "true" : "false");
+  }
+  $("fixed").textContent = fixed;
+  $("cls-capitals").disabled = b32;   // bech32 has one case
+  $("ignore-case").closest("label").hidden = w.kind === "only" || w.kind === "repeat";
   $("ignore-case").closest("label").classList.toggle("is-off", b32);
-  $("preview").textContent = b32 ? `bc1q${w.prefix.toLowerCase().replace(/^bc1q/, "")}…${w.suffix.toLowerCase()}` : `1${w.prefix.replace(/^1/, "")}…${w.suffix}`;
+  $("chars-box").hidden = w.kind !== "ends"; $("chars-help").hidden = b32; $("chars-help-b32").hidden = !b32;
+  $("regexp-box").hidden = w.kind !== "regexp";
+  $("kind-help").hidden = !KIND_HELP[w.kind]; $("kind-help").textContent = KIND_HELP[w.kind] ? KIND_HELP[w.kind](b32, w) : "";
   const good = plan && !plan.error ? plan : null;
+  if (w.kind === "ends") {
+    $("preview-label").textContent = "Looks like:"; $("preview-what").textContent = "";
+    $("preview").textContent = b32 ? `bc1q${w.prefix.toLowerCase().replace(/^bc1q/, "")}…${w.suffix.toLowerCase()}` : `1${w.prefix.replace(/^1/, "")}…${w.suffix}`;
+  } else {
+    $("preview-label").textContent = "Looks for:"; $("preview").textContent = `${fixed}…`;
+    $("preview-what").textContent = good ? describePattern(good.pattern) : "";
+  }
+  $("est-empty").textContent = `Enter ${w.kind === "regexp" ? "a regular expression" : "a prefix or suffix"} to see how long it takes.`;
   $("est-empty").hidden = !!good || !!err; $("est").hidden = !good;
   if (good) {
-    const rate = measuredRate || DEFAULT_RATE, e = estimate(good, rate);
+    const prefixRate = measuredRate || DEFAULT_RATE, rate = prefixRate * good.speed, e = estimate(good, rate);
+    const where = measuredRate ? "measured here" : "a typical laptop GPU until your first run";
     $("est-odds").textContent = fmtOdds(good.probability);
     $("est-median").textContent = fmtDuration(e.median);
     $("est-p90").textContent = fmtDuration(e.p90);
-    $("est-note").textContent = `At ${fmtRate(rate)}, ${measuredRate ? "measured here" : "a typical laptop GPU until your first run"}. ` +
-      `Each extra character: about ${b32 ? 32 : 58}× longer${w.ignoreCase ? " (half that per letter, case ignored)" : ""}. A chance, not a promise.` +
-      (good.mode === 2 ? " Suffix only is a little slower." : "");
+    $("est-note").textContent = (good.speed > 0.95 ? `At ${fmtRate(rate)}, ${where}. `
+      : `At ${fmtRate(rate)}: this pattern takes more work per key, ${Math.round(good.speed * 100)}% of the ${fmtRate(prefixRate)} of a prefix search (${where}). `) +
+      (w.kind === "ends" ? `Each extra character: about ${b32 ? 32 : 58}× longer${w.ignoreCase ? " (half that per letter, case ignored)" : ""}. ` : "") + "A chance, not a promise.";
     const hours = e.median / 3600;
     $("est-warn").hidden = hours < 24;
-    if (hours >= 24) $("est-warn").textContent = hours > 24 * 365 ? "This would take years. Try a shorter pattern." : "This is a long search (days). You can leave it running in the background.";
+    if (hours >= 24) $("est-warn").textContent = hours > 24 * 365 ? `This would take years. ${EASIER[w.kind]}` : "This is a long search (days). You can leave it running in the background.";
   }
   state.plan = good;
   syncButtons();
@@ -82,6 +125,7 @@ function syncButtons() {
   for (const id of ["prefix", "suffix", "want", "type-p2pkh", "type-p2wpkh"]) $(id).disabled = running;
   $("ignore-case").disabled = running || readType() === "p2wpkh";   // bech32 has one case
   $("busy-puzzle").hidden = !state.puzzleBusy;
+  for (const id of KIND_INPUTS) $(id).disabled = running;
   markRunning("vanity", running);
 }
 const say = (t, bad = false) => { const m = $("message"); m.textContent = t; m.style.color = bad ? "var(--fail)" : ""; };
@@ -112,17 +156,17 @@ const listEl = $("found-list");
 function renderEntry(e, isNew) {
   const li = el("li", "v-item" + (isNew ? " is-new" : ""));
   const a = el("div", "v-addr");
-  const pre = e.prefix || "", suf = e.suffix || "";
-  a.textContent = e.addr;   // plain text; the highlighted pattern is added below as text nodes
-  if (pre || suf) {
-    a.textContent = "";
-    const same = (a, b) => (e.ignoreCase ? a.toLowerCase() === b.toLowerCase() : a === b);
-    const p = pre && same(e.addr.slice(0, pre.length), pre) ? pre.length : 0, s = suf && same(e.addr.slice(e.addr.length - suf.length), suf) ? suf.length : 0;
-    if (p) a.append(el("mark", "", e.addr.slice(0, p)));
-    a.append(document.createTextNode(e.addr.slice(p, e.addr.length - s)));
-    if (s) a.append(el("mark", "", e.addr.slice(e.addr.length - s)));
+  // text nodes only; the marks are where the pattern (app/src/vanity-check.js) matched this address
+  let at = 0;
+  for (const s of e.pattern ? matchSpans(e.addr, e.pattern) : []) {
+    if (s.at < at) continue;
+    a.append(document.createTextNode(e.addr.slice(at, s.at)), el(s.what === "match" ? "mark" : "span", s.what === "match" ? "" : "v-other", e.addr.slice(s.at, s.at + s.len)));
+    at = s.at + s.len;
   }
+  a.append(document.createTextNode(e.addr.slice(at)));
   li.append(a);
+  const what = e.pattern ? describePattern(e.pattern) : "";
+  if (what) li.append(el("div", "v-what", what[0].toUpperCase() + what.slice(1)));
   const row = el("div", "v-row");
   const key = el("div", "v-key", "Private key hidden");
   let shown = false;
@@ -161,10 +205,7 @@ async function loadSaved() {
   try {
     const items = await api.list();
     listEl.textContent = "";
-    for (const it of [...items].reverse()) {
-      const m = /prefix=(\S*) suffix=(\S*)( ignore-case=yes)?/.exec(it.pattern || "");   // a " type=p2wpkh" may follow
-      addEntry({ addr: it.addr, wif: it.wif, file: it.file, prefix: m && m[1] !== "-" ? m[1] : "", suffix: m && m[2] !== "-" ? m[2] : "", ignoreCase: !!(m && m[3]) }, false);
-    }
+    for (const it of [...items].reverse()) addEntry({ addr: it.addr, wif: it.wif, file: it.file, pattern: parsePattern(it.pattern) }, false);
     $("found-empty").hidden = items.length > 0;
   } catch { /* no saved list available */ }
 }
@@ -174,14 +215,16 @@ function onEvent(m) {
   switch (m.ev) {
     case "progress":
       if (m.kind !== "vanity") break;
+      if (Number(m.found) > state.found) state.foundAt = Date.now();
       state.total = Number(m.total) || 0; state.rate = Number(m.rate) || 0; state.found = Number(m.found) || state.found;
-      if (state.rate > 0) { measuredRate = state.rate; store.set(RATE_KEY, String(Math.round(state.rate))); }
+      // as a prefix search's speed; not known when the page came back to a search that was already running
+      if (state.rate > 0 && state.runPlan && state.runPlan.speed > 0 && Date.now() - state.foundAt > RATE_QUIET_MS) { measuredRate = state.rate / state.runPlan.speed; store.set(RATE_KEY, String(Math.round(measuredRate))); }
       tick();
       break;
     case "vfound":
-      state.found = m.n;
+      state.found = m.n; state.foundAt = Date.now();
       noteFact({ vanityFound: m.n });
-      addEntry({ addr: m.addr, wif: m.wif, file: m.file, fileError: m.fileError, prefix: state.runPlan && state.runPlan.prefix, suffix: state.runPlan && state.runPlan.suffix, ignoreCase: state.runPlan && state.runPlan.ignoreCase }, true);
+      addEntry({ addr: m.addr, wif: m.wif, file: m.file, fileError: m.fileError, pattern: parsePattern(m.pattern) }, true);
       say(`Found ${m.addr}${m.file ? " (key saved to a file)" : ""}.`);
       tick();
       break;
@@ -204,6 +247,7 @@ function onEvent(m) {
 }
 
 async function start() {
+  if (wishTimer) renderWish();   // typing in the regexp field just now
   if (!state.plan) return;
   const w = readWish();
   state.phase = "starting"; syncButtons(); say("Starting…");
@@ -246,6 +290,8 @@ async function stopPuzzle() {
 
 // ---------------------------------------------------------------- boot
 async function boot() {
+  for (const id of KIND_INPUTS) if (id !== "regexp") $(id).addEventListener("input", renderWish);
+  $("regexp").addEventListener("input", renderSoon);
   for (const id of ["prefix", "suffix", "want", "ignore-case", "type-p2pkh", "type-p2wpkh"]) $(id).addEventListener("input", renderWish);
   // Start and Stop share one place: the second click of a double-click, or a held Enter, would land on the other one.
   // (button.click() from code has detail 0.)

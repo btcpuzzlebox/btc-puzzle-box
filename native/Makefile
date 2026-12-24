@@ -42,7 +42,7 @@ U128DEF = $(if $(filter struct,$(U128)),-DPUZZLEBOX_U128_STRUCT)
 # CPU build only: SHA_NI=0 / MULX=0 leave out the SHA-NI or MULX/ADX path (build/puzzlebox-cpu then never picks it), for an A/B --bench
 CPUDEFS = $(foreach v,SHA_NI MULX,$(if $($(v)),$(if $(filter 0 1,$($(v))),-DKP_$(v)=$($(v)),$(error $(v)=$($(v)): give 0 or 1))))
 CPUFLAGS = -O2 -std=c++17 -DPUZZLEBOX_CPU -DBATCH_HALF=$(HALF) $(ABDEFS) $(CPUDEFS) -pthread -w -x c++ $(U128DEF)
-SRC = src/worker.cu src/kernels.h src/kangaroo.h src/fe.h src/kat.h src/vkat.h src/lowkat.h src/bkat.h
+SRC = src/worker.cu src/kernels.h src/kangaroo.h src/fe.h src/dfa.h src/kat.h src/vkat.h src/lowkat.h src/bkat.h src/dkat.h
 # sanitize: this machine's GPU generation (nvidia-smi), unless ARCH is given; -lineinfo puts file:line in the reports
 SANARCH = $(or $(ARCH),$(shell nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -1 | tr -d '. '))
 SANFLAGS = -O3 -std=c++17 -lineinfo -DBATCH_HALF=$(HALF) $(ABDEFS) -gencode arch=compute_$(SANARCH),code=sm_$(SANARCH) \

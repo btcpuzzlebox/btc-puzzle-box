@@ -143,6 +143,56 @@ for bad, why in [(f"vanitybech 2 1 100 0 1 {R0}", 'mode 2 is not bech32'), (f"va
                  (f"vanitybech 3 1 100 0 2 {R0}", 'missing row'), (f"vanitybech 1 1 100 1 0 {2**150:040x} {0:040x}", 'inverted window'),
                  (f"vanitybech 3 0 100 0 1 {R0}", 'want 0')]:
     w.send(bad); e = w.wait('error', 5); ok('bad vanity' in e['msg'], f'vanitybech rejected: {why}')
+# ---- pattern machines through `vanitydfa` (src/dfa.h). The machines are written here, apart from app/src/vanity-dfa.js,
+# and every address found is checked by the Python references.
+from vanity_ref import ALPHA
+def dfa(atype, want, cut, rep, n, nsym, start, accept, cls, nxt, duty=100):
+    w.send(f"vanitydfa {atype} {want} {duty} {cut} {rep} {n} {nsym} {start} {''.join(map(str, accept))} {cls} {''.join(f'{x:02x}' for x in nxt)}")
+def only_machine(alpha, inside, k):   # at most k characters after the fixed start outside `inside`; state = how many so far
+    nxt = [t for e in range(k + 2) for t in (e, min(e + 1, k + 1))]
+    return k + 2, 2, 0, [1] * (k + 1) + [0], ''.join('00' if ch in inside else '01' for ch in alpha), nxt
+def run_machine(run):                 # `run` equal characters in a row (rep mode: symbol 1 = same as the one before)
+    nxt = [t for r in range(run + 1) for t in ((run, run) if r == run else (1, r + 1) if r else (1, 1))]
+    return run + 1, 2, 0, [0] * run + [1], '-', nxt
+outside = lambda a, inside: sum(1 for ch in a if ch not in inside)
+has_run = lambda a, run: any(len(set(a[i:i + run])) == 1 for i in range(len(a) - run + 1))
+LETTERS = ''.join(ch for ch in ALPHA if ch.isalpha())
+for cut in (0, 7, 8):
+    dfa(0, 2, cut, 0, *only_machine(ALPHA, LETTERS, 1))
+    hits = collect(2); st = w.wait('stopped', 20)
+    ok(all(address_of_key(int(h['priv'], 16)) == h['addr'] and outside(h['addr'][1:], LETTERS) <= 1 for h in hits) and st['found'] == 2,
+       f"pattern: letters with at most 1 other, early stop after all but {cut} digits ({[h['addr'] for h in hits]})")
+dfa(0, 2, 7, 1, *run_machine(3))
+hits = collect(2); w.wait('stopped', 20)
+ok(all(address_of_key(int(h['priv'], 16)) == h['addr'] and has_run(h['addr'][1:], 3) for h in hits), f"pattern: 3 in a row ({[h['addr'] for h in hits]})")
+BDIG = ''.join(ch for ch in B.CHARSET if ch.isdigit())
+for cut in (0, 6):
+    dfa(1, 2, cut, 0, *only_machine(B.CHARSET, B.CHARSET.translate({ord(d): None for d in BDIG}), 6))
+    hits = collect(2); w.wait('stopped', 20)
+    ok(all(B.address_of_key(int(h['priv'], 16)) == h['addr'] and outside(h['addr'][4:], BDIG) >= 32 for h in hits),
+       f"pattern: bc1q with at most 6 digits, cut {cut} ({[h['addr'] for h in hits]})")
+dfa(1, 2, 0, 1, *run_machine(4))
+hits = collect(2); w.wait('stopped', 20)
+ok(all(B.address_of_key(int(h['priv'], 16)) == h['addr'] and has_run(h['addr'][4:], 4) for h in hits), f"pattern: bc1q, 4 in a row ({[h['addr'] for h in hits]})")
+CAPS = ''.join(ch for ch in ALPHA if ch.isupper())
+dfa(0, 1, 8, 0, *only_machine(ALPHA, CAPS, 0))
+p = w.wait('progress', 30); ok(p.get('kind') == 'vanity' and int(p['total']) > 0, 'a long pattern search reports progress')
+w.send('stop'); s = w.wait('stopped', 20); ok(s['reason'] == 'stop', 'and stops on request')
+G = only_machine(ALPHA, LETTERS, 1)
+def line(atype=0, want=1, duty=100, cut=8, rep=0, n=G[0], nsym=G[1], start=0, acc=None, cls=G[4], nxt=None, extra=''):
+    acc = ''.join(map(str, G[3])) if acc is None else acc
+    nxt = ''.join(f'{x:02x}' for x in G[5]) if nxt is None else nxt
+    return f"vanitydfa {atype} {want} {duty} {cut} {rep} {n} {nsym} {start} {acc} {cls} {nxt}{extra}"
+w.send(line(want=1, cut=0)); collect(1); w.wait('stopped', 20)   # the line builder itself makes a good command
+for bad, why in [(line(atype=2), 'address type 2'), (line(cut=6), 'cut 6 on a 1... address'), (line(atype=1, cls='00' * 32, cut=7), 'cut 7 on bc1q'),
+                 (line(atype=1, cut=6), 'a 58-character class on bc1q'), (line(rep=1), 'rep with classes'), (line(cls='-'), 'no classes without rep'),
+                 (line(rep=1, cls='-', nsym=3, nxt='00' * 9), 'rep with 3 symbols'), (line(n=0, acc='', nxt=''), 'no states'),
+                 (line(n=257, acc='0' * 257, nxt='00' * 514), 'too many states'), (line(start=3), 'start past the states'),
+                 (line(acc='11'), 'accept too short'), (line(acc='120'), 'accept not 0/1'), (line(cls=G[4][:-2]), 'classes too short'),
+                 (line(cls=G[4][:-2] + '02'), 'class past the symbols'), (line(nxt=''.join(f'{x:02x}' for x in G[5][:-1])), 'next table too short'),
+                 (line(nxt=''.join(f'{x:02x}' for x in G[5][:-1]) + '04'), 'next state past the states'), (line(nxt='zz' * 6), 'next not hex'),
+                 (line(extra=' 7'), 'trailing junk'), (line(want=0), 'want 0'), (line(want=1001), 'want too big'), (line(duty=0), 'duty 0')]:
+    w.send(bad); e = w.wait('error', 5); ok('bad vanity' in e['msg'], f'vanitydfa rejected: {why}')
 # the puzzle search still finds its key after vanity sessions (the base offset is reset to zero)
 w.send(f"start {key-5000:x} {key+5000:x} {pkh} 100"); h = w.wait('hit', 60); ok(int(h['priv'], 16) == key, 'puzzle search unaffected after vanity sessions')
 w.wait('stopped', 10)

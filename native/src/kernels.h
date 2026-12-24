@@ -64,6 +64,9 @@ struct CcRec { u32 bits, tid; u64 off; };
 #define CC_OFF 255     // cc_min that no key can reach (160 bits at most): the closest call is off
 
 KP_CONST SearchConsts c_consts;
+// Only now: a constant declared before c_consts would move it in constant memory, and with it the machine code of the
+// puzzle kernels (same PTX, different offsets and scheduling).
+#include "dfa.h"
 
 #ifdef __CUDA_ARCH__   // (the host pass of a CUDA build counts like the CPU build: kangaroo.h walks on the host too)
 #define kp_atomic_add(p, v) atomicAdd((p), (v))
@@ -117,7 +120,7 @@ KP_HD KP_INLINE bool vanity_match(const SearchConsts& c, int mode, const u32 h[5
 // a cheap test of the top word against cc_min then decides whether it is worth counting the matching bits (a hit already
 // passed it: all 160 bits match). Without KP_CLOSEST, hash160_pub_match stops early when word 2 cannot match.
 // The closest call goes to the CcRec at hits[MAX_HITS]: atomicMax on the bit count, and the winner writes tid/off.
-// MODE 1/2/3: vanity address search, see vanity_match.
+// MODE 1/2/3: vanity address search, see vanity_match. MODE 4/5: pattern machines (1... / bc1q), see dfa.h.
 template <int MODE>
 KP_DEV KP_INLINE void check_key(u32 ltid, u64 off, const fe& x, const fe& y, HitRec* hits, u32* hit_count) {
   const u32 prefix = 2u + (u32)(y.v[0] & 1u);
@@ -141,7 +144,7 @@ KP_DEV KP_INLINE void check_key(u32 ltid, u64 off, const fe& x, const fe& y, Hit
       }
 #endif
     }
-    else match = vanity_match(c_consts, MODE, h);
+    else match = MODE == 4 ? dfa_match_p2pkh(h) : MODE == 5 ? dfa_match_bech(h) : vanity_match(c_consts, MODE, h);
   }
   if (match) {
     u32 i = kp_atomic_add(hit_count, 1u);

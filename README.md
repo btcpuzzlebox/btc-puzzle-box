@@ -115,8 +115,9 @@ shows it, and so does `btc-puzzle-box --show-found-key` (printed on Ubuntu; a di
 **If someone else solves your puzzle.** The app watches the address of the chosen puzzle. When its prize is being spent
 by someone else, it stops the search, tells you and offers the next open puzzle.
 
-**Vanity** tab: finds a Bitcoin address (`1…` or `bc1q…`) with your prefix or suffix on an NVIDIA GPU and saves each
-key to its own file; see [docs/VANITY.md](docs/VANITY.md).
+**Vanity** tab: finds a Bitcoin address (`1…` or `bc1q…`) with your prefix or suffix, made only of digits or letters,
+with a character repeated, or matching a regular expression, on an NVIDIA GPU, and saves each key to its own file; see
+[docs/VANITY.md](docs/VANITY.md).
 
 **Achievements** tab: 25 in all, 5 of them hidden, in tiers from Common to Mythic, with the earned ones listed first.
 They cover keys checked, time spent searching, closest calls, the claim drill, the benchmark and more. Kangaroo jumps

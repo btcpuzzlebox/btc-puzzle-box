@@ -5,6 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 const { NativeEngine } = require('../electron/native');
 const { setupVanity, saveVanityKey, listVanityKeys, verifyVanityHit, toWif } = require('../electron/vanity');
@@ -27,6 +28,10 @@ const trustedEvt = { senderFrame: { url: 'http://127.0.0.1:1/vanity.html' } };
 const mkIpc = () => { const h = {}; return { handle: (n, f) => { h[n] = f; }, call: (n, ...a) => h[n](trustedEvt, ...a), callAs: (n, e, ...a) => h[n](e, ...a), h }; };
 const loadAddr = () => import(require('node:url').pathToFileURL(path.join(ROOT, 'app/src/reference/address.js')).href);
 const loadPat = () => import(require('node:url').pathToFileURL(path.join(ROOT, 'app/src/vanity-pattern.js')).href);
+const loadChk = () => import(require('node:url').pathToFileURL(path.join(ROOT, 'app/src/vanity-check.js')).href);
+const loadDfa = () => import(require('node:url').pathToFileURL(path.join(ROOT, 'app/src/vanity-dfa.js')).href);
+// a plan as setupVanity keeps it: what verifyVanityHit checks an address against
+const ends = (prefix, suffix, type = 'p2pkh') => ({ type, pattern: { kind: 'ends', type, prefix, suffix, ignoreCase: false } });
 const hex64 = (n) => n.toString(16).padStart(64, '0');
 
 test('WIF of key 1 (compressed) is the published value', () => {
@@ -34,23 +39,30 @@ test('WIF of key 1 (compressed) is the published value', () => {
 });
 
 test('independent verification accepts a correct key and rejects every kind of wrong one', async () => {
-  const { privToAddress } = await loadAddr(), { addressMatches } = await loadPat();
-  const deps = { privToAddress, addressMatches };
+  const { privToAddress } = await loadAddr(), { matchesPattern } = await loadChk();
+  const deps = { privToAddress, matchesPattern };
   const A1 = '1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH';    // address of key 1 (compressed)
-  assert.equal((await verifyVanityHit({ priv: hex64(1n), addr: A1 }, { prefix: '1BgG', suffix: 'AMH' }, deps)).ok, true);
-  assert.equal((await verifyVanityHit({ priv: hex64(1n), addr: A1 }, { prefix: '1BgG', suffix: '' }, deps)).wif, 'KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn');
-  assert.match((await verifyVanityHit({ priv: hex64(1n), addr: A1 }, { prefix: '1Bit', suffix: '' }, deps)).why, /does not match the requested pattern/);
-  assert.match((await verifyVanityHit({ priv: hex64(1n), addr: A1 }, { prefix: '', suffix: 'xyz' }, deps)).why, /does not match/);
-  assert.match((await verifyVanityHit({ priv: hex64(2n), addr: A1 }, { prefix: '1BgG', suffix: '' }, deps)).why, /differs/);
-  assert.match((await verifyVanityHit({ priv: 'zz', addr: A1 }, { prefix: '1', suffix: '' }, deps)).why, /malformed/);
-  assert.match((await verifyVanityHit({ priv: hex64(0n), addr: A1 }, { prefix: '1', suffix: '' }, deps)).why, /range/);
+  assert.equal((await verifyVanityHit({ priv: hex64(1n), addr: A1 }, ends('1BgG', 'AMH'), deps)).ok, true);
+  assert.equal((await verifyVanityHit({ priv: hex64(1n), addr: A1 }, ends('1BgG', ''), deps)).wif, 'KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn');
+  assert.match((await verifyVanityHit({ priv: hex64(1n), addr: A1 }, ends('1Bit', ''), deps)).why, /does not match the requested pattern/);
+  assert.match((await verifyVanityHit({ priv: hex64(1n), addr: A1 }, ends('', 'xyz'), deps)).why, /does not match/);
+  assert.match((await verifyVanityHit({ priv: hex64(2n), addr: A1 }, ends('1BgG', ''), deps)).why, /differs/);
+  assert.match((await verifyVanityHit({ priv: 'zz', addr: A1 }, ends('1', ''), deps)).why, /malformed/);
+  assert.match((await verifyVanityHit({ priv: hex64(0n), addr: A1 }, ends('1', ''), deps)).why, /range/);
   const N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141n;
-  assert.match((await verifyVanityHit({ priv: hex64(N), addr: A1 }, { prefix: '1', suffix: '' }, deps)).why, /range/);
+  assert.match((await verifyVanityHit({ priv: hex64(N), addr: A1 }, ends('1', ''), deps)).why, /range/);
+  // the other kinds go through the same independent check (app/src/vanity-check.js)
+  const P = (pattern) => ({ type: 'p2pkh', pattern: { type: 'p2pkh', ...pattern } });
+  assert.equal((await verifyVanityHit({ priv: hex64(1n), addr: A1 }, P({ kind: 'only', cls: 'letters', except: 8 }), deps)).ok, true);   // 8 digits
+  assert.match((await verifyVanityHit({ priv: hex64(1n), addr: A1 }, P({ kind: 'only', cls: 'letters', except: 7 }), deps)).why, /does not match/);
+  assert.equal((await verifyVanityHit({ priv: hex64(1n), addr: A1 }, P({ kind: 'regexp', source: 'Dn7K', ignoreCase: false }), deps)).ok, true);
+  assert.match((await verifyVanityHit({ priv: hex64(1n), addr: A1 }, P({ kind: 'repeat', run: 3, char: '' }), deps)).why, /does not match/);
+  assert.match((await verifyVanityHit({ priv: hex64(1n), addr: A1 }, { type: 'p2pkh' }, deps)).why, /does not match/, 'a plan without a pattern matches nothing');
 });
 
 test('key files: private, never overwritten, listed newest first, junk ignored', () => {
   const dir = tmp(); const t = new Date('2026-01-01T00:00:00Z');
-  const rec = { addr: '1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH', privHex: hex64(1n), wif: toWif(hex64(1n)), prefix: '1Bg', suffix: '' };
+  const rec = { addr: '1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH', privHex: hex64(1n), wif: toWif(hex64(1n)), patternLine: 'prefix=1Bg suffix=-' };
   const f = saveVanityKey(dir, rec, t);
   assert.equal(fs.statSync(f).mode & 0o777, 0o600);
   assert.equal(fs.statSync(path.dirname(f)).mode & 0o777, 0o700);
@@ -215,19 +227,19 @@ test('end to end, ignoring case: any spelling counts, every key is verified and 
 // ---------------------------------------------------------------- bech32 (bc1q)
 const B1 = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';   // P2WPKH of key 1 (BIP173)
 test('bc1q: independent verification uses the bech32 reference encoder and rejects mismatches', async () => {
-  const { privToAddress, privToP2wpkhAddress } = await loadAddr(), { addressMatches } = await loadPat();
-  const deps = { privToAddress, privToP2wpkhAddress, addressMatches }, P = { type: 'p2wpkh', prefix: 'bc1qw50', suffix: 'f3t4' };
+  const { privToAddress, privToP2wpkhAddress } = await loadAddr(), { matchesPattern } = await loadChk();
+  const deps = { privToAddress, privToP2wpkhAddress, matchesPattern }, P = ends('bc1qw50', 'f3t4', 'p2wpkh');
   const ok = await verifyVanityHit({ priv: hex64(1n), addr: B1 }, P, deps);
   assert.equal(ok.ok, true); assert.equal(ok.wif, toWif(hex64(1n)));
   assert.match((await verifyVanityHit({ priv: hex64(1n), addr: '1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH' }, P, deps)).why, /differs/, 'a legacy address for a bc1q search is refused');
   assert.match((await verifyVanityHit({ priv: hex64(2n), addr: B1 }, P, deps)).why, /differs/);
-  assert.match((await verifyVanityHit({ priv: hex64(1n), addr: B1 }, { ...P, suffix: 'f3t5' }, deps)).why, /does not match/);
-  assert.match((await verifyVanityHit({ priv: hex64(1n), addr: B1 }, P, { privToAddress, addressMatches })).why, /no reference encoder/);
+  assert.match((await verifyVanityHit({ priv: hex64(1n), addr: B1 }, ends('bc1qw50', 'f3t5', 'p2wpkh'), deps)).why, /does not match/);
+  assert.match((await verifyVanityHit({ priv: hex64(1n), addr: B1 }, P, { privToAddress, matchesPattern })).why, /no reference encoder/);
 });
 
 test('bc1q key files say how to import a SegWit key, and are listed', () => {
   const dir = tmp(), wif = toWif(hex64(1n));
-  const f = saveVanityKey(dir, { addr: B1, privHex: hex64(1n), wif, prefix: 'bc1qw5', suffix: '', type: 'p2wpkh' }, new Date('2026-03-01T00:00:00Z'));
+  const f = saveVanityKey(dir, { addr: B1, privHex: hex64(1n), wif, patternLine: 'prefix=bc1qw5 suffix=- type=p2wpkh', type: 'p2wpkh' }, new Date('2026-03-01T00:00:00Z'));
   const t = fs.readFileSync(f, 'utf8');
   assert.match(t, /type=p2wpkh/); assert.ok(t.includes(`p2wpkh:${wif}`) && t.includes(`wpkh(${wif})`));
   assert.equal(fs.statSync(f).mode & 0o777, 0o600);
@@ -320,6 +332,87 @@ test('bc1q, real worker killed mid-search: restarted, resumed with what is left,
   assert.equal(sent.filter((m) => m.ev === 'reject').length, 0);
 });
 
+// ---------------------------------------------------------------- made only of, repeated, regexp (pattern machines)
+test('pattern engine lines (vanitydfa): validated as the worker does, resumed with what is left, rebuilt on a throttle change', async () => {
+  const { classMachine, encodeMachine, repeatMachine } = await loadDfa();
+  const d = encodeMachine(classMachine('p2pkh', 'letters', 1), 8), line = (left, duty) =>
+    `vanitydfa 0 ${left} ${duty} 8 0 ${d.nstate} ${d.nsym} ${d.start} ${d.accept} ${d.cls} ${d.next}`;
+  const e = new NativeEngine({ bin: 'x', log: () => {} });
+  e.startVanity({ type: 'p2pkh', mode: 'dfa', dfa: d, want: 3 }, 90);
+  assert.equal(e.desired, line(3, 90));
+  e._handle({ ev: 'vhit', priv: 'x', addr: 'y' });
+  assert.equal(e.desired, line(2, 90));
+  e.setThrottle(40);
+  assert.equal(e.desired, line(2, 40), 'the duty is rebuilt into the line, the next table never touched');
+  const r = encodeMachine(repeatMachine('p2wpkh', 4, ''), 6), e2 = new NativeEngine({ bin: 'x', log: () => {} });
+  e2.startVanity({ type: 'p2wpkh', mode: 'dfa', dfa: r, want: 1 }, 100);
+  assert.equal(e2.desired, `vanitydfa 1 1 100 6 1 ${r.nstate} 2 ${r.start} ${r.accept} - ${r.next}`);
+  const bads = [['no machine', undefined], ['address type 2', { atype: 2 }], ['cut 6 on a 1... address', { cut: 6 }], ['cut 7 on bc1q', { atype: 1, cut: 7 }],
+    ['58 classes on bc1q', { atype: 1, cut: 6 }], ['rep with classes', { rep: 1 }], ['no classes without rep', { cls: '-' }], ['no states', { nstate: 0 }],
+    ['257 states', { nstate: 257 }], ['start past the states', { start: d.nstate }], ['accept too short', { accept: d.accept.slice(1) }],
+    ['accept not 0/1', { accept: '2' + d.accept.slice(1) }], ['classes too short', { cls: d.cls.slice(2) }], ['class past the symbols', { cls: d.cls.slice(2) + '02' }],
+    ['classes not hex', { cls: 'zz' + d.cls.slice(2) }], ['next too short', { next: d.next.slice(2) }], ['next state past the states', { next: d.next.slice(2) + 'ff' }],
+    ['odd-length next', { next: d.next + '0' }], ['nsym 0', { nsym: 0 }], ['nsym above the alphabet', { nsym: 59 }], ['rep with 3 symbols', { rep: 1, cls: '-', nsym: 3 }]];
+  for (const [why, over] of bads) {
+    const plan = { type: 'p2pkh', mode: 'dfa', dfa: over === undefined ? undefined : { ...d, ...over }, want: 1 };
+    assert.throws(() => new NativeEngine({ bin: 'x', log: () => {} }).startVanity(plan), /invalid vanity parameters/, why);
+  }
+  for (const want of [0, 1001, 1.5]) assert.throws(() => new NativeEngine({ bin: 'x', log: () => {} }).startVanity({ type: 'p2pkh', mode: 'dfa', dfa: d, want }), /invalid vanity parameters/);
+});
+
+test('end to end with the real worker: made only of, repeated and regexp searches, each key checked and saved with its pattern', { skip: !have && 'build first' }, async (t) => {
+  const dir = tmp(), ipc = mkIpc(), sent = [], lines = [];
+  const eng = new NativeEngine({ bin: BIN, args: ARGS, log: () => {} });
+  t.after(() => eng.shutdown());   // also when an assertion fails: a live worker keeps the run open
+  await eng.start();
+  const write = eng._write.bind(eng); eng._write = (l) => { lines.push(l); return write(l); };
+  setupVanity({ ipcMain: ipc, engine: eng, appDir: ROOT, getVanityWebContents: () => ({ isDestroyed: () => false, send: (c, m) => sent.push(m) }), isTrustedUrl: () => true, userDataDir: dir });
+  await assert.rejects(ipc.call('vanity:start', { kind: 'only', cls: 'capitals', except: 0, type: 'p2wpkh', want: 1 }), /no capital letters/);
+  await assert.rejects(ipc.call('vanity:start', { kind: 'repeat', run: 1, want: 1 }), /2 to 20/);
+  await assert.rejects(ipc.call('vanity:start', { kind: 'regexp', source: '(ab', want: 1 }), /./);
+  await assert.rejects(ipc.call('vanity:start', { kind: 'other', want: 1 }), /Unknown kind/);
+  assert.equal(eng.kind, null);
+  const { matchesPattern, parsePattern } = await loadChk(), { privToAddress, privToP2wpkhAddress } = await loadAddr();
+  const cases = [[{ kind: 'only', cls: 'letters', except: 1, want: 2 }, 'kind=only class=letters except=1'],
+    [{ kind: 'repeat', run: 3, char: '', want: 1 }, 'kind=repeat run=3 char=any'],
+    [{ kind: 'regexp', source: '^1[a-z]{2}', want: 1 }, 'kind=regexp source="^1[a-z]{2}"'],
+    [{ kind: 'regexp', source: '^bc1q[02-9]{2}', type: 'p2wpkh', want: 1 }, 'kind=regexp type=p2wpkh source="^bc1q[02-9]{2}"']];
+  for (const [o, patternLine] of cases) {
+    sent.length = 0;
+    const done = once(eng, (m) => m.ev === 'stopped' && m.kind === 'vanity');
+    const r = await ipc.call('vanity:start', o);
+    assert.equal(r.kind, o.kind); assert.equal(lines.at(-1).startsWith(`vanitydfa ${o.type === 'p2wpkh' ? 1 : 0} ${o.want} `), true, lines.at(-1).slice(0, 40));
+    await done; await delivered(sent);
+    const found = sent.filter((m) => m.ev === 'vfound');
+    assert.equal(found.length, o.want, patternLine);
+    for (const m of found) {
+      assert.ok(matchesPattern(m.addr, r.pattern), `${m.addr} ${patternLine}`);
+      assert.equal(await (o.type === 'p2wpkh' ? privToP2wpkhAddress : privToAddress)(BigInt('0x' + m.priv)), m.addr);
+      assert.equal(m.pattern, patternLine);
+      assert.ok(fs.readFileSync(m.file, 'utf8').includes(`\npattern: ${patternLine}\n`), patternLine);
+    }
+    assert.equal(sent.filter((m) => m.ev === 'reject').length, 0);
+  }
+  const listed = await ipc.call('vanity:list');
+  assert.equal(listed.length, 5);
+  assert.deepEqual(new Set(listed.map((k) => parsePattern(k.pattern).kind)), new Set(['only', 'repeat', 'regexp']), 'every saved pattern line reads back');
+});
+
+test('a pattern hit the independent check refuses is discarded: no file, no count, the page is told', async () => {
+  const ipc = mkIpc(), sent = [], dir = tmp(), started = [];
+  const eng = Object.assign(new EventEmitter(), { kind: null, whenReady: async () => ({ gpu: 'test GPU', selftest: true }), startVanity: (p) => { started.push(p); eng.kind = 'vanity'; }, stopSearch() {} });
+  setupVanity({ ipcMain: ipc, engine: eng, appDir: ROOT, getVanityWebContents: () => ({ isDestroyed: () => false, send: (c, m) => sent.push(m) }), isTrustedUrl: () => true, userDataDir: dir });
+  await ipc.call('vanity:start', { kind: 'only', cls: 'digits', except: 0, want: 1 });
+  assert.equal(started[0].mode, 'dfa'); assert.equal(started[0].dfa.atype, 0);
+  // key 1 is a real key whose address is right, but 1BgG... is not made of digits: a worker fault must not get past
+  eng.emit('event', { ev: 'vhit', priv: hex64(1n), addr: '1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH' }, 'vanity');
+  eng.emit('event', { ev: 'stopped', kind: 'vanity', reason: 'stop' }, 'vanity');
+  await delivered(sent);
+  assert.deepEqual(sent.map((m) => m.ev), ['reject', 'stopped']);
+  assert.match(sent[0].msg, /does not match the requested pattern/);
+  assert.equal(fs.existsSync(path.join(dir, 'vanity-keys')), false, 'no key file');
+});
+
 test('a kangaroo search holds the GPU too: the vanity tab sees it as busy and cannot start over it', async () => {
   const ipc = mkIpc(), started = [];
   const eng = Object.assign(new EventEmitter(), { kind: 'kangaroo', whenReady: async () => ({ gpu: 'test GPU', selftest: true }), startVanity: (p) => started.push(p), stopSearch() {} });
@@ -336,7 +429,7 @@ test('a kangaroo search holds the GPU too: the vanity tab sees it as busy and ca
 test('a found key can be deleted: asked first, moved to the trash, only files of the keys folder', async () => {
   const { deleteVanityKey, saveVanityKey, keysDir } = require('../electron/vanity');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kp-vdel-'));
-  const f = saveVanityKey(dir, { addr: '1BoatSLRHtKNngkdXEeobR76b53LETtpyT', privHex: '1'.padStart(64, '0'), wif: 'KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn', prefix: '1Boat' });
+  const f = saveVanityKey(dir, { addr: '1BoatSLRHtKNngkdXEeobR76b53LETtpyT', privHex: '1'.padStart(64, '0'), wif: 'KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn', patternLine: 'prefix=1Boat suffix=-' });
   const trashed = [], asked = [];
   const deps = (answer) => ({ trashItem: async (x) => { trashed.push(x); fs.unlinkSync(x); }, confirmDelete: async (a) => { asked.push(a); return answer; } });
   assert.equal(await deleteVanityKey(dir, f, deps(false)), false, 'the user said no');
@@ -349,6 +442,20 @@ test('a found key can be deleted: asked first, moved to the trash, only files of
   for (const bad of [other, odd, path.join(keysDir(dir), '..', 'claim-key', 'claim-key.json'), '', null])
     await assert.rejects(deleteVanityKey(dir, bad, deps(true)), /not a vanity key file/, String(bad));
   assert.ok(fs.existsSync(other) && fs.existsSync(odd));
+});
+
+test('the bridge passes every field of a vanity wish, as the right type, and nothing else', () => {
+  const apis = {}, calls = [];
+  const electron = { contextBridge: { exposeInMainWorld: (name, api) => { apis[name] = api; } },
+    ipcRenderer: { sendSync: (ch) => ch === 'app:native-engine', invoke: (...a) => { calls.push(a); return Promise.resolve(); } } };
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'electron', 'preload.js'), 'utf8'), { require: (m) => (m === 'electron' ? electron : assert.fail(m)) });
+  const wish = { kind: 'regexp', type: 'p2wpkh', want: 3, prefix: 'Ab', suffix: 'yz', ignoreCase: true, cls: 'letters', except: 4, run: 9, char: 'z', source: '(Satoshi|Nakamoto)' };
+  apis.puzzleboxVanity.start({ ...wish, extra: 'dropped' });
+  const [channel, sent] = JSON.parse(JSON.stringify(calls.at(-1)));
+  assert.equal(channel, 'vanity:start'); assert.deepStrictEqual(sent, wish);
+  apis.puzzleboxVanity.start({ type: 'p2sh', want: '2', except: '5', run: '7', ignoreCase: 'yes' });   // what a page's form fields give
+  const t = calls.at(-1)[1];
+  assert.deepStrictEqual([t.kind, t.type, t.want, t.except, t.run, t.ignoreCase, t.source], ['ends', 'p2pkh', 2, 5, 7, false, '']);
 });
 
 test('the delete channel is guarded and wired to a confirmation and the trash', () => {

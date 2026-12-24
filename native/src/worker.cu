@@ -5,6 +5,7 @@
 //                                   vanity <mode> <plo40|-> <phi40|-> <sufMod> <sufRes> <want> <dutyPercent>      one window, one remainder
 //                                   vanityset <mode> <want> <duty> <sufMod> <nwin> <nres> [<lo40> <hi40>]... [<res>]...   several (case-insensitive)
 //                                   vanitybech <mode 1|3> <want> <duty> <nwin> <nlin> [<lo40> <hi40>]... [<row40> <bit>]...   bc1q (P2WPKH)
+//                                   vanitydfa <atype 0|1> <want> <duty> <cut> <rep 0|1> <nstate> <nsym> <start> <accept> <cls|-> <next>   a pattern machine (src/dfa.h)
 //                                   kangaroo <qx64> <qy64> <startHex> <widthHex> <dpBits> <duty> <jump0Hex> ... <jump31Hex>
 //                                   kreseed <index>...  (kangaroos that merged with one of their own kind)
 //                                   stop | throttle <percent> | pause | resume | quit
@@ -39,6 +40,7 @@
 #include "vkat.h"
 #include "lowkat.h"
 #include "bkat.h"
+#include "dkat.h"
 
 #if !defined(PUZZLEBOX_CPU) && !defined(PUZZLEBOX_VULKAN)
 #include <cuda_runtime.h>
@@ -112,6 +114,7 @@ struct Backend {
   }
   bool alloc(u32 n) { if (!vkok(vk.alloc(n))) return false; cap = vk.cap; return true; }
   bool set_consts(const SearchConsts& c) { return vkok(vk.set_consts(c)); }
+  bool set_dfa(const DfaConsts&, const unsigned char*) { err = "the vanity address search needs the CUDA engine"; return false; }
   bool init_chunk(const aff& base, u32 n, u32 tid_base) { return vkok(vk.init_chunk(base, n, tid_base)); }
   bool launch(u64 batch0, u32 nb, u32 n, u32 tid_base, float* ms, int mode = 0) { return vkok(vk.launch(batch0, nb, n, tid_base, ms, mode)); }
   bool read_hits(std::vector<HitRec>& out, CcRec* cc = nullptr) { return vkok(vk.read_hits(out, cc)); }
@@ -171,6 +174,10 @@ struct Backend {
   bool set_consts(const SearchConsts& c) {
     cudaError_t e = cudaMemcpyToSymbol(c_consts, &c, sizeof(c)); return e == cudaSuccess ? true : fail("set consts", e);
   }
+  bool set_dfa(const DfaConsts& c, const unsigned char* tab) {
+    cudaError_t e = cudaMemcpyToSymbol(c_dfa, &c, sizeof(c)); if (e != cudaSuccess) return fail("set pattern", e);
+    e = cudaMemcpyToSymbol(g_dfa_tab, tab, DFA_TAB); return e == cudaSuccess ? true : fail("set pattern", e);
+  }
   bool init_chunk(const aff& base, u32 n, u32 tid_base) {
     k_init<<<(n + KP_BLOCK - 1) / KP_BLOCK, KP_BLOCK>>>(n, tid_base, base, dx, dy);
     cudaError_t e = cudaGetLastError(); if (e != cudaSuccess) return fail("k_init launch", e);
@@ -184,7 +191,9 @@ struct Backend {
     if (mode == 0)      k_search<0><<<grid, KP_BLOCK>>>(n, tid_base, batch0, nb, dx, dy, dhits, dcnt);
     else if (mode == 1) k_search<1><<<grid, KP_BLOCK>>>(n, tid_base, batch0, nb, dx, dy, dhits, dcnt);
     else if (mode == 2) k_search<2><<<grid, KP_BLOCK>>>(n, tid_base, batch0, nb, dx, dy, dhits, dcnt);
-    else                k_search<3><<<grid, KP_BLOCK>>>(n, tid_base, batch0, nb, dx, dy, dhits, dcnt);
+    else if (mode == 3) k_search<3><<<grid, KP_BLOCK>>>(n, tid_base, batch0, nb, dx, dy, dhits, dcnt);
+    else if (mode == 4) k_search<4><<<grid, KP_BLOCK>>>(n, tid_base, batch0, nb, dx, dy, dhits, dcnt);
+    else                k_search<5><<<grid, KP_BLOCK>>>(n, tid_base, batch0, nb, dx, dy, dhits, dcnt);
     cudaEventRecord(e1);
     e = cudaGetLastError(); if (e != cudaSuccess) return fail("k_search launch", e);
     e = cudaEventSynchronize(e1); if (e != cudaSuccess) return fail("k_search", e);
@@ -359,6 +368,7 @@ struct Backend {
   bool init(int, int) { name = "CPU"; default_threads = (64 + cpu_threads - 1) / cpu_threads * cpu_threads; st_small = 40; st_big = 512; return true; }
   bool alloc(u32 n) { if (n > cap) { sx.assign(n, fe_zero()); sy.assign(n, fe_zero()); cap = n; } hits.assign(MAX_HITS + 1, HitRec{0, 0, 0}); return true; }
   bool set_consts(const SearchConsts& c) { c_consts = c; return true; }
+  bool set_dfa(const DfaConsts& c, const unsigned char* tab) { c_dfa = c; memcpy(g_dfa_tab, tab, DFA_TAB); return true; }
   bool init_chunk(const aff& base, u32 n, u32 tid_base) {
     slices_for(n, [&](u32, u32 lo, u32 hi) { range_init(lo, hi, tid_base, base, sx.data(), sy.data()); });
     return true;
@@ -372,7 +382,9 @@ struct Backend {
         case 0: range_search<0>(lo, hi, tid_base, batch0, nb, sx.data(), sy.data(), h.data(), &c); break;
         case 1: range_search<1>(lo, hi, tid_base, batch0, nb, sx.data(), sy.data(), h.data(), &c); break;
         case 2: range_search<2>(lo, hi, tid_base, batch0, nb, sx.data(), sy.data(), h.data(), &c); break;
-        default: range_search<3>(lo, hi, tid_base, batch0, nb, sx.data(), sy.data(), h.data(), &c);
+        case 3: range_search<3>(lo, hi, tid_base, batch0, nb, sx.data(), sy.data(), h.data(), &c); break;
+        case 4: range_search<4>(lo, hi, tid_base, batch0, nb, sx.data(), sy.data(), h.data(), &c); break;
+        default: range_search<5>(lo, hi, tid_base, batch0, nb, sx.data(), sy.data(), h.data(), &c);
       }
       slice_cnt[i] = c;
     });
@@ -520,6 +532,9 @@ struct Cmd {
   int vmode = 0; u32 plo[MAX_WIN][5] = {{0}}, phi[MAX_WIN][5] = {{0}}; u32 nwin = 0, nres = 0; u64 suf_mod = 0, suf_res[MAX_RES] = {0}; int want = 1;
   int atype = 0;                                     // 0: P2PKH "1...", 1: P2WPKH "bc1q..."
   u32 nlin = 0; u64 lwant = 0; u32 lrow[MAX_LIN][5] = {{0}};
+  // pattern machine (vanitydfa: vmode 4 for 1..., 5 for bc1q): from state q a character goes to dnext[q * dnsym + s], with
+  // s = dcls[the character's alphabet index], or with drep 1 if it equals the character before it, else 0
+  int dcut = 0, drep = 0; u32 dnstate = 0, dnsym = 0, dstart = 0; std::vector<unsigned char> dcls, dnext, daccept;
   // kangaroo
   fe kqx = {{0, 0, 0, 0}}, kqy = {{0, 0, 0, 0}}; u64 kstart[4] = {0, 0, 0, 0}, kwidth[4] = {0, 0, 0, 0}; int kdp = 0; std::vector<u64> kjump;   // 3 tables x KANG_K jumps x 2 limbs
   fe kcx = {{0, 0, 0, 0}}, kcy = {{0, 0, 0, 0}};   // Q' = Q - centre*G, centre = start + floor(width/2)
@@ -544,7 +559,78 @@ static bool upload_vanity(Engine& en, const Cmd& cmd) {
   return en.be.set_consts(en.consts);
 }
 
+static const char* const B58_CS = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+static const char* const BECH_CS = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+// A vanitydfa machine for the GPU (src/dfa.h): one next-state entry per character (per symbol with rep), and each state's
+// flags, "live" and "sure" counted for `cut` more characters.
+static bool upload_dfa(Engine& en, const Cmd& c) {
+  DfaConsts dc{}; dc.cut = (u32)c.dcut; dc.rep = (u32)c.drep; dc.start = c.dstart; dc.nsym = c.drep ? 2u : (c.atype == 1 ? 32u : 58u);
+  std::vector<unsigned char> tab(DFA_TAB, 0);
+  for (u32 q = 0; q < c.dnstate; q++)
+    for (u32 k = 0; k < dc.nsym; k++) tab[DFA_MAX_STATES + q * dc.nsym + k] = c.dnext[q * c.dnsym + (c.drep ? k : c.dcls[k])];
+  std::vector<unsigned char> live(c.daccept), sure(c.daccept);
+  for (int s = 0; s < c.dcut; s++) {
+    std::vector<unsigned char> l(c.dnstate, 0), u(c.dnstate, 1);
+    for (u32 q = 0; q < c.dnstate; q++)
+      for (u32 k = 0; k < dc.nsym; k++) { const u32 t = tab[DFA_MAX_STATES + q * dc.nsym + k]; l[q] |= live[t]; u[q] &= sure[t]; }
+    live.swap(l); sure.swap(u);
+  }
+  for (u32 q = 0; q < c.dnstate; q++) tab[q] = (unsigned char)((c.daccept[q] ? DFA_ACCEPT : 0) | (live[q] ? DFA_LIVE : 0) | (sure[q] ? DFA_SURE : 0));
+  return en.be.set_dfa(dc, tab.data());
+}
+static bool upload_pattern(Engine& en, const Cmd& c) { return c.vmode >= 4 ? upload_dfa(en, c) : upload_vanity(en, c); }
+// The host's own check of a pattern machine's key: the machine walked over the address string, not over the digits the
+// GPU computes.
+static bool dfa_match_address(const Cmd& c, const std::string& addr) {
+  const char* A = c.atype == 1 ? BECH_CS : B58_CS; const std::string fixed = c.atype == 1 ? "bc1q" : "1";
+  if (addr.compare(0, fixed.size(), fixed) != 0) return false;
+  u32 q = c.dstart; int prev = -1;
+  for (size_t i = fixed.size(); i < addr.size(); i++) {
+    const char* p = addr[i] ? strchr(A, addr[i]) : nullptr;
+    if (!p) return false;
+    const int v = (int)(p - A);
+    q = c.dnext[q * c.dnsym + (c.drep ? (v == prev ? 1u : 0u) : c.dcls[v])]; prev = v;
+  }
+  return c.daccept[q] != 0;
+}
+static std::string p2pkh_address(const u32 h[5]);
 static std::string p2wpkh_address(const u32 h[5]);
+static std::string address_of(int atype, const u32 h[5]) { return atype == 1 ? p2wpkh_address(h) : p2pkh_address(h); }
+// The host's check of a GPU hit (h: hash160 of the recomputed key).
+static bool pattern_match(const Engine& en, const Cmd& c, const u32 h[5]) {
+  return c.vmode >= 4 ? dfa_match_address(c, address_of(c.atype, h)) : vanity_match(en.consts, c.vmode, h);
+}
+// Self-test machines, built from an address string. EXACT: only that address (flip >= 0: with the character at that
+// index after the fixed start changed); PREFIX: its first k characters after the fixed start, then anything; SUFFIX: its
+// last k; REPS (rep mode): its length, with repeated characters at the same places.
+enum { DT_EXACT, DT_PREFIX, DT_SUFFIX, DT_REPS };
+static Cmd dfa_test_machine(const std::string& addr, int atype, int kind, int k, int cut) {
+  Cmd c; c.atype = atype; c.vmode = atype ? 5 : 4; c.dcut = cut; c.drep = kind == DT_REPS;
+  const char* A = atype ? BECH_CS : B58_CS; const u32 na = atype ? 32 : 58;
+  std::vector<u32> v;
+  for (size_t i = atype ? 4 : 1; i < addr.size(); i++) v.push_back((u32)(strchr(A, addr[i]) - A));
+  if (kind == DT_EXACT && k >= 0) v[k] = (v[k] + 1) % na;
+  c.dnsym = c.drep ? 2 : na;
+  if (!c.drep) for (u32 x = 0; x < na; x++) c.dcls.push_back((unsigned char)x);
+  auto set = [&](u32 q, u32 s, u32 t) { c.dnext[q * c.dnsym + s] = (unsigned char)t; };
+  if (kind == DT_SUFFIX) {   // state j: the input ends with the first j of the last k characters, j as large as possible
+    const std::vector<u32> p(v.end() - k, v.end());
+    c.dnstate = (u32)k + 1; c.dnext.assign(c.dnstate * c.dnsym, 0); c.daccept.assign(c.dnstate, 0); c.daccept[k] = 1;
+    for (u32 j = 0; j <= (u32)k; j++)
+      for (u32 s = 0; s < na; s++) {
+        std::vector<u32> t(p.begin(), p.begin() + j); t.push_back(s);
+        u32 m = std::min<u32>((u32)t.size(), (u32)k);
+        while (m > 0 && !std::equal(p.begin(), p.begin() + m, t.end() - m)) m--;
+        set(j, s, m);
+      }
+  } else {                   // a path: state i after i characters on it; then the dead state
+    const u32 len = kind == DT_PREFIX ? (u32)k : (u32)v.size(), dead = len + 1;
+    c.dnstate = len + 2; c.dnext.assign(c.dnstate * c.dnsym, (unsigned char)dead); c.daccept.assign(c.dnstate, 0); c.daccept[len] = 1;
+    for (u32 i = 0; i < len; i++) set(i, c.drep ? (u32)(i > 0 && v[i] == v[i - 1]) : v[i], i + 1);
+    if (kind == DT_PREFIX) for (u32 s = 0; s < c.dnsym; s++) set(len, s, len);
+  }
+  return c;
+}
 // ------------------------------------------------------------------------------------ self-test
 // Plants externally-generated keys (kat.h, from the independent Python reference) at chosen (thread, offset)
 // positions of a search window and requires the engine to report exactly that key and nothing else. Runs on
@@ -651,7 +737,7 @@ static bool selftest(Engine& en, std::string* detail) {
     auto be5 = [](const char* h40, u32 out[5]) { for (int i = 0; i < 5; i++) out[i] = (u32)strtoul(std::string(h40 + 8 * i, 8).c_str(), nullptr, 16); };
     auto runcmd = [&](const char* planted_hex, const Cmd& c, bool* found, std::string* why) -> bool {
       const int mode = c.vmode;
-      if (!upload_vanity(en, c)) { *why = en.be.err; return false; }
+      if (!upload_pattern(en, c)) { *why = en.be.err; return false; }
       const u32 tid = small / 3, n = small; const u64 off = (u64)BATCH_KEYS + H + 3;
       u128 key = parse_hex128(planted_hex), chunk_start = key - ((u128)tid * S + off);
       if (!en.init_chunk(chunk_start, n)) { *why = en.err; return false; }
@@ -662,7 +748,7 @@ static bool selftest(Engine& en, std::string* detail) {
           u128 k = en.hit_key(chunk_start, h); u64 kk[4]; limbs128(k, kk); aff a; u32 hh[5];
           if (!scalar_mul_g(kk, &a)) { *why = "vanity hit key is invalid"; return false; }
           hash160_pub(2u + (u32)(a.y.v[0] & 1), a.x, hh);
-          if (!vanity_match(en.consts, mode, hh)) { *why = "GPU vanity hit fails the CPU predicate"; return false; }
+          if (!pattern_match(en, c, hh)) { *why = "GPU vanity hit fails the CPU predicate"; return false; }
           if (k == key) *found = true;
         }
       }
@@ -724,7 +810,34 @@ static bool selftest(Engine& en, std::string* detail) {
       if (!runb(v, v, 3, v.rows8, v.bits8, i * 7 % 40, &f, &why) || f) { *detail = "bech32 negative control (one row flipped) found a key it must not " + std::to_string(i) + " " + why; return false; }
       nb32 += 7;
     }
-    *detail = std::to_string(cases.size()) + " known-answer cases + 5 negative controls + " + std::to_string(KAT_LOW_COUNT) + " low keys + " + std::to_string(ncase) + " vanity cases + " + std::to_string(nb32) + " bech32 cases";
+    // Pattern machines (vanitydfa, src/dfa.h), built from the addresses of dkat.h: only that address, at every cut (where
+    // the GPU stops reading before the checksum); its first 5 characters (reported before the checksum); its last 4
+    // (every key takes the checksum); for the addresses with many repeats, repeats at the same places (rep mode).
+    // Controls: the exact address with one character changed near the start (dropped before the checksum) and at the
+    // end (dropped after it).
+    int ndfa = 0;
+    for (int i = 0; i < DKAT_COUNT; i++) {
+      const DKat& d = DKATS[i]; bool f; std::string why; const std::string a = d.addr;
+      { u64 kk[4]; limbs128(parse_hex128(d.key_hex), kk); aff pa; u32 hh[5];
+        if (!scalar_mul_g(kk, &pa)) { *detail = "pattern known-answer key invalid"; return false; }
+        hash160_pub(2u + (u32)(pa.y.v[0] & 1), pa.x, hh);
+        const std::string mine = address_of(d.atype, hh);
+        if (mine != a) { *detail = "address encoding wrong for pattern case #" + std::to_string(i) + " (" + mine + ")"; return false; } }
+      const int cmax = d.atype ? 6 : 8, last = (int)a.size() - (d.atype ? 4 : 1) - 1;
+      if (!dfa_match_address(dfa_test_machine(a, d.atype, DT_EXACT, -1, 0), a) || dfa_match_address(dfa_test_machine(a, d.atype, DT_EXACT, last, 0), a) ||
+          dfa_match_address(dfa_test_machine(a, d.atype, DT_EXACT, 0, 0), a)) { *detail = std::string("the host's pattern check is wrong for ") + d.what; return false; }
+      auto expect = [&](int kind, int k, int cut, bool want, const char* what) -> bool {
+        if (runcmd(d.key_hex, dfa_test_machine(a, d.atype, kind, k, cut), &f, &why) && f == want) { ndfa++; return true; }
+        *detail = std::string("pattern ") + (want ? "known-answer failed (" : "negative control found a key it must not (") + what + ", cut " +
+                  std::to_string(cut) + ") for " + d.what + " " + why;
+        return false;
+      };
+      for (int cut : d.atype ? std::vector<int>{0, 6} : std::vector<int>{0, 7, 8}) if (!expect(DT_EXACT, -1, cut, true, "the address")) return false;
+      if (!expect(DT_EXACT, 1, cmax, false, "second character changed") || !expect(DT_EXACT, last, cmax, false, "last character changed") ||
+          !expect(DT_PREFIX, 5, cmax, true, "first 5 characters") || !expect(DT_SUFFIX, 4, cmax, true, "last 4 characters")) return false;
+      if (d.reps && (!expect(DT_REPS, -1, cmax, true, "repeats at the same places") || !expect(DT_REPS, -1, 0, true, "repeats at the same places"))) return false;
+    }
+    *detail = std::to_string(cases.size()) + " known-answer cases + 5 negative controls + " + std::to_string(KAT_LOW_COUNT) + " low keys + " + std::to_string(ncase) + " vanity cases + " + std::to_string(nb32) + " bech32 cases + " + std::to_string(ndfa) + " pattern cases";
     return true;
   }
 }
@@ -788,6 +901,27 @@ static void reader_thread() {
       std::string extra; if (ok && (is >> extra)) ok = false;
       if (!ok) { emit("{\"ev\":\"error\",\"msg\":\"bad vanity command\"}"); continue; }
       c.kind = "vanity"; c.vmode = vm; c.want = want; c.duty = vd; c.nwin = nw; c.nlin = nl; c.atype = 1; c.suf_mod = 0; c.nres = 0;
+      g_superseded = true; g_stop = true;
+    } else if (c.kind == "vanitydfa") {
+      // vanitydfa <atype 0|1> <want> <duty> <cut> <rep 0|1> <nstate> <nsym> <start> <accept: a 0 or 1 per state>
+      //           <cls: 2 hex per character of the alphabet, or - with rep> <next: 2 hex per state and symbol>
+      std::istringstream is(line); std::string k, acc, cls, nxt; int at = -1, want = 1, vd = 100, cut = -1, rep = -1; unsigned ns = 0, nsym = 0, st = 0;
+      bool ok = (bool)(is >> k >> at >> want >> vd >> cut >> rep >> ns >> nsym >> st >> acc >> cls >> nxt);
+      const unsigned na = at == 1 ? 32 : 58;
+      ok = ok && (at == 0 || at == 1) && want >= 1 && want <= 1000 && vd >= 1 && vd <= 100 && (at == 0 ? cut == 0 || cut == 7 || cut == 8 : cut == 0 || cut == 6);
+      ok = ok && (rep == 0 || rep == 1) && ns >= 1 && ns <= DFA_MAX_STATES && (rep ? nsym == 2 : nsym >= 1 && nsym <= na) && st < ns;
+      ok = ok && acc.size() == ns && acc.find_first_not_of("01") == std::string::npos;
+      ok = ok && (rep ? cls == "-" : cls.size() == 2 * na && is_hex(cls)) && nxt.size() == 2 * (size_t)ns * nsym && is_hex(nxt);
+      std::string extra; if (ok && (is >> extra)) ok = false;
+      if (ok) {
+        auto byte = [](const std::string& s, size_t i) { return (unsigned char)strtoul(s.substr(2 * i, 2).c_str(), nullptr, 16); };
+        for (unsigned i = 0; i < ns; i++) c.daccept.push_back(acc[i] == '1' ? 1 : 0);
+        for (unsigned i = 0; ok && !rep && i < na; i++) { c.dcls.push_back(byte(cls, i)); ok = c.dcls.back() < nsym; }
+        for (size_t i = 0; ok && i < (size_t)ns * nsym; i++) { c.dnext.push_back(byte(nxt, i)); ok = c.dnext.back() < ns; }
+      }
+      if (!ok) { emit("{\"ev\":\"error\",\"msg\":\"bad vanity command\"}"); continue; }
+      c.kind = "vanity"; c.vmode = at ? 5 : 4; c.atype = at; c.want = want; c.duty = vd;
+      c.dcut = cut; c.drep = rep; c.dnstate = ns; c.dnsym = nsym; c.dstart = st;
       g_superseded = true; g_stop = true;
     } else if (c.kind == "vanity") {
       // vanity <mode 1|2> <plo40|-> <phi40|-> <sufMod> <sufRes> <want> <duty>
@@ -915,14 +1049,13 @@ static bool run_session(Engine& en, const Cmd& cmd) {
 
 // ------------------------------------------------------------------------------------ vanity session
 static std::string base58_encode(const unsigned char* in, int n) {
-  static const char* A = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
   std::vector<unsigned char> d(in, in + n); std::string out;
   int start = 0; while (start < n && d[start] == 0) start++;
   int zeros = start;
   while (start < n) {                                   // repeated division by 58
     int rem = 0;
     for (int i = start; i < n; i++) { int cur = rem * 256 + d[i]; d[i] = (unsigned char)(cur / 58); rem = cur % 58; }
-    out += A[rem];
+    out += B58_CS[rem];
     while (start < n && d[start] == 0) start++;
   }
   out.append((size_t)zeros, '1');
@@ -938,7 +1071,6 @@ static std::string p2pkh_address(const u32 h[5]) {
 }
 // BIP173 bech32 for witness v0 with a 20-byte program (hash160 words are little-endian, as hash160_pub writes them).
 static std::string p2wpkh_address(const u32 h[5]) {
-  static const char* CS = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
   static const u32 GEN[5] = {0x3b6a57b2u, 0x26508e6du, 0x1ea119fau, 0x3d4233ddu, 0x2a1462b3u};
   unsigned char p[20]; for (int i = 0; i < 5; i++) for (int j = 0; j < 4; j++) p[4 * i + j] = (unsigned char)(h[i] >> (8 * j));
   std::vector<int> d; d.push_back(0);
@@ -950,8 +1082,8 @@ static std::string p2wpkh_address(const u32 h[5]) {
   for (int x : v) { u32 b = chk >> 25; chk = ((chk & 0x1ffffffu) << 5) ^ (u32)x; for (int i = 0; i < 5; i++) if ((b >> i) & 1u) chk ^= GEN[i]; }
   chk ^= 1u;
   std::string out = "bc1";
-  for (int x : d) out += CS[x];
-  for (int i = 0; i < 6; i++) out += CS[(chk >> (5 * (5 - i))) & 31];
+  for (int x : d) out += BECH_CS[x];
+  for (int i = 0; i < 6; i++) out += BECH_CS[(chk >> (5 * (5 - i))) & 31];
   return out;
 }
 static std::string key256_hex(const u64 k[4]) {
@@ -970,7 +1102,7 @@ static void random256(u64 out[4]) {
 // laptop GPU), so whoever held one of two such keys could work out the other in seconds. After a key found, the rest of
 // the chunk is dropped and a new base drawn.
 static bool run_vanity(Engine& en, const Cmd& cmd) {
-  if (!upload_vanity(en, cmd)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
+  if (!upload_pattern(en, cmd)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
   g_duty = cmd.duty;
   const int mode = cmd.vmode;
   u128 total = 0; u32 iters = 1; int found = 0;
@@ -992,9 +1124,9 @@ static bool run_vanity(Engine& en, const Cmd& cmd) {
         u64 k[4]; en.scalar256(en.hit_key(chunk_start, h), k);
         aff a; u32 hh[5] = {0, 0, 0, 0, 0}; bool pt = scalar_mul_g(k, &a);
         if (pt) hash160_pub(2u + (u32)(a.y.v[0] & 1), a.x, hh);
-        if (pt && vanity_match(en.consts, mode, hh)) {
+        if (pt && pattern_match(en, cmd, hh)) {
           found++; spent = true;
-          emit("{\"ev\":\"vhit\",\"priv\":\"%s\",\"addr\":\"%s\",\"n\":%d}", key256_hex(k).c_str(), (cmd.atype == 1 ? p2wpkh_address(hh) : p2pkh_address(hh)).c_str(), found);
+          emit("{\"ev\":\"vhit\",\"priv\":\"%s\",\"addr\":\"%s\",\"n\":%d}", key256_hex(k).c_str(), address_of(cmd.atype, hh).c_str(), found);
         } else {
           emit("{\"ev\":\"reject\",\"msg\":\"GPU reported a vanity candidate that failed CPU verification\"}");
         }

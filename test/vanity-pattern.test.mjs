@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { prefixRange, prefixWindows, caseVariants, suffixParams, buildPlan, estimate, fmtDuration, addressMatches, hex40, MAX_SUFFIX_CHARS } from "../app/src/vanity-pattern.js";
+import { prefixRange, prefixWindows, caseVariants, suffixParams, buildPlan, estimate, fmtDuration, hex40, MAX_SUFFIX_CHARS } from "../app/src/vanity-pattern.js";
 
 const V = JSON.parse(fs.readFileSync(new URL("./fixtures/vanity-vectors.json", import.meta.url), "utf8"));
 const H = (h) => BigInt("0x" + h);
@@ -70,10 +70,6 @@ test("duration text", () => {
   assert.equal(fmtDuration(0.2), "under a second"); assert.equal(fmtDuration(90), "1.5 minutes"); assert.equal(fmtDuration(3600), "1 hour");
   assert.equal(fmtDuration(86400 * 3), "3 days"); assert.match(fmtDuration(1e12), /more than 1000 years/); assert.equal(fmtDuration(Infinity), "never");
 });
-test("addressMatches is exact and case-sensitive", () => {
-  assert.ok(addressMatches("1BitXYZxy", "1Bit", "xy")); assert.ok(addressMatches("1BitXYZxy", "Bit", ""));
-  assert.ok(!addressMatches("1bitXYZxy", "1Bit", "")); assert.ok(!addressMatches("1BitXYZxY", "1Bit", "xy")); assert.ok(!addressMatches(null, "1", ""));
-});
 
 test("case-insensitive windows and remainders equal the Python reference", () => {
   for (const { p, w } of V.ci_prefix) {
@@ -109,10 +105,6 @@ test("ignore case is refused when it would need more spellings than the worker t
   assert.match(buildPlan({ prefix: "1abcdefghijk", ignoreCase: true }).error, /Too many/);
   assert.match(buildPlan({ suffix: "abcdefg", ignoreCase: true }).error, /Too many/);   // 128 remainders > 64
   assert.equal(buildPlan({ suffix: "abcdef", ignoreCase: true }).error, undefined);     // 64
-});
-test("addressMatches ignoring case", () => {
-  assert.ok(addressMatches("1BitXYZxy", "1bit", "XY", true)); assert.ok(!addressMatches("1BitXYZxy", "1bit", "XY", false));
-  assert.ok(!addressMatches("1BitXYZxy", "1bot", "", true));
 });
 
 // ---------------------------------------------------------------- bech32 (bc1q)
@@ -159,8 +151,53 @@ test("bech32 plans: modes, normalisation, exact odds, limits and refusals", () =
   assert.equal(buildPlan({ prefix: "Bit" }).type, "p2pkh");
   assert.equal(BECH32.length, 32);
 });
-test("bech32: addressMatches keeps a bc1q prefix as it is", () => {
-  assert.equal(addressMatches("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", "bc1qw50", "f3t4"), true);
-  assert.equal(addressMatches("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", "bc1qw51", ""), false);
-  assert.equal(addressMatches("1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH", "bc1q", ""), false);
+
+// ---- made only of, repeated, regexp: state machines for the worker's vanitydfa command
+test("pattern kinds: a plan carries the machine, the exact odds and the pattern the main process checks", () => {
+  const p = buildPlan({ kind: "only", cls: "digits", except: 9, want: 2 });
+  assert.equal(p.error, undefined); assert.equal(p.kind, "only"); assert.equal(p.mode, "dfa"); assert.equal(p.want, 2);
+  assert.deepEqual(p.pattern, { kind: "only", type: "p2pkh", cls: "digits", except: 9 });
+  assert.equal(p.dfa.atype, 0); assert.equal(p.dfa.cut, 8); assert.equal(p.dfa.rep, 0); assert.equal(p.dfa.nstate, 11); assert.equal(p.dfa.cls.length, 116);
+  assert.ok(Math.abs(p.expectedKeys / 1.444e12 - 1) < 1e-3, String(p.expectedKeys)); assert.ok(p.speed > 0.8 && p.speed <= 1, String(p.speed));
+  const b = buildPlan({ kind: "only", type: "p2wpkh", cls: "letters" });
+  assert.equal(b.dfa.atype, 1); assert.equal(b.dfa.cut, 6); assert.equal(b.dfa.cls.length, 64); assert.ok(Math.abs(b.expectedKeys / 2.819e5 - 1) < 1e-3);
+  const r = buildPlan({ kind: "repeat", run: 8 });
+  assert.equal(r.dfa.rep, 1); assert.equal(r.dfa.cls, "-"); assert.equal(r.dfa.cut, 0); assert.deepEqual(r.pattern, { kind: "repeat", type: "p2pkh", run: 8, char: "" });
+  assert.deepEqual(buildPlan({ kind: "repeat", run: 4, char: "Q", type: "p2wpkh" }).pattern, { kind: "repeat", type: "p2wpkh", run: 4, char: "q" }, "bc1q has one case");
+  const x = buildPlan({ kind: "regexp", source: " ^1Kr ", ignoreCase: true });
+  assert.deepEqual(x.pattern, { kind: "regexp", type: "p2pkh", source: "^1Kr", ignoreCase: true });
+  assert.deepEqual(buildPlan({ kind: "regexp", source: "x$", ignoreCase: true, type: "p2wpkh" }).pattern.ignoreCase, false, "bc1q: the case flag is moot");
+  assert.equal(buildPlan({ kind: "repeat" }).pattern.run, 8, "8 in a row by default");
+});
+test("pattern kinds: input checks", () => {
+  const err = (w) => buildPlan(w).error;
+  assert.match(err({ kind: "only", cls: "capitals", type: "p2wpkh" }), /no capital letters/);
+  assert.match(err({ kind: "only", cls: "symbols" }), /Pick what the address is made of/);
+  assert.match(err({ kind: "only", cls: "toString" }), /Pick what the address is made of/);
+  for (const except of [-1, 41, 1.5, "3"]) assert.match(err({ kind: "only", cls: "digits", except }), /0 to 40/);
+  for (const run of [1, 21, 2.5, "8"]) assert.match(err({ kind: "repeat", run }), /2 to 20/);
+  assert.match(err({ kind: "repeat", run: 5, char: "ab" }), /one character/);
+  assert.match(err({ kind: "repeat", run: 5, char: "0" }), /cannot appear in a Bitcoin address/);
+  assert.match(err({ kind: "repeat", run: 5, char: "b", type: "p2wpkh" }), /cannot appear in a bc1q address/);
+  assert.match(err({ kind: "regexp", source: "(a+)+$" }), /too slow to check/);
+  assert.match(err({ kind: "regexp", source: "" }), /Enter a regular expression/);
+  assert.match(err({ kind: "regexp", source: "^bc1q" }), /No 1\.\.\. address can match/);
+  assert.match(err({ kind: "regexp", source: "^1", type: "p2wpkh" }), /No bc1q address can match/);
+  assert.match(err({ kind: "letters" }), /Unknown kind/);
+  assert.match(err({ kind: "only", cls: "digits", type: "p2sh" }), /Unknown address type/);
+  for (const want of [0, 1.5, 1e9]) assert.match(err({ kind: "only", cls: "digits", want }), /1 to/);
+});
+test("starts / ends with: the plan also carries its pattern", () => {
+  assert.deepEqual(buildPlan({ prefix: "Bit", suffix: "xy", ignoreCase: true }).pattern, { kind: "ends", type: "p2pkh", prefix: "1Bit", suffix: "xy", ignoreCase: true });
+  assert.deepEqual(buildPlan({ prefix: "w50", type: "p2wpkh" }).pattern, { kind: "ends", type: "p2wpkh", prefix: "bc1qw50", suffix: "", ignoreCase: false });
+  assert.equal(buildPlan({ kind: "ends", prefix: "1Bit" }).mode, 1);
+});
+test("every plan says how fast it runs against a prefix search, so one measured speed estimates them all", () => {
+  assert.equal(buildPlan({ prefix: "1Bit", suffix: "xy" }).speed, 1);
+  assert.ok(Math.abs(buildPlan({ suffix: "xy" }).speed - 1 / 2.06) < 1e-9, "a suffix alone: a double SHA-256 per key");
+  assert.equal(buildPlan({ prefix: "w50", type: "p2wpkh" }).speed, 1);
+  assert.ok(buildPlan({ suffix: "k2", type: "p2wpkh" }).speed > 0.9);
+  for (const w of [{ kind: "only", cls: "digits", except: 3 }, { kind: "repeat", run: 6 }, { kind: "regexp", source: "Satoshi" }, { kind: "regexp", source: "^1Bit", type: "p2pkh" }]) {
+    const p = buildPlan(w); assert.ok(p.speed > 0.3 && p.speed <= 1, `${JSON.stringify(w)}: ${p.speed}`);
+  }
 });

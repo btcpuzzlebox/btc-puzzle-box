@@ -1,9 +1,10 @@
 'use strict';
 // Vanity address search: main-process side. Pure Node (electron objects are injected) so it is testable.
 //
-//   * the page sends only the wanted prefix/suffix; the search parameters are recomputed HERE from app/src/vanity-pattern.js;
+//   * the page sends only the wanted pattern; the search parameters are recomputed HERE from app/src/vanity-pattern.js;
 //   * every key the worker reports is re-derived into an address by an independent implementation
-//     (app/src/reference/address.js, pure JS) and checked against the pattern before it is shown or counted;
+//     (app/src/reference/address.js, pure JS) and checked against the pattern (app/src/vanity-check.js, which shares no
+//     code with the pattern compiler) before it is shown or counted;
 //   * each verified key is written to its own file (0600, never overwritten) BEFORE the page hears about it;
 //   * keys are never logged.
 const fs = require('node:fs');
@@ -34,7 +35,8 @@ const unpackedDir = (dir) => dir.replace(/app\.asar(?=$|[\\/])/, 'app.asar.unpac
 const DIR_NAME = 'vanity-keys';
 const keysDir = (userDataDir) => path.join(userDataDir, DIR_NAME);
 
-function saveVanityKey(userDataDir, { addr, privHex, wif, prefix, suffix, ignoreCase = false, type = 'p2pkh' }, now = new Date()) {
+// patternLine: app/src/vanity-check.js formatPattern, which keeps the line of earlier versions for starts / ends with.
+function saveVanityKey(userDataDir, { addr, privHex, wif, patternLine, type = 'p2pkh' }, now = new Date()) {
   const segwit = type === 'p2wpkh';
   const dir = keysDir(userDataDir);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -44,7 +46,7 @@ function saveVanityKey(userDataDir, { addr, privHex, wif, prefix, suffix, ignore
     `address: ${addr}\n` +
     `private key (WIF, compressed): ${wif}\n` +
     `private key (hex): ${privHex}\n` +
-    `pattern: prefix=${prefix || '-'} suffix=${suffix || '-'}${ignoreCase ? ' ignore-case=yes' : ''}${segwit ? ' type=p2wpkh' : ''}\n` +
+    `pattern: ${patternLine || '-'}\n` +
     `found: ${now.toISOString()}\n` +
     `Anyone who has this file can spend the coins sent to this address. Keep it private and back it up:\n` +
     (segwit
@@ -85,7 +87,7 @@ async function deleteVanityKey(userDataDir, file, { trashItem, confirmDelete }) 
 }
 
 // Verify a worker-reported key independently. Returns { ok, addr, wif, privHex } or { ok:false, why }.
-async function verifyVanityHit(msg, plan, { privToAddress, privToP2wpkhAddress, addressMatches }) {
+async function verifyVanityHit(msg, plan, { privToAddress, privToP2wpkhAddress, matchesPattern }) {
   const privHex = String(msg.priv || '').toLowerCase();
   if (!/^[0-9a-f]{64}$/.test(privHex)) return { ok: false, why: 'malformed key' };
   const k = BigInt('0x' + privHex);
@@ -94,15 +96,31 @@ async function verifyVanityHit(msg, plan, { privToAddress, privToP2wpkhAddress, 
   if (typeof derive !== 'function') return { ok: false, why: 'no reference encoder for this address type' };
   const addr = await derive(k);
   if (addr !== msg.addr) return { ok: false, why: 'address derived independently differs from the worker\'s' };
-  if (!addressMatches(addr, plan.prefix, plan.suffix, !!plan.ignoreCase)) return { ok: false, why: 'address does not match the requested pattern' };
+  if (!matchesPattern(addr, plan.pattern)) return { ok: false, why: 'address does not match the requested pattern' };
   return { ok: true, addr, privHex, wif: toWif(privHex) };
 }
 
+// Only these fields of the page's request, as plain values: the plan is built again from them here, and buildPlan
+// refuses whatever is out of range.
+const wishOf = (o) => ({
+  kind: String(o.kind || 'ends'), type: o.type === 'p2wpkh' ? 'p2wpkh' : 'p2pkh', want: Number(o.want),
+  prefix: String(o.prefix || ''), suffix: String(o.suffix || ''), ignoreCase: o.ignoreCase === true,   // starts / ends with
+  cls: String(o.cls || ''), except: Number(o.except), run: Number(o.run), char: String(o.char || ''),  // made only of, repeated
+  source: String(o.source || ''),                                                                      // regexp
+});
+// What electron/native.js startVanity takes for each kind of plan.
+const workerPlan = (p) => {
+  if (p.mode === 'dfa') return { type: p.type, mode: 'dfa', dfa: p.dfa, want: p.want };
+  if (p.type === 'p2wpkh') return { type: 'p2wpkh', mode: p.mode, windows: p.windows, rows: p.rows, want: p.want };
+  return { mode: p.mode, windows: p.windows, residues: p.residues, sufMod: p.sufMod, want: p.want };
+};
+
 function setupVanity({ ipcMain, engine, appDir, getVanityWebContents, isTrustedUrl, userDataDir, openFolder = () => {}, getThrottle = () => 100, log = () => {},
-                       loadPattern, loadAddress, trashItem = async () => { throw new Error('deleting is not available'); }, confirmDelete = async () => false }) {
-  const patternUrl = pathToFileURL(path.join(unpackedDir(appDir), 'app', 'src', 'vanity-pattern.js')).href;
-  const addressUrl = pathToFileURL(path.join(unpackedDir(appDir), 'app', 'src', 'reference', 'address.js')).href;
+                       loadPattern, loadCheck, loadAddress, trashItem = async () => { throw new Error('deleting is not available'); }, confirmDelete = async () => false }) {
+  const src = (...f) => pathToFileURL(path.join(unpackedDir(appDir), 'app', 'src', ...f)).href;
+  const patternUrl = src('vanity-pattern.js'), checkUrl = src('vanity-check.js'), addressUrl = src('reference', 'address.js');
   const pattern = loadPattern || (() => import(patternUrl));
+  const check = loadCheck || (() => import(checkUrl));
   const address = loadAddress || (() => import(addressUrl));
   let plan = null, found = 0, chain = Promise.resolve();
 
@@ -120,14 +138,14 @@ function setupVanity({ ipcMain, engine, appDir, getVanityWebContents, isTrustedU
       chain = chain.then(async () => {
         if (!p) return;
         try {
-          const [{ addressMatches }, { privToAddress, privToP2wpkhAddress }] = [await pattern(), await address()];
-          const v = await verifyVanityHit(m, p, { privToAddress, privToP2wpkhAddress, addressMatches });
+          const [{ matchesPattern, formatPattern }, { privToAddress, privToP2wpkhAddress }] = [await check(), await address()];
+          const v = await verifyVanityHit(m, p, { privToAddress, privToP2wpkhAddress, matchesPattern });
           if (!v.ok) { log(`vanity candidate rejected: ${v.why}`); send({ ev: 'reject', msg: `A candidate failed independent verification and was discarded (${v.why}).` }); return; }
           let file = null, fileError = null;
-          try { file = saveVanityKey(userDataDir, { addr: v.addr, privHex: v.privHex, wif: v.wif, prefix: p.prefix, suffix: p.suffix, ignoreCase: p.ignoreCase, type: p.type }); log(`vanity key file written: ${file}`); }
+          try { file = saveVanityKey(userDataDir, { addr: v.addr, privHex: v.privHex, wif: v.wif, patternLine: formatPattern(p.pattern), type: p.type }); log(`vanity key file written: ${file}`); }
           catch (e) { fileError = e.message; log(`could not write vanity key file: ${e.message}`); }
           found++;
-          send({ ev: 'vfound', n: found, want: p.want, type: p.type, addr: v.addr, wif: v.wif, priv: v.privHex, file, fileError, at: new Date().toISOString() });
+          send({ ev: 'vfound', n: found, want: p.want, type: p.type, pattern: formatPattern(p.pattern), addr: v.addr, wif: v.wif, priv: v.privHex, file, fileError, at: new Date().toISOString() });
         } catch (e) { log(`vanity verification error: ${e.message}`); send({ ev: 'reject', msg: `Verification failed: ${e.message}` }); }
       });
       return;
@@ -147,15 +165,13 @@ function setupVanity({ ipcMain, engine, appDir, getVanityWebContents, isTrustedU
   ipcMain.handle('vanity:start', guard(async (o) => {
     if (!o || typeof o !== 'object') throw new Error('invalid parameters');
     const { buildPlan } = await pattern();
-    const type = o.type === 'p2wpkh' ? 'p2wpkh' : 'p2pkh';
-    const p = buildPlan({ prefix: String(o.prefix || ''), suffix: String(o.suffix || ''), want: Number(o.want), ignoreCase: o.ignoreCase === true, type });
+    const p = buildPlan(wishOf(o));
     if (p.error) throw new Error(p.error);
     await engine.whenReady();
     if (engine.kind === 'kangaroo') throw new Error('The puzzle search is running. Stop it first: the GPU runs one search at a time.');
-    if (p.type === 'p2wpkh') engine.startVanity({ type: 'p2wpkh', mode: p.mode, windows: p.windows, rows: p.rows, want: p.want }, getThrottle());
-    else engine.startVanity({ mode: p.mode, windows: p.windows, residues: p.residues, sufMod: p.sufMod, want: p.want }, getThrottle());
-    plan = { type: p.type, prefix: p.prefix, suffix: p.suffix, want: p.want, ignoreCase: p.ignoreCase }; found = 0;
-    return { type: p.type, prefix: p.prefix, suffix: p.suffix, want: p.want, ignoreCase: p.ignoreCase, expectedKeys: p.expectedKeys };
+    engine.startVanity(workerPlan(p), getThrottle());
+    plan = { type: p.type, want: p.want, pattern: p.pattern }; found = 0;
+    return { type: p.type, kind: p.kind, pattern: p.pattern, prefix: p.prefix, suffix: p.suffix, want: p.want, ignoreCase: p.ignoreCase, expectedKeys: p.expectedKeys };
   }));
   ipcMain.handle('vanity:stop', guard(() => { if (engine.kind === 'vanity') engine.stopSearch(); return true; }));
   ipcMain.handle('vanity:list', guard(() => listVanityKeys(userDataDir)));

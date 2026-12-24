@@ -34,6 +34,14 @@ the version number.
 - **Devices** in a narrow window show the whole name on its own line.
 - **Claim key note**: shorter, with the details behind "What it is and where it is kept".
 - **One left edge**: all tabs and, in wide windows, the header line up.
+- **More kinds of vanity address**: besides "starts / ends with", the Vanity tab can now look for an address **made only
+  of** digits, letters, capitals or small letters, with as many other characters allowed as you choose; one with a
+  character **repeated** a number of times in a row (any character, or the one you choose); and one matching a
+  **regular expression**. As for a prefix, the tab shows the odds per key and the time to expect, the app checks
+  every address found again before it is saved, and the key file says what was searched for. These searches run at about
+  half to nine tenths of the speed of a prefix search, which the estimate takes into account. See `docs/VANITY.md`.
+- **Vanity time estimate**: it now counts the speed of the kind of search, so the time shown for a `1…` suffix alone,
+  which runs at about half the speed of a prefix, is no longer up to two times too short.
 
 ## 5.2.0
 

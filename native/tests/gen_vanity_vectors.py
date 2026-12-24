@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cross-language vectors: the Python reference's prefix windows and suffix parameters, for the JavaScript to match."""
+"""Cross-language vectors: the Python reference's prefix windows, suffix parameters and pattern odds, for the JavaScript to match."""
 import json, random, sys
 from ref import hash160
 from vanity_ref import address, prefix_range, suffix_params, prefix_windows_ci, suffix_residues_ci
@@ -28,5 +28,8 @@ out['bech32'] = {
 for i in range(40):
     k = random.randrange(2**60, 2**120); h = hash160(k)
     out['bech32']['addr'].append({'k': f'{k:x}', 'h': h.hex(), 'a': B.address(h)})
+# odds of "made only of" and "repeated" patterns (vanity_odds_ref.py: exact counts, written apart from the JavaScript)
+import vanity_odds_ref
+out['odds'] = vanity_odds_ref.vectors()
 json.dump(out, open(sys.argv[1], 'w'), indent=1)
 print('wrote', sys.argv[1])

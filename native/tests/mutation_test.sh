@@ -57,11 +57,14 @@ run "fused walk skips a divisor" kernels.h "u = fe_mul(u, fe_sub(c_consts.kg_x[i
 run "batch0 ignored"            kernels.h "(batch0 + b) * (u64)BATCH_KEYS" "(b) * (u64)BATCH_KEYS"
 run "sha pad length wrong"      fe.h "w[15] = 33 * 8;" "w[15] = 32 * 8;"
 run "ripemd rotate wrong"       fe.h "al = el; el = dl; dl = kp_rotl(cl, 10);" "al = el; el = dl; dl = kp_rotl(cl, 11);"
-# the scan's early-reject compare (hash160_pub_match): the planted keys, and the negative control with one word flipped
+# the scan's early-reject compare (hash160_pub_match): the planted keys, and the negative control with one word flipped.
+# Only a build without the closest call has it (KP_CLOSEST=0): the default build would never run these mutants.
+DEFS="-DKP_CLOSEST=0"
 run "early reject on wrong word"        fe.h "kp_rotl(br, 10) != target[2]) return false;" "kp_rotl(br, 10) != target[1]) return false;"
 run "early reject skips the last steps" fe.h "KP_UNROLL for (int j = 76; j < 80; j++) {" "KP_UNROLL for (int j = 76; j < 79; j++) {"
 run "early reject never compares all 5" fe.h "  return 0xEFCDAB89u + cl + dr == target[0] &&" "  return true || 0xEFCDAB89u + cl + dr == target[0] &&"
 run "early reject ignores last word"    fe.h "0x67452301u + bl + cr == target[4];" "true;"
+DEFS=""
 run_unit "reduction drops overflow carry"   fe.h "  if (c) fe_add_c(res);" "  if (false) fe_add_c(res);"
 run_unit "reduction skips final p-subtract" fe.h "  if (fe_ge_p(res)) fe_add_c(res);
   return res;
@@ -82,6 +85,23 @@ run "bech32 rows not uploaded"          worker.cu "en.consts.nlin = cmd.nlin;" "
 run "bech32 address checksum constant"  worker.cu "  chk ^= 1u;
   std::string out = \"bc1\";" "  std::string out = \"bc1\";"
 run "bech32 hrp expansion wrong"        worker.cu "std::vector<int> v = {3, 3, 0, 2, 3};" "std::vector<int> v = {3, 3, 0, 2, 2};"
+# pattern machines (vanitydfa, dfa.h): the self-test's planted keys (dkat.h) and negative controls must catch each of these
+run "pattern: carry past the cut ignored"   dfa.h "  if (r + 0xFFFFFFFFull >= (u64)LOW * B58_5) return 2;" ""
+run "pattern: rep symbol inverted"          dfa.h "(c_dfa.rep ? (u32)(v == prev) : v)" "(c_dfa.rep ? (u32)(v != prev) : v)"
+run "pattern: extra 1s skipped"             dfa.h "  const u32 z = dfa_zero_bytes(w, 6);
+  for (u32 i = 0; i < z; i++) dfa_step(q, prev, 0);" ""
+run "pattern: live keys reported early"     dfa.h "return !(f & DFA_LIVE) ? 0 : (f & DFA_SURE) ? 1 : 2;" "return !(f & DFA_LIVE) ? 0 : 1;"
+run "pattern: top chunk read as 2 digits"   dfa.h "  dfa_digits<3>(ch[6], q, prev, on);
+  dfa_digits<5>(ch[5]" "  dfa_digits<2>(ch[6], q, prev, on);
+  dfa_digits<5>(ch[5]"
+run "pattern: last 5 digits dropped"        dfa.h "dfa_digits<5>(ch[1], q, prev, on); dfa_digits<5>(ch[0], q, prev, on);" "dfa_digits<5>(ch[1], q, prev, on);"
+run "pattern: bech32 checksum constant"     dfa.h "  chk ^= 1u;
+  KP_UNROLL" "  KP_UNROLL"
+run "pattern: bech32 character off by a bit" dfa.h "return (u32)(two >> (59 - o)) & 31u;" "return (u32)(two >> (58 - o)) & 31u;"
+run "pattern: bech32 live keys reported"    dfa.h "if (f & DFA_SURE) return true; }" "if (f & DFA_LIVE) return true; }"
+run "pattern: live/sure one step short"     worker.cu "  for (int s = 0; s < c.dcut; s++) {" "  for (int s = 1; s < c.dcut; s++) {"
+run "pattern: rep table built from classes" worker.cu "(c.drep ? k : c.dcls[k])" "(c.drep ? 0u : c.dcls[k])"
+run "pattern: host check accepts anything"  worker.cu "  return c.daccept[q] != 0;" "  return true;"
 # The A/B baseline (make EARLY_REJECT=0 FUSED_INV=0): the plain compare and the two-pass inversion
 DEFS="-DKP_EARLY_REJECT=0 -DKP_FUSED_INV=0"
 run "unfused: centre step wrong"         kernels.h "centre_step(px, py, A[BATCH_HALF]);" "centre_step(px, py, A[0]);"
