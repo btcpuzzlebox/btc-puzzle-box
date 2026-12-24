@@ -964,8 +964,11 @@ static void random256(u64 out[4]) {
   out[3] &= 0x7FFFFFFFFFFFFFFFULL;                      // < 2^255: base + window can never wrap past the curve order
   if ((out[0] | out[1] | out[2] | out[3]) == 0) out[0] = 1;
 }
-// Searches full 256-bit private keys: key = B + w, where B is a fresh random 255-bit base for every chunk and w is
-// a random window position. Every GPU hit is recomputed and re-checked on the CPU before it is reported.
+// Searches full 256-bit private keys: key = B + w, where B is a fresh random 255-bit base and w is a random window
+// position. Every GPU hit is recomputed and re-checked on the CPU before it is reported.
+// A base gives at most one address: the keys of one chunk lie within the chunk's size of each other (about 2^34 on a
+// laptop GPU), so whoever held one of two such keys could work out the other in seconds. After a key found, the rest of
+// the chunk is dropped and a new base drawn.
 static bool run_vanity(Engine& en, const Cmd& cmd) {
   if (!upload_vanity(en, cmd)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
   g_duty = cmd.duty;
@@ -976,8 +979,8 @@ static bool run_vanity(Engine& en, const Cmd& cmd) {
     random256(en.B);
     const u128 chunk_start = random128() >> 28;          // < 2^100
     if (!en.init_chunk(chunk_start, en.threads)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.err).c_str()); return false; }
-    u64 done = 0;
-    while (!g_stop && done < en.chunk_batches) {
+    u64 done = 0; bool spent = false;                     // spent: this base has given its one address
+    while (!g_stop && !spent && done < en.chunk_batches) {
       const u32 nb = (u32)std::min<u64>(iters, en.chunk_batches - done);
       float ms = 0;
       if (!en.be.launch(done, nb, en.threads, 0, &ms, mode)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
@@ -985,12 +988,12 @@ static bool run_vanity(Engine& en, const Cmd& cmd) {
       if (!en.be.read_hits(hits)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return false; }
       done += nb; total += (u128)en.threads * nb * BATCH_KEYS;
       for (const HitRec& h : hits) {
-        if (found >= cmd.want) break;
+        if (found >= cmd.want || spent) break;            // the launch's other hits share this base: dropped
         u64 k[4]; en.scalar256(en.hit_key(chunk_start, h), k);
         aff a; u32 hh[5] = {0, 0, 0, 0, 0}; bool pt = scalar_mul_g(k, &a);
         if (pt) hash160_pub(2u + (u32)(a.y.v[0] & 1), a.x, hh);
         if (pt && vanity_match(en.consts, mode, hh)) {
-          found++;
+          found++; spent = true;
           emit("{\"ev\":\"vhit\",\"priv\":\"%s\",\"addr\":\"%s\",\"n\":%d}", key256_hex(k).c_str(), (cmd.atype == 1 ? p2wpkh_address(hh) : p2pkh_address(hh)).c_str(), found);
         } else {
           emit("{\"ev\":\"reject\",\"msg\":\"GPU reported a vanity candidate that failed CPU verification\"}");
@@ -1000,6 +1003,7 @@ static bool run_vanity(Engine& en, const Cmd& cmd) {
       double want = ms > 0.01f ? (double)iters * en.target_ms / ms : (double)iters * 2;
       want = std::max(0.5 * iters, std::min(2.0 * iters, want));
       iters = (u32)std::max(1.0, std::min(want, 65536.0));
+      if (spent) iters = 1;   // the next base starts with one batch: an easy pattern then costs a short launch per address, not a full one
       int duty = g_duty;
       if (duty < 100 && ms > 0) std::this_thread::sleep_for(std::chrono::microseconds((long)(ms * 1000.0 * (100 - duty) / duty)));
       double t = now_s(); win.emplace_back(t, total); while (win.size() > 2 && t - win.front().first > 15.0) win.pop_front();

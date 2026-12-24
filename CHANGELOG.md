@@ -6,6 +6,12 @@ the version number.
 
 ## Unreleased
 
+- **Vanity keys found close together** (security fix): addresses that one search found within about a minute of each
+  other could have private keys close to each other, so anyone holding one of those keys and knowing another of the
+  addresses could work out its key in seconds. Now every address found gets its own fresh random starting key. This
+  affects every version up to 5.2.0. If one search gave you more than one address and you gave away or exposed one of
+  their keys, move the coins off the others. A search that found one address, and keys nobody else has seen, are not at
+  risk.
 - **A found key is never deleted with its claim**: every key found for a prize puzzle now gets its own FOUND-KEY file,
   also with the WebGPU engine. A claim that a pool accepted, or that you stopped, ends only once that file is written.
   And a disk that is nearly full no longer damages a claim in progress.

@@ -89,6 +89,11 @@ hits = collect(3); st = w.wait('stopped', 20)
 ok(all(len(h['priv']) == 64 and address_of_key(int(h['priv'], 16)) == h['addr'] and h['addr'].endswith('Ab') for h in hits), 'suffix search: 3 verified addresses ending in Ab (checked by the Python reference)')
 ok(len({h['priv'] for h in hits}) == 3 and all(int(h['priv'], 16) > 2**128 for h in hits), 'keys are distinct, full-size (256-bit) keys')
 ok(st['reason'] == 'done' and st['found'] == 3, 'session ends itself after the requested number')
+# One base, one address: two keys found in the same chunk differ by less than the chunk, so whoever holds one could work
+# out the other. 'z' matches about 70 keys of each 4112-key chunk here, so without a fresh base all 5 would share one.
+m, r = suffix_params('z'); vanity(2, '-', '-', m, r, 5)
+ks = [int(h['priv'], 16) for h in collect(5)]; w.wait('stopped', 20)
+ok(all(abs(a - b) > 2**64 for i, a in enumerate(ks) for b in ks[i + 1:]), 'every address found comes from its own random base: no two keys within 2^64 of each other')
 # prefix window (+ suffix): 1Kx...  ending in 'z'
 lo, hi = prefix_range('1Kx'); m, r = suffix_params('z')
 vanity(1, f'{lo:040x}', f'{hi:040x}', m, r, 2)

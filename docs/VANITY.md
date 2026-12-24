@@ -26,7 +26,8 @@ The file holds the address, the private key as **WIF** (compressed; any wallet's
 
 ## What is guaranteed, and how it is checked
 - Keys are **full 256-bit**: every chunk uses a fresh random 255-bit base plus a random window position, so a vanity key is
-  as unguessable as any other.
+  as unguessable as any other. A base gives **at most one address**: the keys of one chunk lie close together, so after a
+  key is found the rest of the chunk is dropped and a new base drawn. No two found keys are related.
 - Every GPU hit is recomputed on the CPU by the worker (point multiplication, hash160, base58check), then **again in the app
   by a separate pure-JavaScript implementation** (`app/src/reference/address.js`); only a key that passes both, and matches the
   pattern exactly, is shown or saved.

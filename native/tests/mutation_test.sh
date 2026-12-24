@@ -4,6 +4,7 @@
 #   * self-test group:  the worker must refuse to start ("fatal")
 #   * unit group:       the vector checker must report failures (rare arithmetic branches that random
 #                       data, and real searches, essentially never reach)
+#   * protocol group:   the protocol tests must fail (rules only a search shows, such as one address per base)
 cd "$(dirname "$0")/.."
 MUT=$(mktemp -d); caught=0; missed=0; DEFS=""
 mutate() {  # file old new  -> writes the mutated copy of src/ into $MUT/src
@@ -16,11 +17,20 @@ assert old in s, 'pattern missing: ' + old
 open(p, 'w').write(s.replace(old, new, 1))
 PYEOF
 }
+build() {  # name -> the mutated CPU worker in $MUT/w
+  g++ -O1 -std=c++17 -DPUZZLEBOX_CPU $DEFS -pthread -w -x c++ -o "$MUT/w" "$MUT/src/worker.cu" 2>"$MUT/err.txt" && return
+  echo "BUILD ERROR  $1"; head -3 "$MUT/err.txt"; missed=$((missed+1)); return 1
+}
 run() {
   mutate "$2" "$3" "$4" || { echo "NO PATTERN   $1"; missed=$((missed+1)); return; }
-  g++ -O1 -std=c++17 -DPUZZLEBOX_CPU $DEFS -pthread -w -x c++ -o "$MUT/w" "$MUT/src/worker.cu" 2>"$MUT/err.txt" || { echo "BUILD ERROR  $1"; head -3 "$MUT/err.txt"; missed=$((missed+1)); return; }
+  build "$1" || return
   out=$("$MUT/w" --selftest-only --threads 8 --chunk-batches 2 2>&1 | head -1)
   if [[ "$out" == *'"ev":"fatal"'* ]]; then echo "CAUGHT       $1"; caught=$((caught+1)); else echo "NOT CAUGHT   $1"; missed=$((missed+1)); fi
+}
+run_proto() {
+  mutate "$2" "$3" "$4" || { echo "NO PATTERN   $1"; missed=$((missed+1)); return; }
+  build "$1" || return
+  if (cd tests && timeout 300 python3 protocol_test.py "$MUT/w" >/dev/null 2>&1); then echo "NOT CAUGHT   $1 (protocol)"; missed=$((missed+1)); else echo "CAUGHT       $1 (protocol)"; caught=$((caught+1)); fi
 }
 run_unit() {
   mutate "$2" "$3" "$4" || { echo "NO PATTERN   $1"; missed=$((missed+1)); return; }
@@ -78,6 +88,7 @@ run "unfused: centre step wrong"         kernels.h "centre_step(px, py, A[BATCH_
 run "unfused: tid_base ignored in pairs" kernels.h "check_pair<MODE>(ltid, c, i, A[i]," "check_pair<MODE>(tid, c, i, A[i],"
 run "plain compare ignores last word"    kernels.h "h[3] == c_consts.target[3] && h[4] == c_consts.target[4];" "h[3] == c_consts.target[3];"
 DEFS=""
+run_proto "vanity: one base gives several addresses" worker.cu "if (found >= cmd.want || spent) break;" "if (found >= cmd.want) break;"
 echo "---"
 echo "caught=$caught missed=$missed. Every mutant should be caught (the one-word-flipped negative control now catches a compare that ignores a word)."
 rm -rf "$MUT"
