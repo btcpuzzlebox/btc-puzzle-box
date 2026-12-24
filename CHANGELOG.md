@@ -4,6 +4,13 @@ What changed in each release, for people who use the app. The release script (`n
 section for the version it releases as the GitHub release notes, so write it before releasing: rename *Unreleased* to
 the version number.
 
+## Unreleased
+
+- **Tabs open at the top**: opening a tab from the tray menu or an achievement pop-up while the page was scrolled down no
+  longer lands you partway down the new tab.
+- **Narrow windows and phones**: the tabs sit on their own row under the name, which now stays visible.
+- **Easier to read**: a device that is switched off is no longer faded, and links are saffron instead of lavender.
+
 ## 5.2.0
 
 A claim that stalls now sends a higher-fee version of itself, and a Ready check shows what a win depends on.

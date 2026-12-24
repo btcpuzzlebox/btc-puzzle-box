@@ -21,11 +21,14 @@ export function showTab(name, { focus = false } = {}) {
   }
   if (focus) tabEl(name)?.focus();
   if (current === name) return;
+  const first = current === null;
   current = name;
   if (fromHash() !== name) history.replaceState(null, "", `#${name}`);
   // panels measured while hidden (the search map's canvas) redraw at their real size now
   window.dispatchEvent(new Event("resize"));
   window.dispatchEvent(new CustomEvent("tabchange", { detail: { tab: name } }));
+  // a new tab opens at its top (a reload keeps its place); a caller that scrolls to a field does so after this
+  if (!first) window.scrollTo(0, 0);
 }
 
 // A running search on a tab that is not open: a dot on the tab, and its name for screen readers.

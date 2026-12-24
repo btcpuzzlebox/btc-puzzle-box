@@ -38,6 +38,8 @@
 
 body { min-height: 100vh; background: var(--bg); }
 ::selection { background: var(--accent); color: var(--ink); }
+/* every link is saffron, never the browser's lavender; a link with a colour of its own keeps it */
+a { color: var(--accent); }
 
 /* ---- Top bar ---- */
 .topbar::after { left: 0; right: 0; height: 1px; background: var(--line); }
@@ -214,7 +216,6 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .gpu-group > .telemetry-title { margin-top: 0; }   /* the CPU block and the GPUs block: two titled lists */
 .gpu-group:not([hidden]) ~ .gpu-group:not([hidden]) > .telemetry-title { margin-top: 18px; }
 .gpu-row { padding: 12px 14px; }
-.gpu-row.is-off { opacity: 0.6; }
 .gpu-head { display: flex; align-items: center; gap: 10px; }
 .gpu-label { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; cursor: pointer; }
 .gpu-on { width: 16px; height: 16px; accent-color: var(--accent); }
@@ -380,8 +381,12 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 /* a search is running on this tab (it keeps running while another tab is open) */
 .tab[data-running]::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--pass); }
 .tab-panel[hidden] { display: none !important; }
-@media (max-width: 640px) { .tabs { gap: 16px; } }
-@media (max-width: 420px) { .brand-name { display: none; } }
+/* narrow windows: the tabs get a row of their own under the name; all five fit from 360px, and it scrolls below that */
+@media (max-width: 680px) {
+  .topbar { flex-direction: column; align-items: flex-start; gap: 0; padding-bottom: 0; }
+  .tabs { width: 100%; max-width: 440px; justify-content: space-between; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  .tab { flex: none; margin: 0; padding: 12px 0; font-size: 14px; }
+}
 
 /* ---- Vanity tab inside the main window ---- */
 #panel-vanity .vbody { max-width: 1000px; padding: 18px 20px 28px; gap: 14px; }
@@ -691,8 +696,9 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .gpu-state[data-state="searching"] { background: rgba(159, 220, 180, 0.14); }
 .gpu-state[data-state="searching"]::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
 .gpu-row:has(.gpu-state[data-state="searching"]) .gpu-rate { font-size: 15px; }
-.gpu-row.is-off { opacity: 0.5; }
+/* muted colour, not a faded row: its load menu still works */
 .gpu-row.is-off .gpu-name { font-weight: 600; }
+.gpu-row.is-off .gpu-name, .gpu-row.is-off .gpu-rate { color: var(--muted); }
 /* the payout address is locked while a search runs */
 .input-wrap:has(input:disabled) { opacity: 0.6; }
 .input-wrap input:disabled { cursor: not-allowed; }
