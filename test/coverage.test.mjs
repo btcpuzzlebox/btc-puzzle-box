@@ -81,7 +81,7 @@ test("the page shows the per-day and per-year chance from the live speed", async
   const fs = await import("node:fs");
   const html = fs.readFileSync(new URL("../app/index.html", import.meta.url), "utf8"), js = fs.readFileSync(new URL("../app/src/main.js", import.meta.url), "utf8");
   for (const id of ["cov-day", "cov-year"]) { assert.ok(html.includes(`id="${id}"`), id); assert.ok(js.includes(`set("${id}"`), id); }
-  assert.match(js, /if \(rate > 0\) coverageRate = rate;/);
+  assert.match(js, /if \(!still && rate > 0\) coverageRate = rate;/);   // a stale speed (Stop, a pause) is not live
 });
 
 test("a record saved with the old 400-slot map is kept: keys, chunks and where they landed", () => {

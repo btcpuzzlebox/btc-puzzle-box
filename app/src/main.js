@@ -44,6 +44,9 @@ import { initKangarooPanel } from "./kangaroo-panel.js";
 import { installExplorerFetch } from "./explorer-fetch.js";
 import { setGpuStatus, GPU_STATUS_NATIVE_FAILED, GPU_STATUS_DESKTOP_NO_GPU, GPU_STATUS_NO_WEBGPU, GPU_STATUS_DEVICE_REFUSED, GPU_STATUS_DEVICE_LOST, GPU_STATUS_COMPILE_FAILED, GPU_STATUS_TIMED_OUT, GPU_STATUS_DIAGNOSTIC, GPU_STATUS_ADRENO, GPU_STATUS_CHECK_FAILED } from "./gpu-status.js";
 import { liveRung } from "./odds-race.js";
+import { searchState } from "./search-state.js";
+import { markRunning, showTab } from "./tabs.js";
+import { initFoundKey } from "./found-key.js";
 import { wireInstallPrompt, noteSearchStarted } from "./install-prompt.js";
 import { noteDispatch, wireTabVisibilityNotice } from "./tab-pause.js";
 
@@ -212,6 +215,8 @@ const setBanner = (text, fail = false) => {
   el.classList.toggle("fail", fail);
   el.textContent = text;
 };
+// A found key has its own box (found-key.js); the banner takes its text only when the box cannot be drawn.
+const foundKey = initFoundKey({ setBanner, hideBanner: () => { $("result-banner").hidden = true; } });
 const fmt = (n) => n.toLocaleString();
 const fmtBig = (n) => Number(n).toLocaleString();
 
@@ -431,7 +436,54 @@ let adapterRef = null;
 // worker process (see native/), so the WebGPU adapter, WGSL capability check and shader setup are skipped.
 // The claim pipeline below is shared by both engines.
 const NATIVE_ENGINE = typeof window !== "undefined" && !!window.puzzleboxNative;
-if (NATIVE_ENGINE) initGpuPanel().catch((e) => console.warn("GPU panel:", e));
+// What the search is doing, as search-state.js reads it. renderSearchState alone writes it on the page: the line
+// under the payout address, the "—" for the speed, the dot on the Search tab and the word on the "This device" rung.
+let searchOn = false, searchRan = false, gpuList = null;
+let searchNow = searchState();
+const renderSearchState = () => {
+  const s = searchState({ on: searchOn, ran: searchRan, gpus: gpuList });
+  // device lists come every second: rewriting the same text would have a screen reader repeat it
+  if (s.state === searchNow.state && s.text === searchNow.text) return;
+  searchNow = s;
+  const line = $("search-state");
+  if (line) { line.textContent = s.text; line.dataset.state = s.state; }
+  markRunning("puzzle", searchOn, { paused: s.state === "paused" });
+  if (s.state === "searching") { liveRung.resume(); return; }
+  for (const id of ["m-rate", "kg-rate"]) { const e = $(id); if (e) e.textContent = "—"; }
+  liveRung.pause(s.state);
+};
+// A speed reported while not searching is stale. Stop ends "running" at once, and the device that answers last may
+// count itself alone.
+const staleSpeed = () => searchNow.state !== "searching" || !coordinator?.running;
+// "No wallet?" or an address problem, and the search's line, share one place under the field: the help while it has
+// something to say, else the line. A browser has no payout field, so no help.
+const payoutSlot = () => {
+  const help = $("payout-help"), line = $("search-state"), field = $("user-payout-address");
+  if (!help || !line || !field) return;
+  const say = !isBrowserMode() && (!field.value.trim() || help.classList.contains("bad"));
+  if (!isBrowserMode()) help.hidden = !say;
+  line.hidden = say;
+  // only while it shows: a hidden text that is pointed at is still read out
+  if (say) field.setAttribute("aria-describedby", "payout-help"); else field.removeAttribute("aria-describedby");
+};
+payoutSlot();
+if (NATIVE_ENGINE) initGpuPanel(undefined, undefined, { onGpus: (gpus) => { gpuList = gpus; renderSearchState(); } }).catch((e) => console.warn("GPU panel:", e));
+// attached at load, not after the engine's self-test: an address typed meanwhile is kept
+$("user-payout-address").addEventListener("input", () => {
+  // Clear a stale invalid flag as soon as the user edits, so the red
+  // border/text doesn't stick after they start fixing the address.
+  $("user-payout-address").removeAttribute("aria-invalid");
+  payoutProblem(null);
+  payoutSlot();
+  checkPayout();
+  // Persist what the user types (link-param prefills assign .value and so
+  // never fire this — only the device owner's own typing updates storage).
+  const typed = $("user-payout-address").value.trim();
+  if (!isBrowserMode()) try {
+    if (typed) localStorage.setItem(PAYOUT_KEY, typed);
+    else localStorage.removeItem(PAYOUT_KEY);
+  } catch { /* storage unavailable (private mode) — field still works */ }
+});
 let claimSetup = null;   // this install's claim key: the backup copy's recipient, and the reminder to copy the key
 // The Ready check under "Where the prize goes" (ready-check.js), desktop app only: a browser claims nothing. It only
 // informs: no line blocks Start, changes the tray or notifies.
@@ -495,7 +547,7 @@ let kangarooRunId = 0;   // changes with every search start, so the achievements
 // Always surface the privkey + signed hex first so the finder can recover by
 // hand. Orchestration lives in claim-orchestrator.js; see docs/claim-privacy.md.
 // ---- claim status panel and the read-only claim watch ----------------------------------------------------------------
-// Separate from #result-banner (reserved for found keys and hard errors). Everything shown here is public information:
+// Separate from #result-banner (hard errors) and from the found key's box. Everything shown here is public information:
 // txids, block heights, confirmation counts, prize outpoints. It never shows the private key or a signed transaction.
 const CLAIM_LEVEL_CLASS = { success: "success", warn: "warn", critical: "critical", info: "" };
 const setClaimStatus = (text, level = "info") => {
@@ -582,19 +634,11 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) =
     : keySaved
     ? `The key is saved in this browser (localStorage "puzzlecrack.recoveredKeys") — copy it somewhere safe now.`
     : `WARNING: could not save the key to this browser. COPY IT NOW, it exists nowhere else.`;
-
-  // Shared by the TWO paths that hand the finder a key and no transaction: a missing
-  // UTXO snapshot, and a claim build that failed. That is the most dangerous state this
-  // app can produce, because the obvious way to spend a recovered puzzle key is the way
-  // that loses it. A puzzle key sits in a narrow range, so any public broadcast reveals
-  // a pubkey that falls to Pollard's kangaroo in minutes; that is how 66 and 69 were
-  // taken. Defined once so the two banners cannot drift apart.
-  const manualClaimWarning =
-    `You have to build and sign the spend yourself. Never share this private key with ` +
-    `anyone and never paste it into a website. Once you have a signed transaction, submit ` +
-    `THAT privately via slipstream.mara.com. Do NOT send it to a public explorer, a public ` +
-    `node, or any online service that broadcasts, or it will be front-run and stolen ` +
-    `before it confirms.`;
+  // Everything this run tells the found key's box. First the key and where it is kept: found-key.js keeps a later state
+  // of the same key over this "found", so running a claim again does not take the box back.
+  const boxNews = (news) => foundKey.claim({ puzzle: record ? record.puzzle : PUZZLE_NUMBER, hex, address: userPayoutAddress,
+    keyNote, keyLost: !keySaved, state: "found", ...news });
+  boxNews();
 
   const report = record ? claimReporter(record) : null;
   // #71's prize outputs ship with the app; any other puzzle's were fetched, verified and kept when it was picked
@@ -607,9 +651,7 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) =
     if (utxos.length === 0) { await report.failed("no UTXOs for the target address (offline, or no snapshot)", !navigator.onLine); }
   }
   if (utxos.length === 0) {
-    setBanner(
-      `KEY FOUND: priv=0x${hex} for ${addr}, but no UTXO snapshot was captured for this ` +
-      `address. ${manualClaimWarning} ${keyNote}`, true);
+    boxNews({ state: "noclaim", reason: `no UTXO snapshot was captured for ${addr}` });
     return;
   }
 
@@ -617,7 +659,7 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) =
   // built-in fallback address: Start refuses to run without a valid one, so this cannot fail; if it ever did, the key is
   // already saved and shown, and nothing is built rather than paying anyone else.
   if (!isLikelyBitcoinAddress(userPayoutAddress)) {
-    setBanner(`KEY FOUND: priv=0x${hex}. ${keyNote}\n\nNo valid payout address: no claim was built.`, true);
+    boxNews({ state: "noclaim", reason: "there is no valid payout address" });
     if (report) await report.failed("no valid payout address", false);
     return;
   }
@@ -643,9 +685,9 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) =
     // sits BEFORE any tier has run. A network
     // that drops packets rather than refusing them leaves an import pending, not
     // rejected, so without this the hit path could hang here indefinitely: nothing
-    // submitted, no banner, and a finder staring at an idle page. With it, the
-    // failure becomes the manual-claim banner below, which carries the key and the
-    // do-not-broadcast warning. Generous, because this is the prize path.
+    // submitted, and a key's box that says "being signed and sent" for ever. With it,
+    // the failure becomes "no claim was built" below, and the box shows the
+    // do-it-yourself warning with the key. Generous, because this is the prize path.
     const CLAIM_IMPORT_DEADLINE_MS = 20000;
     const [{ orchestrateClaim }, { DUST_LIMIT_SATS, estimateClaimVbytes }] = await Promise.race([
       Promise.all([
@@ -678,24 +720,22 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) =
     }, report ? { onBuilt: (std) => report.signed(std, claimUtxos), onShieldBuilt: (sh) => report.shieldBuilt(sh) } : {});
   } catch (e) {
     if (report) await report.failed(`claim pipeline: ${e.message}`, !navigator.onLine);
-    // This catch had no anti-front-running warning, which made it the most dangerous
-    // banner in the app: it hands over a key with no transaction and no guidance.
+    // This case hands over a key with no transaction, so it must carry the guidance:
+    // without the anti-front-running warning it would be the most dangerous state in
+    // the app.
     //
     // It is also the likeliest shape of a hit years from now. prize-claim.js pulls
     // @scure/btc-signer from esm.sh and is only imported on a hit, so if that CDN is
     // gone the tx cannot be built at all and none of the three tiers can run. The key
     // still survives, because it is saved above before anything here can fail.
     //
-    // Deliberately says "did not produce a usable signed transaction" rather than "no
+    // Deliberately says "gave no usable signed transaction" rather than only "no
     // transaction was built". This catch is broader than the failed-import case: it also
     // covers a throw from orchestrateClaim, which can happen after the standard variant
     // has been built (buildClaimPayload is not inside its own try). Claiming nothing was
-    // built could talk a finder out of a signed tx that does exist, so the wording
-    // states only what is certain, that nothing usable reached this banner.
-    setBanner(
-      `KEY FOUND: priv=0x${hex} for ${addr}, but the automatic claim pipeline failed: ` +
-      `${e.message}. It did not produce a usable signed transaction, so the prize is ` +
-      `claimable from this key alone. ${manualClaimWarning} ${keyNote}`, true);
+    // built could talk a finder out of a signed tx that does exist, so the reason
+    // states only what is certain, that nothing usable reached this code.
+    boxNews({ state: "noclaim", reason: `the automatic claim for ${addr} failed (${e.message}) and gave no usable signed transaction` });
     console.error("claim build failed:", e);
     return;
   }
@@ -706,12 +746,14 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) =
   // (offline) claim is watched once it is relayed. The watch never signs, submits or holds the key.
   const ladder = ladderWatchInfo(variants.ladder);
   if (!queued && variants && variants.standard) {
-    startClaimWatch({
-      txids: { standard: variants.standard.txid, shield: variants.shield ? variants.shield.txid : null, ...(ladder ? { ladder: ladder.txids } : {}) },
-      ...(ladder ? { ladderRates: ladder.rates } : {}),
-      // the inputs the claim actually spent (after any live refresh), not the original snapshot
-      outpoints: claimUtxos.map((u) => ({ txid: u.txid, vout: u.vout })),
-    }, variants.ladder);
+    try {
+      startClaimWatch({
+        txids: { standard: variants.standard.txid, shield: variants.shield ? variants.shield.txid : null, ...(ladder ? { ladder: ladder.txids } : {}) },
+        ...(ladder ? { ladderRates: ladder.rates } : {}),
+        // the inputs the claim actually spent (after any live refresh), not the original snapshot
+        outpoints: claimUtxos.map((u) => ({ txid: u.txid, vout: u.vout })),
+      }, variants.ladder);
+    } catch (e) { terminalLog(`claim watch could not start: ${e.message}`); }
   }
   if (variants.ladder?.length) terminalLog(`claim higher-fee versions signed (not sent): ${variants.ladder.map((v) => `${v.feeRateSatPerVb} sat/vB`).join(", ")}`);
 
@@ -719,7 +761,14 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) =
   console.log("standard tx:", variants.standard.txid, variants.standard.hex);
   if (variants.shield) console.log("shield tx:", variants.shield.txid, variants.shield.hex);
 
-  const payoutLine = `${variants.standard.userAmount.toLocaleString()} sats → ${destination}.`;
+  // The signed claim, for the box: what it pays and where, the transaction to submit by hand, and the pools that took it.
+  // The amount is that of the transaction the pool took: Rebar Shield's variant pays its own fee.
+  const claimFacts = () => ({
+    address: destination, txHex: variants.standard.hex, txid: variants.standard.txid,
+    sats: tier1.shield?.ok && !tier1.slipstream?.ok && variants.shield ? variants.shield.userAmount : variants.standard.userAmount,
+    pools: [tier1.shield?.ok ? { name: "Rebar Shield", txid: tier1.shield.txid } : null,
+      tier1.slipstream?.ok ? { name: "MARA Slipstream", txid: tier1.slipstream.txid } : null].filter(Boolean),
+  });
 
   // a claim in progress: the main process retries it until a pool accepts (the queue below only carries the backup copy)
   if (report) {
@@ -730,16 +779,18 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) =
   // Offline: persist the queue entry; the auto-drain relays it on reconnect.
   if (queued && queueEntry) {
     // with a record, the pools are retried by the main process: queued then only for a backup copy to relay
-    if (!report) enqueueClaim(queueEntry);
-    else if (queueEntry.wrap) enqueueClaim({ ...queueEntry, shieldSubmitted: true });
-    const queuedWhat = queueEntry.wrap
-      ? "the backup copy is queued for your claim key and goes out when connectivity returns"
-      : report ? "it is submitted to the private pools when connectivity returns"
-        : "it is queued and submitted to the private pools when connectivity returns";
-    setBanner(
-      `KEY FOUND: priv=0x${hex}. TX built and signed but you're OFFLINE — ${queuedWhat}. Once you are back online you can also submit it ` +
-      `yourself PRIVATELY via slipstream.mara.com. Do NOT paste this into a public explorer ` +
-      `or node. ${keyNote}\n\nStandard tx hex (also saved in this browser):\n\n${variants.standard.hex}`, true);
+    let kept = true;   // storage can refuse it (full, or off): the key and the transaction still have to reach the box
+    try {
+      if (!report) enqueueClaim(queueEntry);
+      else if (queueEntry.wrap) enqueueClaim({ ...queueEntry, shieldSubmitted: true });
+    } catch (e) { kept = false; console.warn("claim not queued:", e); }
+    // the backup copy's state shows once a pool has taken the claim
+    const backup = relay.off ? "The backup copy is switched off."
+      : !queueEntry.wrap ? "The backup copy could not be built, which does not affect this claim."
+        : kept ? "The backup copy is queued for your claim key and goes out at the next reconnect or restart."
+          : "The backup copy could not be kept, which does not affect this claim.";
+    boxNews({ ...(kept || report ? { state: "offline" }
+      : { state: "waiting", reason: "you are offline, and the claim could not be kept to be sent later", retries: false }), backup, ...claimFacts() });
     return;
   }
 
@@ -747,13 +798,13 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) =
   // could not be built (nostr-tools is fetched on demand and the fetch can fail), and
   // that must not read as a failed claim: it is the user's encrypted backup copy, and
   // whether a pool accepted the tx is reported separately below.
-  const relayNote = relay.off
-    ? "the backup copy is switched off"
+  const backup = relay.off
+    ? "The backup copy is switched off."
     : relay.anyAccepted
-      ? "backup copy sent, encrypted to your claim key"
+      ? "Backup copy sent, encrypted to your claim key."
       : relay.attempted
-        ? "the backup copy's relays did not confirm"
-        : "the backup copy could not be built, which does not affect this claim";
+        ? "The backup copy's relays did not confirm."
+        : "The backup copy could not be built, which does not affect this claim.";
 
   // Which private pools took it. tier1.ok is "at least one", so name them.
   const pools = tier1.attempted
@@ -762,25 +813,13 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) =
     : [];
 
   if (tier1.ok) {
-    // Tier 1 succeeded: submitted privately via Rebar Shield. Still surface the
-    // Slipstream-ready standard hex — Shield accepting a tx does not mean a pool
-    // ever mines it (a dry run sat unconfirmed for 64 blocks after an accepted
-    // submission, docs/claim-testing.md), and without the hex on screen the user
-    // has no way to act on that.
-    setBanner(
-      `🎉 KEY FOUND! Submitted privately to ${pools.join(" and ")}; ${relayNote}. ${payoutLine}\n\n` +
-      `priv=0x${hex}\n${keyNote}\n\n` +
-      `If it has not confirmed within a few hours, submit it yourself PRIVATELY via ` +
-      `slipstream.mara.com — do NOT paste it into a public explorer or node, or it will be ` +
-      `front-run and stolen. Standard tx hex:\n\n${variants.standard.hex}`);
+    // Tier 1 succeeded: submitted privately. The box still carries the Slipstream-ready standard hex — Shield accepting a
+    // tx does not mean a pool ever mines it (a dry run sat unconfirmed for 64 blocks after an accepted submission,
+    // docs/claim-testing.md), and without the hex on screen the user has no way to act on that.
+    boxNews({ state: "accepted", backup, ...claimFacts() });
   } else {
-    // Tier 3: automatic path did not confirm — instruct manual private submission.
-    setBanner(
-      `KEY FOUND: priv=0x${hex}. Automatic private submission did not confirm ` +
-      `(${tier1.error || tier1.reason || "unknown"}); ${relayNote}. SUBMIT IT YOURSELF ` +
-      `PRIVATELY via slipstream.mara.com — do NOT paste it into a public explorer or node, ` +
-      `or it will be front-run and stolen. ${keyNote}\n\n` +
-      `Standard tx hex:\n\n${variants.standard.hex}`, true);
+    // Tier 3: automatic path did not confirm. With no record, nothing sends it again: the finder submits it by hand.
+    boxNews({ state: "waiting", reason: tier1.error || tier1.reason || "unknown", retries: !!report, backup, ...claimFacts() });
   }
 
   if (!report) try {
@@ -830,9 +869,17 @@ const claimReporter = (record) => {
     failed: (error, offline) => shown(safe(claimApi.claimFailed(record.id, { error: String(error), offline: !!offline }))),
   };
 };
+// What a record holds of its signed transaction, as the found key's box takes it.
+const signedFacts = (record) => (record.signed?.standardHex
+  ? { address: record.payout, sats: record.signed.userAmount, txHex: record.signed.standardHex, txid: record.signed.txid } : {});
+// The "not accepted yet" banner of each resent claim: taken down when the box takes that claim over.
+const resentBanners = new Map();
 // A claim whose transaction is already signed: send exactly it again to both pools (no key needed, no rebuild).
 const resubmitSigned = async (record) => {
   const report = claimReporter(record);
+  // The found key's box, if it shows this claim's key; otherwise (after a restart) the banner says how it went.
+  const hex = BigInt("0x" + record.priv).toString(16).padStart(64, "0");
+  const boxFacts = () => ({ puzzle: record.puzzle, hex, ...signedFacts(record) });
   const { shield, slipstream } = await submitHexToPools(record.signed.standardHex, { txid: record.signed.txid });
   terminalLog(`claim ${record.id}: resent ${record.signed.txid}: shield ${shield.ok ? "ok" : shield.error}; slipstream ${slipstream.ok ? "ok" : slipstream.error}`);
   if (shield.ok || slipstream.ok) {
@@ -846,11 +893,20 @@ const resubmitSigned = async (record) => {
           outpoints: record.utxos.map((u) => ({ txid: u.txid, vout: u.vout })) }, versions);
       } catch (e) { terminalLog(`claim watch could not start: ${e.message}`); }
     }
-    setBanner(`Claim for puzzle #${record.puzzle} accepted by a private pool (txid ${record.signed.txid}); it pays ${record.payout}.`);
+    if (foundKey.holds(hex)) foundKey.claim({ ...boxFacts(), state: "accepted",
+      pools: [shield.ok ? { name: "Rebar Shield", txid: shield.txid || record.signed.txid } : null,
+        slipstream.ok ? { name: "MARA Slipstream", txid: slipstream.txid || record.signed.txid } : null].filter(Boolean) });
+    else setBanner(`Claim for puzzle #${record.puzzle} accepted by a private pool (txid ${record.signed.txid}); it pays ${record.payout}.`);
   } else {
     await report.failed(`shield: ${shield.error}; slipstream: ${slipstream.error}`, !navigator.onLine);
-    if (record.attempts === 0) setBanner(`KEY FOUND for puzzle #${record.puzzle}: the claim was not accepted yet (${shield.error}); the app keeps trying. ` +
-      `Standard tx hex, for a private submission at slipstream.mara.com only:\n\n${record.signed.standardHex}`, true);
+    if (foundKey.holds(hex)) foundKey.claim({ ...boxFacts(), state: navigator.onLine ? "waiting" : "offline",
+      reason: `shield: ${shield.error}; slipstream: ${slipstream.error}`, retries: true, pools: [] });
+    else if (record.attempts === 0) {
+      const text = `KEY FOUND for puzzle #${record.puzzle}: the claim was not accepted yet (${shield.error}); the app keeps trying. ` +
+        `Standard tx hex, for a private submission at slipstream.mara.com only:\n\n${record.signed.standardHex}`;
+      resentBanners.set(record.id, text);
+      setBanner(text, true);
+    }
   }
 };
 const runRecordClaim = (record) => {
@@ -871,7 +927,19 @@ const runRecordClaim = (record) => {
     }
     // a stored transaction is resent as it is; refused three times, it is built again (fresh fee and inputs)
     if (record.state === "signed" && record.signed && record.attempts < 3) return resubmitSigned(record);
-    if (record.state === "signed") record = await claimApi.claimUpdate(record.id, { rebuild: true });
+    if (record.state === "signed") {
+      // Before the stored transaction is dropped: after a restart the box is empty, and if the rebuild fails it must
+      // not say "No claim was built". It takes over from the banner the resends left.
+      const signed = signedFacts(record);
+      if (signed.txHex) {
+        foundKey.claim({ puzzle: record.puzzle, hex, state: "waiting", reason: record.lastError, pools: [], ...signed });
+        const old = resentBanners.get(record.id);
+        try {
+          if (old && $("result-banner").textContent === old) $("result-banner").hidden = true;
+        } catch { /* the banner stays */ }
+      }
+      record = await claimApi.claimUpdate(record.id, { rebuild: true });
+    }
     return runClaim({ priv, hex, addr: record.address, userPayoutAddress: record.payout, record });
   })().catch(async (e) => {
     console.error("claim run failed:", e);
@@ -1145,6 +1213,7 @@ const wireSearch = () => {
       if (!(await isValidBitcoinAddress(pay))) {
         payoutProblem(pay ? "This is not a valid Bitcoin address (a character is probably mistyped). Check it: the prize is paid to it and to nothing else."
                           : "Enter your payout address first: a found prize is paid to it, and to nothing else.");
+        payoutSlot();
         startBtn.disabled = false;
         return;
       }
@@ -1178,6 +1247,7 @@ const wireSearch = () => {
 
     stopBtn.disabled = false;
     $("result-banner").hidden = true;
+    foundKey.clearPractice();   // a real key stays
     const idleLabel = startBtn.textContent;
     startBtn.textContent = "Searching…";
     startBtn.classList.add("searching");
@@ -1196,7 +1266,8 @@ const wireSearch = () => {
     let achNotedAt = 0;
     kangarooRunId++;
     terminalLog(`SEARCH START range=0x${rangeStart.toString(16)}..0x${rangeEnd.toString(16)} target=${targetAddress}`);
-    liveRung.resume();
+    searchOn = true;
+    renderSearchState();
     lifetime.startSession();
     coverage.startSession();
     const readyTimer = setInterval(refreshReady, READY_REFRESH_MS);   // the pools and the prize, while it runs
@@ -1206,7 +1277,7 @@ const wireSearch = () => {
       await coordinator.start({
         rangeStart, rangeEnd, targetAddress, puzzle: PUZZLE_NUMBER, payout: searchPayout,
         ...(KANGAROO ? { kangarooPuzzle: PUZZLE_NUMBER, onKangaroo: (st) => {
-          kangarooPanel?.update(st);
+          kangarooPanel?.update(st, { still: staleSpeed() });
           if (performance.now() - achNotedAt >= 1000) {
             achNotedAt = performance.now();
             noteFact({ searching: true, puzzle: PUZZLE_NUMBER, method: "kangaroo", kangarooRun: kangarooRunId, jumpsSession: st.jumpsSession });
@@ -1228,11 +1299,13 @@ const wireSearch = () => {
         },
         onProgress: ({ totalChecked, rate, dispatchKeys, chunkPriv, chunkSpan, chunkThreads, chunkDone }) => {
           // rate is null until the first dispatch lands in the rolling window.
-          $("m-rate").textContent = rate === null ? "—" : fmtBig(Math.floor(rate));
+          // paused or stopped, a late update carries a stale speed: none is shown or counted on
+          const still = staleSpeed();
+          $("m-rate").textContent = still || rate === null ? "—" : fmtBig(Math.floor(rate));
           $("m-total").textContent = fmtBig(totalChecked);
           if (!KANGAROO) {
             lifetime.observe(totalChecked); showLifetime();
-            if (rate > 0) coverageRate = rate;
+            if (!still && rate > 0) coverageRate = rate;
             coverage.observe({ sessionTotal: totalChecked, chunkStart: chunkPriv }); showCoverage();
             keyStream?.observe({ chunkPriv, chunkSpan, chunkThreads, chunkDone });
           }
@@ -1245,7 +1318,8 @@ const wireSearch = () => {
               ...(KANGAROO || PRACTICE ? {} : { share: coverage.stats().fraction }) });
           }
           $("m-range").textContent = "0x" + chunkPriv.toString(16);
-          liveRung.update({ rate, rangeBig: rangeEnd - rangeStart });
+          // no "This device" rung for kangaroo: its panel shows the time left
+          if (!KANGAROO && !still) liveRung.update({ rate, rangeBig: rangeEnd - rangeStart });
           $("m-dispatch").textContent = fmt(dispatchKeys);
           noteDispatch();
           if (CONSOLE_MODE) {
@@ -1272,6 +1346,8 @@ const wireSearch = () => {
             return;
           }
           const hex = priv.toString(16).padStart(64, "0");
+          // The key is shown on the Search tab: open it, whatever tab is showing (a failure here never stops the claim).
+          try { showTab("puzzle"); } catch (e) { console.warn("could not open the Search tab:", e); }
           // A plain browser never stores, seals or claims a key: it is shown once, here, and that is all it does with it.
           // This stays above every path below that saves or sends (saveRecoveredKey, claimBegin, runClaim).
           if (isBrowserMode()) {
@@ -1287,17 +1363,28 @@ const wireSearch = () => {
 
           // The practice puzzle: the key is found, shown and saved like any other, but claiming is disabled.
           if (PRACTICE) {
-            const kept = saveRecoveredKey({ privHex: hex, address: addr }) ? "The key is saved in this browser." : "The key could not be saved in this browser.";
-            const secs = ((performance.now() - startTs) / 1000).toFixed(1);
-            setBanner(`KEY FOUND after ${secs} s: priv=0x${hex} for ${addr}. ${kept} Claiming is disabled: puzzle #${PUZZLE_NUMBER} is already solved, so nothing is signed or sent.`);
+            const saved = saveRecoveredKey({ privHex: hex, address: addr });
+            foundKey.found({ puzzle: PUZZLE_NUMBER, hex, state: "practice", keyLost: !saved,
+              keyNote: saved ? "The key is saved in this browser." : "The key could not be saved in this browser." });
             return;
           }
+
+          // on screen at once: the claim fills in the rest as it goes
+          foundKey.found({ puzzle: PUZZLE_NUMBER, hex, state: "found", address: searchPayout });
 
           if (claimApi) {
             // the main process already holds the record (with the payout address of this search); take it and run it
             try {
               const record = await claimApi.claimBegin({ priv: hex, puzzle: PUZZLE_NUMBER, payout: searchPayout, verified: true });
-              if (record.state === "accepted") { setBanner(`This key's claim was already accepted by a private pool.`); return; }
+              if (record.state === "accepted") { foundKey.claim({ puzzle: PUZZLE_NUMBER, hex, state: "earlier", ...signedFacts(record) }); return; }
+              // stopped from the tray earlier: the receipt holds no key and nothing runs it, so nothing is sent
+              if (record.state === "dismissed") {
+                const signed = signedFacts(record);   // its receipt keeps a transaction that was already signed
+                foundKey.claim({ puzzle: PUZZLE_NUMBER, hex, retries: false, ...(signed.txHex
+                  ? { state: "waiting", reason: "you stopped this claim earlier", pools: [], ...signed }
+                  : { state: "noclaim", reason: "you stopped this key's claim earlier" }) });
+                return;
+              }
               await runRecordClaim(record);
               return;
             } catch (e) { console.error("claim record unavailable, claiming directly:", e); }
@@ -1353,7 +1440,9 @@ const wireSearch = () => {
       keyStream?.stop();
       lifetime.flush();
       coverage.flush(); showCoverage(true);
-      liveRung.pause();
+      searchOn = false;
+      if (!coordinator.refused) searchRan = true;   // a start the engine refused ran nothing: no "Stopped"
+      renderSearchState();
       const refocusStart = document.activeElement === stopBtn;
       startBtn.disabled = false;
       stopBtn.disabled  = true;
@@ -1370,20 +1459,6 @@ const wireSearch = () => {
   startBtn.addEventListener("click", start);
   stopBtn.addEventListener("click", () => coordinator?.stop());
 
-  $("user-payout-address").addEventListener("input", () => {
-    // Clear a stale invalid flag as soon as the user edits, so the red
-    // border/text doesn't stick after they start fixing the address.
-    $("user-payout-address").removeAttribute("aria-invalid");
-    payoutProblem(null);
-    checkPayout();
-    // Persist what the user types (link-param prefills assign .value and so
-    // never fire this — only the device owner's own typing updates storage).
-    const typed = $("user-payout-address").value.trim();
-    if (!isBrowserMode()) try {
-      if (typed) localStorage.setItem(PAYOUT_KEY, typed);
-      else localStorage.removeItem(PAYOUT_KEY);
-    } catch { /* storage unavailable (private mode) — field still works */ }
-  });
   // Returns the start handler so the autostart path can fire it.
   return start;
 };
@@ -1419,7 +1494,7 @@ const main = async () => {
       terminalLog(`Claim libraries: vendored and verified (${Object.entries(r.versions || {}).map(([k, v]) => `${k} ${v}`).join(", ")})`);
     } else if (r.mode === "cdn") {
       terminalLog("WARNING claim libraries are not vendored: they would be fetched from esm.sh at the moment a key is found. Run: npm run vendor:claim");
-      // Informational, so NOT in #result-banner (reserved for found keys and hard errors).
+      // Informational, so NOT in #result-banner (hard errors, and a found key's text if its box fails).
       setClaimStatus("The claim's libraries are not bundled yet: they would be downloaded from a CDN at the moment a key is found. " +
         "Run `npm run vendor:claim` once, then restart.", "warn");
     } else {
@@ -1461,14 +1536,31 @@ const main = async () => {
     return ` Both private submissions failed (${s.error}). Submit the tx hex yourself privately via slipstream.mara.com.`;
   };
   if (!isBrowserMode()) wireAutoDrain((result) => {   // (a plain browser has no queued claims)
+    // The box of a key found while offline learns how its claim went, first: what it takes is not said again in a banner.
+    // About the pools, only this drain's own submission counts: an entry kept for its backup copy alone is "ok" without
+    // one. A refused claim is not "kept trying": the queue sends again only at the next reconnect or page load, if at all.
+    const inBox = new Set();
+    for (const q of [...result.relayed, ...(result.submitted ?? []), ...result.failed]) {
+      const news = q.relayResult?.anyAccepted ? { backup: "Backup copy sent, encrypted to your claim key." } : {};
+      if (q.submit?.ok && !q.submit.alreadySubmitted) {
+        Object.assign(news, { state: "accepted", pools: [q.submit.shield?.ok ? { name: "Rebar Shield", txid: q.submit.shield.txid } : null,
+          q.submit.slipstream?.ok ? { name: "MARA Slipstream", txid: q.submit.slipstream.txid } : null].filter(Boolean) });
+      } else if (q.submit && !q.submit.ok) {
+        Object.assign(news, { state: "waiting", reason: q.submit.error, retries: false, pools: [] });
+      }
+      if (foundKey.updateClaim(q.txid, news)) inBox.add(q.txid);
+    }
     for (const b of result.relayed) {
+      if (inBox.has(b.txid)) continue;
       const accepted = b.relayResult.perRelay.filter((r) => r.ok).length;
       setBanner(`Backup copy of queued claim ${b.txid} sent to your claim key (${accepted} relay${accepted === 1 ? "" : "s"} accepted); ${b.userAmount.toLocaleString()} sats → ${b.userAddress}.${submitNote(b.submit)}`);
     }
     for (const s of result.submitted ?? []) {
+      if (inBox.has(s.txid)) continue;
       setBanner(`Queued claim ${s.txid}: ${s.userAmount.toLocaleString()} sats → ${s.userAddress}.${submitNote(s.submit)}`);
     }
     for (const f of result.failed) {
+      if (inBox.has(f.txid)) continue;
       if (!f.wrap) { setBanner(`Queued claim ${f.txid} not submitted yet. Will retry on next online transition.${submitNote(f.submit)}`, true); continue; }
       setBanner(`Queued claim ${f.txid} still not relayed: ${f.error}. Will retry on next online transition.${submitNote(f.submit)}`, true);
     }
@@ -1553,6 +1645,7 @@ const main = async () => {
   } catch { /* storage unavailable — start with an empty field */ }
   const share = parseShareParams();
   if (share.pay) $("user-payout-address").value = share.pay;
+  payoutSlot();   // filled by code: no input event
   checkPayout();
 
   // Capability check: auto-run inline on first visit (or after code/driver

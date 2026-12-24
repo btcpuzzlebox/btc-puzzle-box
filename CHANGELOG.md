@@ -6,10 +6,24 @@ the version number.
 
 ## Unreleased
 
+- **A found key has its own box**: the Search tab opens and shows the key, where the claim stands, **Copy key** and,
+  folded, the signed transaction with **Copy transaction**. Later messages no longer cover it.
 - **Tabs open at the top**: opening a tab from the tray menu or an achievement pop-up while the page was scrolled down no
   longer lands you partway down the new tab.
 - **Narrow windows and phones**: the tabs sit on their own row under the name, which now stays visible.
 - **Easier to read**: a device that is switched off is no longer faded, and links are saffron instead of lavender.
+- **The search says what it is doing**: a line under the payout address says why a search is paused, or that it stopped.
+  The speed shows "—" meanwhile, and the Search tab's dot turns saffron while paused.
+- **Kangaroo puzzles**: expected work, percent done and time left now count the 1.4 × √range jumps a search needs on
+  average, so the time left is longer than before. The panel no longer overlaps the devices.
+- **Odds**: very long times are written as a power of ten, the same way on every row. The jump count for kangaroo
+  puzzles was twice too high there and now agrees with the Kangaroo panel (2⁷⁰ for #140, not 2⁷¹).
+- **Payout address**: an address typed while the engine is still starting is now kept.
+- **Vanity**: one Start or Stop button right under the pattern, with the live figures in place of the estimate while it
+  runs.
+- **Devices** in a narrow window show the whole name on its own line.
+- **Claim key note**: shorter, with the details behind "What it is and where it is kept".
+- **One left edge**: all tabs and, in wide windows, the header line up.
 
 ## 5.2.0
 

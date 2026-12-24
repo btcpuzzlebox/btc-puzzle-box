@@ -1,6 +1,6 @@
 // Tabs at the top of the window: Puzzle, Vanity, Achievements, Options, About. One page, five panels; the URL hash names the open
 // panel (#puzzle, #vanity, #achievements, #options, #about) so the tray can open a tab by setting it. Switching never stops a search: each keeps
-// running, and a dot on its tab says so (data-running, set by markRunning).
+// running, and a dot on its tab says so (data-running, set by markRunning: main.js for Search, vanity.js for Vanity).
 
 export const TABS = ["puzzle", "vanity", "achievements", "options", "about"];
 const DEFAULT = "puzzle";
@@ -31,13 +31,15 @@ export function showTab(name, { focus = false } = {}) {
   if (!first) window.scrollTo(0, 0);
 }
 
-// A running search on a tab that is not open: a dot on the tab, and its name for screen readers.
-export function markRunning(name, on) {
+// A running search on a tab that is not open: a dot on the tab, and its name for screen readers. A paused one has
+// data-running="paused" and says so.
+export function markRunning(name, on, { paused = false } = {}) {
   const tab = tabEl(name);
   if (!tab) return;
-  tab.toggleAttribute("data-running", !!on);
+  // the value is set every time: toggleAttribute would leave "paused" on a search that carried on
+  if (on) tab.setAttribute("data-running", paused ? "paused" : ""); else tab.removeAttribute("data-running");
   const label = tab.textContent.trim();
-  if (on) tab.setAttribute("aria-label", `${label}, search running`); else tab.removeAttribute("aria-label");
+  if (on) tab.setAttribute("aria-label", `${label}, search ${paused ? "paused" : "running"}`); else tab.removeAttribute("aria-label");
 }
 
 function init() {
@@ -54,12 +56,5 @@ function init() {
   });
   addEventListener("hashchange", () => showTab(fromHash()));
   showTab(fromHash());
-  // The puzzle search runs exactly when its Stop button is enabled (main.js keeps that true).
-  const stop = document.getElementById("stop-search");
-  if (stop) {
-    const sync = () => markRunning("puzzle", !stop.disabled);
-    new MutationObserver(sync).observe(stop, { attributes: true, attributeFilter: ["disabled"] });
-    sync();
-  }
 }
 init();

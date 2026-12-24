@@ -118,6 +118,9 @@ test("browser mode: a found key gets its own box, which later banners cannot rem
   const gate = hit.indexOf("if (isBrowserMode())");
   assert.ok(gate > 0);
   for (const later of ["saveRecoveredKey(", "claimBegin(", "await runClaim("]) assert.ok(hit.indexOf(later) > gate, `${later} comes before the browser gate`);
+  // the Search tab, where the box is, opens before it (after the key check)
+  const tab = hit.indexOf('showTab("puzzle")');
+  assert.ok(tab > hit.indexOf("if (!verified)") && tab < gate);
   const branch = hit.slice(gate, hit.indexOf("terminalLog(`HIT verified"));
   assert.ok(branch.includes("coordinator?.stop()") && branch.includes("return;"));
 });
@@ -136,6 +139,13 @@ test("browser mode: no payout address is asked for, stored or shown; the desktop
   // desktop: the requirement and its storage are exactly as before (the else side of each guard is the old code)
   assert.match(main, /Enter your payout address first/);
   assert.equal(isBrowserMode({ puzzleboxApp: {} }), false);
+});
+
+test("browser mode: the search's line stays in the page, and takes no room while empty", () => {
+  assert.doesNotMatch(html.match(/<p id="search-state"[^>]*>/)[0], /data-native-only|hidden/);
+  const css = read("app/plum.css");
+  assert.match(css, /#search-state:empty \{ margin: 0; \}/);
+  assert.match(css, /\.pay-row:has\(> \.pay-note\[hidden\]\) ~ #search-state \{ min-height:/, "only beside no browser note (the app) does it keep a line");
 });
 
 test("the releases URL has one source: page links get it from RELEASES_URL", () => {

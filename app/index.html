@@ -187,6 +187,8 @@
       </div>
     </div>
     <p id="payout-help" class="field-help" aria-live="polite" data-native-only>No wallet? Any wallet app gives you an address for free.</p>
+    <!-- What the search is doing when it is not searching (main.js): paused or stopped. It shares its place with the help above. -->
+    <p id="search-state" class="field-help" role="status" aria-live="polite"></p>
 
     <!-- Capability-check progress (shown only while the check runs) -->
     <div id="tests-progress" hidden>
@@ -208,7 +210,8 @@
       <button id="run-tests" class="btn-ghost" type="button" hidden>Run the check again</button>
     </section>
 
-    <!-- A found key, a solved puzzle and claim progress: right under Start, where the eye already is. -->
+    <!-- Banners, a solved puzzle, a found key and claim progress: right under Start, where the eye already is. The banner
+         is for hard errors and news, and takes a found key's text when its box cannot be drawn. -->
     <div id="result-banner" role="alert" aria-live="assertive" aria-atomic="true" hidden></div>
     <!-- A key found in a plain browser (browser-mode.js showFoundKey). Its own box, because banners are overwritten: it stays
          until the page is reloaded. Nothing stores or sends the key. -->
@@ -224,8 +227,34 @@
       <p id="solved-text"></p>
       <button id="solved-switch" type="button" class="btn-primary solved-switch" hidden></button>
     </div>
-    <!-- Claim progress and claim-library notices. Deliberately NOT #result-banner: that stays reserved for found keys
-         and hard errors, because it is the one place the private key and the signed transaction are shown. -->
+    <!-- A key found in the desktop app, the practice puzzle's included (app/src/found-key.js); the browser version shows
+         its keys in the box above. Its own box, because banners are overwritten. Only the title and the state are read
+         out: the key and the transaction are not. -->
+    <section id="found-key" class="fkey" aria-labelledby="fkey-title" hidden>
+      <div role="alert" aria-atomic="true">
+        <h2 id="fkey-title"></h2>
+        <p id="fkey-state"><span id="fkey-before"></span><strong id="fkey-amount"></strong><span id="fkey-after"></span></p>
+      </div>
+      <p id="fkey-lost" class="fkey-lost" hidden></p>
+      <p class="fkey-label">Private key</p>
+      <div class="fkey-row">
+        <code id="fkey-key" translate="no"></code>
+        <span class="fkey-act"><button id="fkey-copy-key" type="button" class="btn-ghost drill-btn">Copy key</button>
+          <span id="fkey-key-msg" class="fkey-msg" role="status" aria-live="polite"></span></span>
+      </div>
+      <p><span id="fkey-never"></span> <span id="fkey-note"></span></p>
+      <p id="fkey-manual" hidden></p>
+      <details id="fkey-tx" class="fkey-tx" hidden>
+        <summary id="fkey-tx-title"></summary>
+        <p id="fkey-warning"></p>
+        <p><button id="fkey-copy-tx" type="button" class="btn-ghost drill-btn">Copy transaction</button>
+          <span id="fkey-tx-msg" class="fkey-msg" role="status" aria-live="polite"></span></p>
+        <p id="fkey-ids" class="fkey-ids"></p>
+        <code id="fkey-hex" translate="no"></code>
+      </details>
+    </section>
+    <!-- Claim progress and claim-library notices. Deliberately neither #result-banner nor the found key's box: everything
+         here is public information, never a key or a signed transaction. -->
     <div id="claim-status" role="status" aria-live="polite" hidden>
       <span class="tp-label">Claim status</span>
       <p id="claim-status-text"></p>
@@ -256,12 +285,20 @@
         </ul>
         <!-- The claim key's setup note: outside Manage, because Start brings it back to the user's attention (remind()). -->
         <div id="ckey-setup" class="ckey-setup" hidden>
-          <p><strong>Save a copy of your claim key.</strong> If a key is found, an encrypted copy of the claim (never the key) goes to it, so the claim survives this computer failing. Without the key file nobody can read that copy, you included.</p>
-          <details class="ckey-where"><summary>Where is the key file?</summary><code id="ckey-file"></code><p id="ckey-storage" hidden></p><p>Copy it somewhere offline, such as a USB stick or a password manager.</p></details>
-          <p id="ckey-sealed" hidden>On Windows this file is locked to your Windows account, so a copy of the file itself opens nowhere else. Use <strong>Save a copy…</strong>: it writes a copy you can restore on any computer.</p>
-          <button id="ckey-save" class="btn-ghost drill-btn" type="button" hidden>Save a copy…</button>
-          <button id="ckey-ack" class="linklike" type="button">I've copied it myself</button>
+          <p><strong>Save a copy of your claim key.</strong> Without it, nobody can open the backup copy of a claim if this computer fails.</p>
+          <div class="ckey-actions">
+            <button id="ckey-save" class="btn-ghost drill-btn" type="button" hidden>Save a copy…</button>
+            <button id="ckey-ack" class="linklike" type="button">I've copied it myself</button>
+          </div>
           <span id="ckey-msg" class="ckey-msg" role="status" aria-live="polite"></span>
+          <details class="ckey-where">
+            <summary>What it is and where it is kept</summary>
+            <p>If a key is found, an encrypted copy of the claim (never the key) goes to your claim key, so the claim survives this computer failing.</p>
+            <code id="ckey-file"></code>
+            <p id="ckey-storage" hidden></p>
+            <p>Copy it somewhere offline, such as a USB stick or a password manager.</p>
+            <p id="ckey-sealed" hidden>On Windows this file is locked to your Windows account, so a copy of the file itself opens nowhere else. Use <strong>Save a copy…</strong>: it writes a copy you can restore on any computer.</p>
+          </details>
         </div>
         <!-- The backup copy and the claim drill, in detail (desktop app). Shown by claim-setup.js or main.js once either applies. -->
         <details id="claim-manage" class="claim-manage" hidden>
@@ -374,8 +411,9 @@
          over the threshold, at most once per session, and never once dismissed.
          Sits BELOW the tile grid on purpose: inserting it above pushes all six
          tiles down at the exact moment the user has come back to read them.
-         Deliberately not #result-banner: that stays reserved for found keys and
-         hard errors, and must not be diluted by informational messages. -->
+         Deliberately not #result-banner: that is for hard errors and news that
+         matters (and a found key's text if its box cannot be drawn), and must not
+         be diluted by informational messages. -->
     <div id="tab-pause-notice" role="status" aria-live="polite" hidden>
       <span class="tp-label">While you were away</span>
       <p id="tab-pause-text">Running again. The search paused while this tab was in the background. Nothing was lost.</p>
@@ -508,7 +546,25 @@
     <p class="v-preview">Looks like: <code id="preview">1…</code></p>
   </section>
 
-  <section class="v-card" aria-labelledby="est-title">
+  <!-- One button: Start search, or Stop while it runs (vanity.js). It sits under the pattern and stays put. -->
+  <div class="actions v-actions">
+    <button id="start" class="btn-primary" type="button" disabled>Start search</button>
+    <button id="stop" class="btn-secondary" type="button" disabled hidden>Stop</button>
+  </div>
+  <p id="message" class="field-help" role="status" aria-live="polite"></p>
+
+  <section id="progress" class="v-card" aria-labelledby="prog-title" hidden>
+    <h2 id="prog-title" class="v-title">Live</h2>
+    <div class="v-metrics">
+      <div class="metric"><div class="stat-k">Found</div><div class="stat-v" id="p-found">0</div></div>
+      <div class="metric"><div class="stat-k">Speed</div><div class="stat-v" id="p-rate">–</div></div>
+      <div class="metric"><div class="stat-k">Checked</div><div class="stat-v" id="p-total">0</div></div>
+      <div class="metric"><div class="stat-k">Elapsed</div><div class="stat-v" id="p-elapsed">0s</div></div>
+    </div>
+    <p id="p-luck" class="field-help"></p>
+  </section>
+
+  <section id="estimate" class="v-card" aria-labelledby="est-title">
     <h2 id="est-title" class="v-title">Estimate</h2>
     <div id="est-empty" class="field-help">Enter a prefix or suffix to see how long it takes.</div>
     <div id="est" hidden>
@@ -521,24 +577,6 @@
       <p id="est-warn" class="v-error" hidden></p>
     </div>
   </section>
-  <section id="progress" class="v-card" aria-labelledby="prog-title" hidden>
-    <h2 id="prog-title" class="v-title">Live</h2>
-    <div class="v-metrics">
-      <div class="metric"><div class="stat-k">Found</div><div class="stat-v" id="p-found">0</div></div>
-      <div class="metric"><div class="stat-k">Speed</div><div class="stat-v" id="p-rate">–</div></div>
-      <div class="metric"><div class="stat-k">Checked</div><div class="stat-v" id="p-total">0</div></div>
-      <div class="metric"><div class="stat-k">Elapsed</div><div class="stat-v" id="p-elapsed">0s</div></div>
-    </div>
-    <p id="p-luck" class="field-help"></p>
-  </section>
-
-  <div class="actions v-actions">
-    <button id="start" class="btn-primary" type="button" disabled>Start search</button>
-    <button id="stop" class="btn-secondary" type="button" disabled>Stop</button>
-  </div>
-  <p id="message" class="field-help" role="status" aria-live="polite"></p>
-
-
   <section class="v-card" aria-labelledby="found-title">
     <div class="v-head">
       <h2 id="found-title" class="v-title">Found addresses</h2>

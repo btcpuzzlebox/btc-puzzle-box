@@ -28,6 +28,7 @@ export class NativeCoordinator {
   }
 
   async start(opts) {
+    this.refused = false;   // true once the engine would not take this start: nothing ran (main.js)
     const api = this.api;
     const pkh = toHex(await decodeP2PKH(opts.targetAddress));
     const duty = Math.min(100, Math.max(1, Math.round(this.throttlePct || 100)));
@@ -103,7 +104,7 @@ export class NativeCoordinator {
         } catch (e) { console.error("native event handler failed", e); }
       });
 
-      begin().catch((e) => { this.notify(`Could not start the native engine: ${e.message}`, true); finish(); });
+      begin().catch((e) => { this.refused = true; this.notify(`Could not start the native engine: ${e.message}`, true); finish(); });
     });
   }
 

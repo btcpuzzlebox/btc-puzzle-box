@@ -4,11 +4,10 @@
 import { PUZZLES } from "./puzzle-table.js";
 import { PUZZLE_NUMBER, TARGET_ADDRESS } from "./config.js";
 import { loadBalances, choosePuzzle, captureUtxos } from "./puzzle-select.js";
-import { shortTime, liveRung } from "./odds-race.js";
+import { shortTime, liveRung, sup, yearsText } from "./odds-race.js";
+import { KANGAROO_MEAN } from "./kangaroo-panel.js";
 import { isBrowserMode } from "./browser-mode.js";
 
-const SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹";
-const sup = (n) => String(n).split("").map((d) => SUP[+d]).join("");
 const btc = (sats) => {
   const v = Number(sats) / 1e8;
   return v >= 10 ? v.toFixed(1) : v >= 1 ? v.toFixed(2).replace(/0$/, "") : v.toFixed(4);
@@ -21,14 +20,16 @@ const ladder = (years) => {
   if (days < 60) return `~${Math.round(days)} days`;
   const months = days / 30.44;
   if (months < 22) return `~${Math.round(months)} months`;
-  if (years < 1000) return `~${Math.round(years)} yrs`;
-  for (const [v, u] of [[1e18, "E"], [1e15, "P"], [1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]]) {
-    if (years >= v) { const q = years / v; return `~${q < 10 ? q.toFixed(1) : Math.round(q)}${u} yrs`; }
-  }
-  return `~${Math.round(years)} yrs`;
+  return yearsText(years);
 };
 const keyspaceWords = (n) => {
   const keys = 2 ** (n - 1);
+  // past 999 decillion there is no short word left: a power of ten
+  if (keys >= 1e36) {
+    let exp = Math.floor(Math.log10(keys)), m = (keys / 10 ** exp).toFixed(1);
+    if (m === "10.0") { m = "1.0"; exp++; }
+    return `about ${m} × 10${sup(exp)} keys`;
+  }
   for (const [v, w] of [[1e33, "decillion"], [1e30, "nonillion"], [1e27, "octillion"], [1e24, "septillion"], [1e21, "sextillion"]]) {
     if (keys >= v) return `~${(keys / v).toFixed(keys / v < 10 ? 2 : 0)} ${w} keys`;
   }
@@ -68,7 +69,7 @@ export const applyPuzzleText = (n = PUZZLE_NUMBER, sats = null) => {
   // the odds in one plain sentence: how many keys, and what the bars measure
   const keys = keyspaceWords(n).replace(/ keys$/, "");
   setText("odds-note", kangaroo
-    ? `The key is one of ${keys} (2${sup(n - 1)}). The bars are for trying keys one by one; with its public key, kangaroo needs about 2${sup(Math.round((n - 1) / 2 + 1))} jumps instead.`
+    ? `The key is one of ${keys} (2${sup(n - 1)}). The bars are for trying keys one by one; with its public key, kangaroo needs about 2${sup(Math.round((n - 1) / 2 + Math.log2(KANGAROO_MEAN)))} jumps instead.`
     : `How long until an even chance of finding the key, out of ${keys}.`);
   setText("faq-puzzle-h", `What's Puzzle ${n}?`);
   setText("faq-puzzle-p", `A wallet the Bitcoin Puzzle creator funded on purpose in 2015 as a public, solvable challenge (puzzle ${n} of 256). ` +
@@ -84,10 +85,10 @@ export const initPuzzlePicker = ({ storage = window.localStorage, isSearching = 
   const say = (t, bad = false) => { note.textContent = t || ""; note.classList.toggle("bad", !!bad); };
   const balances = new Map();
   const label = (n) => {
-    if (PUZZLES.get(n).practice) return `#${n} · already solved, claim disabled${n === PUZZLE_NUMBER ? "  (searching this)" : ""}`;
+    if (PUZZLES.get(n).practice) return `#${n} · already solved, claim disabled`;
     const b = balances.get(n);
     const how = PUZZLES.get(n).method === "kangaroo" ? (isBrowserMode() ? " · needs the desktop app" : " · kangaroo") : "";
-    return `#${n} · ${b === undefined ? "…" : b === null ? "balance unknown" : b === 0n ? "solved / empty" : `${btc(b)} BTC`}${how}${n === PUZZLE_NUMBER ? "  (searching this)" : ""}`;
+    return `#${n} · ${b === undefined ? "…" : b === null ? "balance unknown" : b === 0n ? "solved / empty" : `${btc(b)} BTC`}${how}`;
   };
   const practiceGroup = document.createElement("optgroup"); practiceGroup.label = "Practice (already solved)";
   const realGroup = document.createElement("optgroup"); realGroup.label = "Real puzzles";

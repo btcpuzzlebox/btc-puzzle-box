@@ -2,6 +2,7 @@
 // speed, and an honest time estimate at the current speed. Values come from the main process's runner ('kstats').
 import { bigSqrt } from "./kangaroo.js";
 import { describeChance, DAY_S, YEAR_S } from "./coverage.js";
+import { sup } from "./odds-race.js";
 
 // The chance that the kangaroos have met. A collision search behaves like the birthday problem: the chance of no
 // collision after W jumps falls like exp(-c*W^2) (a Rayleigh distribution). Its average is set to KANGAROO_MEAN x sqrt(w):
@@ -17,8 +18,7 @@ export const kangarooChance = (done, more, w) => {
   return -Math.expm1(-(Math.PI * m * (2 * d + m)) / (4 * KANGAROO_MEAN * KANGAROO_MEAN * n));
 };
 
-const SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹";
-const pow2 = (n) => `2${String(n).split("").map((d) => SUP[+d]).join("")}`;
+const pow2 = (n) => `2${sup(n)}`;
 const big = (n) => {
   const v = Number(n);
   for (const [d, w] of [[1e24, "septillion"], [1e21, "sextillion"], [1e18, "quintillion"], [1e15, "quadrillion"], [1e12, "trillion"], [1e9, "billion"], [1e6, "million"]]) {
@@ -45,24 +45,27 @@ const pct = (f) => {
 export const initKangarooPanel = ({ puzzle, rangeStart, rangeEnd, root = document.getElementById("kangaroo-panel") } = {}) => {
   if (!root) return null;
   root.hidden = false;
-  const w = rangeEnd - rangeStart + 1n, expected = bigSqrt(w);
+  const w = rangeEnd - rangeStart + 1n, expected = (14n * bigSqrt(w)) / 10n;   // KANGAROO_MEAN x sqrt(w), as kangaroo.js sizes it
   const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
   set("kg-puzzle", `Puzzle ${puzzle}`);
   set("kg-expected", `${big(expected)} jumps (~${pow2(Math.round(Math.log2(Number(expected))))})`);
   set("kg-note", `The public key of puzzle ${puzzle} is known (it was revealed on chain), so instead of trying all ${pow2(puzzle - 1)} keys ` +
-    `the kangaroo method needs about √range ≈ ${pow2(Math.round(Math.log2(Number(expected))))} jumps. Distinguished points are kept on this computer, ` +
+    `the kangaroo method needs about ${KANGAROO_MEAN} × √range ≈ ${pow2(Math.round(Math.log2(Number(expected))))} jumps on average. Distinguished points are kept on this computer, ` +
     `so the work adds up across sessions and GPUs. The chance of success grows with the square of the work done ` +
-    `(≈ figures: a birthday-style model fitted to simulations of this kangaroo, which needed about 1.4× the expected work on average).`);
-  const update = (s) => {
+    `(≈ figures: a birthday-style model; the ${KANGAROO_MEAN} comes from simulations of this kangaroo).`);
+  // still: paused or stopped. A held search reports its average over the last seconds, the pause included (worker.cu),
+  // falling to 0: no speed is shown from it, and the time left and the day and year chances stay
+  const update = (s, { still = false } = {}) => {
     if (!s) return;
     const all = BigInt(s.jumpsAll || "0"), frac = Number(all) / Number(expected);
     set("kg-done", `${big(all)} jumps · ${pct(frac)}`);
     set("kg-session", `${big(BigInt(s.jumpsSession || "0"))} jumps`);
-    set("kg-rate", s.rate > 0 ? `${(s.rate / 1e6).toFixed(0)} M jumps/s` : "—");
+    set("kg-rate", !still && s.rate > 0 ? `${(s.rate / 1e6).toFixed(0)} M jumps/s` : "—");
     set("kg-dps", `${Number(s.dps || 0).toLocaleString()} (dp ${s.dpBits})`);
     const remaining = Number(expected - (all < expected ? all : expected));
-    set("kg-eta", s.rate > 0 ? etaText(remaining / s.rate) : "—");
     set("kg-chance", `≈ ${describeChance(kangarooChance(0n, all, w)).oneIn}`);
+    if (still) return;
+    set("kg-eta", s.rate > 0 ? etaText(remaining / s.rate) : "—");
     if (s.rate > 0) {
       set("kg-day", `≈ ${describeChance(kangarooChance(all, s.rate * DAY_S, w)).oneIn}`);
       set("kg-year", `≈ ${describeChance(kangarooChance(all, s.rate * YEAR_S, w)).oneIn}`);

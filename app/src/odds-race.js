@@ -23,6 +23,23 @@ export const shortTime = (sec) => {
   return sec >= 1 ? `~${Math.min(59, Math.round(sec))} s` : "<1 s";
 };
 
+const SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+export const sup = (n) => String(n).split("").map((d) => SUP[+d]).join("");
+
+// A year or more, written one way in every odds row: whole years, then K, M, B, T, then a power of ten. A figure that
+// would round to 1,000 moves up a unit.
+export const yearsText = (years) => {
+  if (Math.round(years) < 1000) return `~${Math.round(years)} yrs`;
+  let q = years / 1e3;
+  for (const u of ["K", "M", "B", "T"]) {
+    if (q < 999.5) return `~${q < 10 ? q.toFixed(1) : Math.round(q)}${u} yrs`;
+    q /= 1e3;
+  }
+  let exp = Math.floor(Math.log10(years)), m = (years / 10 ** exp).toFixed(1);
+  if (m === "10.0") { m = "1.0"; exp++; }
+  return `~${m} × 10${sup(exp)} yrs`;
+};
+
 export const formatEtaLadder = (rangeBig, rate) => {
   if (!rate || rate <= 0) return "—";
   const medianSec = (Number(rangeBig) / rate) * Math.LN2;
@@ -32,17 +49,12 @@ export const formatEtaLadder = (rangeBig, rate) => {
   if (days < 60)  return `~${Math.round(days)} days`;
   const months = days / 30.44;
   if (months < 22) return `~${Math.round(months)} months`;
-  const years = days / 365.25;
-  if (years < 1000) return `~${Math.round(years)} yrs`;
-  for (const [v, u] of [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]]) {
-    if (years >= v) { const q = years / v; return `~${q < 10 ? q.toFixed(1) : Math.round(q)}${u} yrs`; }
-  }
-  return `~${Math.round(years)} yrs`;
+  return yearsText(days / 365.25);
 };
 
 // The live "This device" rung in the odds ladder (design handoff
 // design_handoff_odds_ladder_live_rung). Created on the first search start,
-// updated each dispatch, frozen grey on stop, re-keyed and re-sorted among the
+// updated each dispatch, frozen grey on pause and stop, re-keyed and re-sorted among the
 // static rungs by ETA. It is display only; nothing here touches the search.
 export const liveRung = (() => {
   const raceEl = () => document.querySelector("#odds .race");
@@ -135,18 +147,18 @@ export const liveRung = (() => {
     if (!row) return;
     row.classList.remove("is-paused");
     row.querySelector(".race-live-name").textContent = "This device";
-    // Clear the paused sub/val so the dark animated bar isn't contradicted by
-    // "… checked" text until the first dispatch of the resumed run lands.
+    // The sub says so until the first speed report of the resumed search. The time stays: the next pause or Stop may
+    // come before that report, and it keeps its last value.
     const gpuBrowser = $("m-gpu")?.textContent || "unknown";
     $("race-live-sub").textContent = `${gpuBrowser} · resuming…`;
-    $("race-live-val").textContent = "—";
   };
 
-  const pause = () => {
+  // word: "paused" (the search waits and carries on by itself) or "stopped"
+  const pause = (word = "paused") => {
     const row = $("race-live");
     if (!row) return;
     row.classList.add("is-paused");
-    row.querySelector(".race-live-name").textContent = "This device · paused";
+    row.querySelector(".race-live-name").textContent = `This device · ${word}`;
     // Identity only: the running keys/s would read as still-live, and the checked
     // total is a long comma number that overflows the label column.
     $("race-live-sub").textContent = $("m-gpu")?.textContent || "unknown";

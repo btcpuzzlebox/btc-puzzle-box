@@ -14,7 +14,7 @@ test('the watch follows the inputs the claim actually spent, not the snapshot', 
 });
 
 test('the watch starts only for a submitted claim, not for a queued (offline) one', () => {
-  assert.match(main, /if \(!queued && variants && variants\.standard\) \{\s*startClaimWatch\(/);
+  assert.match(main, /if \(!queued && variants && variants\.standard\) \{\s*try \{\s*startClaimWatch\(/);
 });
 
 test('claim status is shown in its own panel, never in the key banner', () => {
@@ -22,6 +22,11 @@ test('claim status is shown in its own panel, never in the key banner', () => {
   const fn = main.slice(main.indexOf('const setClaimStatus'), main.indexOf('let claimWatch'));
   assert.doesNotMatch(fn, /result-banner/);
   assert.match(fn, /\$\("claim-status"\)/);
+});
+
+test('the claim status sits directly under the found key\'s box, and the watch never writes into it', () => {
+  assert.match(html, /<section id="found-key"(?:(?!<\/section>)[\s\S])*<\/section>\s*(<!--(?:(?!-->)[\s\S])*-->\s*)?<div id="claim-status"/);
+  assert.doesNotMatch(main.slice(main.indexOf('// ---- claim status panel'), main.indexOf('const runClaim')), /foundKey|fkey|found-key/);
 });
 
 test('the watch and its status never reference the private key or a signed transaction', () => {

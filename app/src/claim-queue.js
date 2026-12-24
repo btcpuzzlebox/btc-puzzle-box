@@ -40,7 +40,7 @@ const save = (queue) => localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
 // This is on-device only — localStorage never goes over the network, and the
 // claim modules are handed the key directly anyway, so storing it grants no code
 // access it did not already have. Returns false if storage is unavailable
-// (private mode, quota), in which case the console and banner remain the record.
+// (private mode, quota), in which case the console and the found key's box remain the record.
 export const saveRecoveredKey = (entry) => {
   try {
     const all = JSON.parse(localStorage.getItem(KEYS_KEY) || "[]");

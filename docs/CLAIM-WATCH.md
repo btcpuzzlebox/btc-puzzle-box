@@ -19,7 +19,8 @@ prize inputs themselves.
 
 ## Where you see it
 
-* A separate **claim status panel** in the page (never the key banner, which stays reserved for found keys and hard errors).
+* A separate **claim status panel** in the page, directly under the box a found key gets. The watch writes neither in
+  that box nor in the banner, and never shows the key or a signed transaction.
 * **Desktop notifications from the tray app**, because the window is normally hidden: success, warn and critical events notify;
   a lost-race alert is critical and also raises the window. Informational events stay in the log. The tray menu shows the latest
   non-informational claim line, and the tray icon turns to the alert state on a critical event.

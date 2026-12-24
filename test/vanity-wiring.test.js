@@ -25,6 +25,81 @@ test('Stop and Start are disabled while a search is in flight, and inputs lock',
   assert.match(js, /for \(const id of \["prefix", "suffix", "want", "type-p2pkh", "type-p2wpkh"\]\) \$\(id\)\.disabled = running/);
   assert.match(js, /\$\("ignore-case"\)\.disabled = running \|\|/);
 });
+test('one button under the pattern, then the message, Live, Estimate and the found addresses', () => {
+  const v = panel('vanity');
+  const order = ['id="want-title"', 'id="start"', 'id="stop"', 'id="message"', 'id="progress"', 'id="estimate"', 'id="found-title"'].map((s) => v.indexOf(s));
+  assert.ok(order.every((at, i) => at >= 0 && (!i || at > order[i - 1])), String(order));
+  assert.match(v, /id="stop"[^>]*hidden/);
+});
+
+test('the Stop button is saffron', () => {
+  assert.match(R('app', 'plum.css'), /\.v-actions \.btn-secondary:not\(:disabled\) \{[^}]*background: var\(--accent\)/);
+});
+
+test('Start and Stop take turns in one place, focus stays on it, and the estimate gives way to the live figures', async () => {
+  const listeners = {}, els = {};
+  const doc = { readyState: 'loading', addEventListener() {}, querySelector: () => null, createElement: () => ({}), body: {} };
+  doc.activeElement = doc.body;
+  const el = (id) => els[id] || (els[id] = {
+    id, hidden: id === 'stop' || id === 'progress', value: '', checked: false, textContent: '', style: {}, handlers: {}, off: false,
+    classList: { toggle() {} }, closest() { return this; }, setAttribute() {}, removeAttribute() {}, toggleAttribute() {}, addEventListener(t, f) { this.handlers[t] = f; },
+    get disabled() { return this.off; }, set disabled(v) { this.off = v; if (v && doc.activeElement === this) doc.activeElement = doc.body; },   // as a browser may
+    focus(o) { doc.activeElement = this; this.focusedWith = o; },
+  });
+  doc.getElementById = el;
+  const api = {
+    on: (f) => { listeners.event = f; }, list: async () => [], info: async () => ({ gpu: 'GPU', puzzleRunning: false }),
+    start: async () => ({ prefix: 'Bit', suffix: '' }), stop: async () => {},
+  };
+  const keep = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { value: { getItem: () => null, setItem() {} }, configurable: true });
+  Object.assign(globalThis, { document: doc, window: { puzzleboxVanity: api }, addEventListener() {} });
+  try {
+    el('prefix').value = 'Bit'; el('want').value = '1';
+    await import('../app/src/vanity.js');
+    await new Promise((r) => setImmediate(r));
+    const start = el('start'), stop = el('stop'), stopped = () => listeners.event({ ev: 'stopped', kind: 'vanity', reason: 'stop', found: 0, total: '100' });
+    assert.deepEqual([start.hidden, stop.hidden, start.disabled, doc.activeElement === doc.body], [false, true, false, true]);
+    start.focus(); await start.handlers.click();
+    assert.deepEqual([start.hidden, stop.hidden, el('progress').hidden, el('estimate').hidden], [true, false, false, true]);
+    assert.equal(doc.activeElement, stop, 'focus follows to Stop');
+    assert.deepEqual(stop.focusedWith, { preventScroll: true }, 'the page does not jump to the button');
+    listeners.event({ ev: 'progress', kind: 'vanity', total: '100', rate: 1, found: 0 });
+    await stop.handlers.click(); stopped();
+    assert.deepEqual([start.hidden, stop.hidden, el('progress').hidden, el('estimate').hidden], [false, true, false, false]);
+    assert.equal(doc.activeElement, start, 'and back to Start');
+    // focus that was elsewhere is left there
+    const other = el('open-folder'); other.focus();
+    await start.handlers.click(); assert.equal(doc.activeElement, other);
+    stopped(); assert.equal(doc.activeElement, other);
+    // also when it was on Stop and moved elsewhere while the search was ending
+    await start.handlers.click(); stop.focus(); await stop.handlers.click(); other.focus(); stopped();
+    assert.equal(doc.activeElement, other);
+    // a new search says nothing of the last one's chance
+    el('p-luck').textContent = 'Chance of having found at least one by now: 12%.';
+    await start.handlers.click(); assert.equal(el('p-luck').textContent, ''); stopped();
+    // the two share one place: a double-click's second click and a held Enter do nothing there
+    let starts = 0, stops = 0;
+    api.start = async () => { starts++; return { prefix: 'Bit', suffix: '' }; }; api.stop = async () => { stops++; };
+    await start.handlers.click({ detail: 1 }); await stop.handlers.click({ detail: 2 });
+    assert.deepEqual([starts, stops, stop.hidden], [1, 0, false], 'Start, then not Stop');
+    await stop.handlers.click({ detail: 0 }); stopped();   // button.click() from code
+    assert.equal(stops, 1);
+    await start.handlers.click({ detail: 1 }); await stop.handlers.click({ detail: 1 }); stopped();
+    await start.handlers.click({ detail: 2 });
+    assert.deepEqual([starts, stops, start.hidden], [2, 2, false], 'Stop, then not Start');
+    for (const b of [start, stop]) {
+      let prevented = 0;
+      for (const repeat of [false, true]) b.handlers.keydown({ repeat, preventDefault: () => prevented++ });
+      assert.equal(prevented, 1, 'only a repeated key is dropped');
+    }
+  } finally {
+    listeners.event?.({ ev: 'stopped', kind: 'vanity', reason: 'stop', found: 0 });   // ends the panel's timer after a failure too
+    delete globalThis.document; delete globalThis.window; delete globalThis.addEventListener;
+    if (keep) Object.defineProperty(globalThis, 'localStorage', keep); else delete globalThis.localStorage;
+  }
+});
+
 test('Puzzle, Vanity, Options and About are tabs of the one window, each with its panel; both scripts load', () => {
   for (const t of ['puzzle', 'vanity', 'options', 'about']) {
     assert.match(idx, new RegExp(`id="tab-${t}" aria-controls="panel-${t}"`));

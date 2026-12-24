@@ -153,12 +153,31 @@ test("kangaroo chance: birthday-style, average 1.4 x sqrt(w), additive over time
 });
 
 test("the kangaroo panel shows the chance so far, per day and per year, marked as approximate", async () => {
-  const { initKangarooPanel } = await import("../app/src/kangaroo-panel.js");
+  const { initKangarooPanel, etaText } = await import("../app/src/kangaroo-panel.js");
   const els = {}; globalThis.document = { getElementById: (id) => (els[id] ??= { textContent: "", hidden: true }) };
   const p = initKangarooPanel({ puzzle: 140, rangeStart: 1n << 139n, rangeEnd: (1n << 140n) - 1n, root: { hidden: true } });
   p.update({ jumpsAll: (10n ** 15n).toString(), jumpsSession: "0", rate: 4e8, dps: 1, dpBits: 30 });
   for (const id of ["kg-chance", "kg-day", "kg-year"]) assert.match(els[id].textContent, /^≈ 1 in [\d.]+ \w+$/, id);
-  assert.match(els["kg-note"].textContent, /1\.4× the expected work/);
+  assert.match(els["kg-note"].textContent, /about 1\.4 × √range ≈ 2⁷⁰ jumps on average[\s\S]*the 1\.4 comes from simulations of this kangaroo/);
+  assert.doesNotMatch(els["kg-note"].textContent, /1\.4× the expected work/);
+  // expected work is 1.4 x sqrt(range), and percent done and time left follow it
+  assert.equal(els["kg-expected"].textContent, "1.17 sextillion jumps (~2⁷⁰)");
+  assert.equal(p.expected, (14n * bigSqrt(1n << 139n)) / 10n);
+  assert.equal(p.expected, kangarooParams({ start: 1n << 139n, end: (1n << 140n) - 1n }).expectedJumps);
+  p.update({ jumpsAll: (p.expected / 4n).toString(), jumpsSession: "0", rate: 2e9, dps: 1, dpBits: 30 });
+  assert.match(els["kg-done"].textContent, /· 25\.00%$/);
+  assert.equal(els["kg-eta"].textContent, etaText(Number(p.expected - p.expected / 4n) / 2e9));
+  assert.equal(els["kg-rate"].textContent, "2000 M jumps/s");
+  // held: the speed in a late update is an average with the pause in it, falling to 0. The time left and the day and
+  // year chances stay; the next running update moves them again
+  const held = () => ["kg-eta", "kg-day", "kg-year"].map((id) => els[id].textContent);
+  const before = held(), jumpsAll = (p.expected / 4n).toString();
+  for (const rate of [1.2e9, 1e7, 0]) {
+    p.update({ jumpsAll, jumpsSession: "0", rate, dps: 1, dpBits: 30 }, { still: true });
+    assert.equal(els["kg-rate"].textContent, "—"); assert.deepEqual(held(), before, `rate ${rate}`);
+  }
+  p.update({ jumpsAll, jumpsSession: "0", rate: 1e7, dps: 1, dpBits: 30 });
+  held().forEach((t, i) => assert.notEqual(t, before[i]));
   const html = (await import("node:fs")).readFileSync(new URL("../app/index.html", import.meta.url), "utf8");
   for (const id of ["kg-chance", "kg-day", "kg-year"]) assert.ok(html.includes(`id="${id}"`), id);
   delete globalThis.document;

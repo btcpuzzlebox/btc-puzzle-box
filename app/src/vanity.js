@@ -66,10 +66,19 @@ function renderWish() {
 }
 
 // ---------------------------------------------------------------- buttons and status
+// Start and Stop share one place. Focus that was on the one that gives way goes to the one that takes its place; a
+// disabled button can drop the focus to the page on the way, so it is remembered until then.
+let buttonFocus = false;
 function syncButtons() {
   const running = state.phase === "running" || state.phase === "stopping";
+  const focused = document.activeElement;
+  if (focused && (focused === $("start") || focused === $("stop"))) buttonFocus = true;
+  else if (focused && focused !== document.body) buttonFocus = false;
   $("start").disabled = !(state.ready && state.phase === "idle" && state.plan && !state.puzzleBusy);
   $("stop").disabled = !(state.phase === "running");
+  $("start").hidden = running; $("stop").hidden = !running;
+  const shown = $(running ? "stop" : "start");
+  if (buttonFocus && !shown.disabled) { buttonFocus = false; shown.focus({ preventScroll: true }); }
   for (const id of ["prefix", "suffix", "want", "type-p2pkh", "type-p2wpkh"]) $(id).disabled = running;
   $("ignore-case").disabled = running || readType() === "p2wpkh";   // bech32 has one case
   $("busy-puzzle").hidden = !state.puzzleBusy;
@@ -94,6 +103,7 @@ function tick() {
 function setRunning(on) {
   clearInterval(state.timer); state.timer = null;
   $("progress").hidden = !on && state.total === 0;
+  $("estimate").hidden = on;   // the live figures take its place
   if (on) { state.timer = setInterval(tick, 1000); tick(); }
 }
 
@@ -201,6 +211,7 @@ async function start() {
     const r = await api.start(w);
     state.runPlan = { ...state.plan, prefix: r.prefix, suffix: r.suffix };
     state.phase = "running"; state.startedAt = Date.now(); state.total = 0; state.rate = 0; state.found = 0;
+    $("p-luck").textContent = "";   // the chance shown was the last search's
     $("progress").hidden = false; setRunning(true);
     say("Searching. Keys are saved to files as they are found.");
   } catch (e) {
@@ -236,8 +247,12 @@ async function stopPuzzle() {
 // ---------------------------------------------------------------- boot
 async function boot() {
   for (const id of ["prefix", "suffix", "want", "ignore-case", "type-p2pkh", "type-p2wpkh"]) $(id).addEventListener("input", renderWish);
-  $("start").addEventListener("click", start);
-  $("stop").addEventListener("click", stop);
+  // Start and Stop share one place: the second click of a double-click, or a held Enter, would land on the other one.
+  // (button.click() from code has detail 0.)
+  for (const [id, act] of [["start", start], ["stop", stop]]) {
+    $(id).addEventListener("click", (e) => { if (!(e && e.detail > 1)) return act(); });
+    $(id).addEventListener("keydown", (e) => { if (e.repeat) e.preventDefault(); });
+  }
   $("open-folder").addEventListener("click", () => { api.openFolder().catch(() => {}); });
   $("stop-puzzle").addEventListener("click", stopPuzzle);
   addEventListener("tabchange", (e) => { if (e.detail && e.detail.tab === "vanity") refreshBusy(); });

@@ -480,6 +480,25 @@ test('GPU panel: the CPU is its own block above the GPUs block, "CPU · model ·
   delete globalThis.document;
 });
 
+test('GPU panel: every device list shown is passed on, and a held device\'s badge keeps its words', async () => {
+  const mkEl = (tag) => { const e = { tag, children: [], dataset: {}, options: [], textContent: '', className: '', classList: { toggle() {}, add() {}, remove() {} },
+    append(...c) { this.children.push(...c); if (tag === 'select') this.options.push(...c); }, addEventListener() {}, setAttribute() {}, querySelector: () => null }; return e; };
+  const list = mkEl('ul'), note = mkEl('p'), count = mkEl('span');
+  const root = { hidden: true, querySelector: (q) => ({ '#gpu-list': list, '#gpu-note': note, '#gpu-count': count })[q] };
+  globalThis.document = { createElement: mkEl, activeElement: null };
+  const { initGpuPanel } = await import('../app/src/gpu-panel.js');
+  const g = { index: 0, name: 'RTX 4050', enabled: true, duty: 100, dutyOwn: false, state: 'ready', running: false, rate: 0, total: '1', sensors: { tempC: 88 }, hold: 'heat' };
+  const seen = [];
+  let send;
+  const panel = await initGpuPanel({ gpus: async () => [g], on: (f) => { send = f; } }, root, { onGpus: (l) => seen.push(l) });
+  send({ ev: 'gpus', gpus: [{ ...g, hold: 'battery' }] });
+  assert.deepEqual(seen.map((l) => l[0].hold), ['heat', 'battery']);
+  const badge = list.children[0].children[0].children[1];
+  assert.equal(badge.textContent, 'Paused: on battery');
+  for (const [hold, text] of [['heat', 'Cooling down: 88 °C'], ['hours', 'Waiting: outside search hours'], ['active', 'Waiting: computer in use']]) { panel.render([{ ...g, hold }]); assert.equal(badge.textContent, text); }
+  delete globalThis.document;
+});
+
 // a fake /sys/bus/pci/devices: { path: contents } for files, { path: [names] } for directories
 const fakeFs = (tree) => ({
   readFileSync: (f) => { if (typeof tree[f] !== 'string') throw new Error('ENOENT'); return tree[f]; },

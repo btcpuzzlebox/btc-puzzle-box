@@ -37,6 +37,8 @@
 }
 
 body { min-height: 100vh; background: var(--bg); }
+/* room for the scrollbar is always kept, so a short tab and a long one have the same left edge */
+html { scrollbar-gutter: stable; }
 ::selection { background: var(--accent); color: var(--ink); }
 /* every link is saffron, never the browser's lavender; a link with a colour of its own keeps it */
 a { color: var(--accent); }
@@ -300,8 +302,14 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .v-metrics .metric { background: none; border: 0; padding: 0; }
 .v-metrics .stat-v { font: 700 22px/1.15 var(--font-body); letter-spacing: -0.01em; margin-top: 6px; }
 #est-median, #p-found { color: var(--accent); }
-.v-actions .btn-primary { padding: 16px; font-size: 16px; }
-.v-actions .btn-secondary { padding: 0 26px; align-self: stretch; }
+/* one button the width of the cards: Start, or a saffron Stop like the Search tab's */
+.v-actions .btn-primary, .v-actions .btn-secondary { flex: 1 1 100%; height: 48px; padding: 0 20px; font-size: 16px; }
+.v-actions .btn-secondary:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--ink); }
+.v-actions .btn-secondary:hover:not(:disabled) { filter: brightness(1.07); }
+#panel-vanity .v-actions { margin: 0; }
+/* an empty message stays in the page (it is a live region) and gives back its gap */
+#panel-vanity #message { margin: 0; }
+#panel-vanity #message:empty { margin-top: -14px; }
 .v-item { background: var(--deep); border: 1px solid transparent; border-radius: var(--r-ctl); }
 .v-item.is-new { border-color: var(--pass); }
 .v-addr { font-weight: 500; }
@@ -309,6 +317,9 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 
 /* ---- Density: tighter gutters and gaps, wider content ---- */
 .topbar { padding: 10px 20px; }
+/* wide windows: the header starts on the tabs' left edge (1240px less its padding). max(): the media query counts the
+   scrollbar and the percentage does not. */
+@media (min-width: 1241px) { .topbar { padding-left: max(20px, calc((100% - 1200px) / 2)); padding-right: max(20px, calc((100% - 1200px) / 2)); } }
 .hero-map { max-width: 1240px; padding: 18px 20px 0; }
 .hero-map .cov-head { margin-bottom: 10px; }
 .hero-map #coverage-title { font-size: 24px; }
@@ -380,6 +391,7 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .tab:active:not(:disabled) { transform: none; }
 /* a search is running on this tab (it keeps running while another tab is open) */
 .tab[data-running]::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--pass); }
+.tab[data-running="paused"]::before { background: var(--accent); }
 .tab-panel[hidden] { display: none !important; }
 /* narrow windows: the tabs get a row of their own under the name; all five fit from 360px, and it scrolls below that */
 @media (max-width: 680px) {
@@ -389,7 +401,7 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 }
 
 /* ---- Vanity tab inside the main window ---- */
-#panel-vanity .vbody { max-width: 1000px; padding: 18px 20px 28px; gap: 14px; }
+#panel-vanity .vbody { max-width: 1240px; padding: 18px 20px 28px; gap: 14px; }
 #panel-vanity .engine-line { max-width: none; margin: 0; text-align: left; white-space: normal; color: var(--muted); }
 .v-busy { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; background: var(--sunk); border: 1px solid var(--line); box-shadow: inset 3px 0 0 var(--accent); }
 .v-busy p { flex: 1 1 320px; margin: 0; font-size: 14px; line-height: 1.5; color: var(--text); }
@@ -397,7 +409,7 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 @media (max-width: 640px) { #panel-vanity .vbody { padding: 14px 16px 20px; } }
 
 /* ---- Options tab: groups of quiet rows; the restart bar is the one thing that asks for attention ---- */
-.opts { max-width: 1000px; margin: 0 auto; padding: 28px 20px 48px; }
+.opts { max-width: 1240px; margin: 0 auto; padding: 28px 20px 48px; }
 .opts h2 { margin: 0 0 8px; font: 700 24px/1.2 var(--font-head); letter-spacing: -0.015em; }
 .opts-lede { margin: 0; max-width: 62ch; font-size: 15px; line-height: 1.6; color: var(--muted); }
 .opts-lede a { color: var(--accent); }
@@ -477,7 +489,7 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 @media (max-width: 640px) { .opts { padding: 20px 16px 36px; } }
 
 /* ---- About tab: quiet text and links; the tip address is the one thing set large ---- */
-.about { max-width: 1000px; margin: 0 auto; padding: 28px 20px 48px; }
+.about { max-width: 1240px; margin: 0 auto; padding: 28px 20px 48px; }
 .about h2 { margin: 0 0 10px; font: 700 24px/1.2 var(--font-head); letter-spacing: -0.015em; }
 .about-lede { margin: 0; max-width: 64ch; font-size: 15px; line-height: 1.6; color: var(--soft); }
 .about-links { margin: 26px 0 0; max-width: 720px; border-top: 1px solid var(--line); }
@@ -538,11 +550,16 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 /* alerts sit right under Start now */
 .pane-right > #result-banner:not([hidden]), .pane-right > #solved-alert:not([hidden]), .pane-right > #claim-status:not([hidden]) { margin-top: 12px; }
 
-/* claim key notice: the file path behind a toggle */
+/* claim key notice: what it is and where it is kept behind a toggle */
 .ckey-where { margin: 8px 0 10px; }
 .ckey-where > summary { font-size: 13px; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; width: fit-content; }
 .ckey-where code { display: block; margin-top: 6px; overflow-wrap: anywhere; }
 .ckey-where p { margin: 6px 0 0; }
+#disclosure-block .ckey-setup { font-size: 13px; }
+#disclosure-block .ckey-setup p { margin: 0; }
+#disclosure-block .ckey-where p { margin-top: 6px; }
+.ckey-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; }
+.ckey-setup .ckey-actions .linklike { margin-left: 0; }
 
 /* ---- Vanity tab: placeholders read as hints, not entries; the case option lines up with its box ---- */
 .v-input input::placeholder { color: var(--muted); opacity: 0.55; font-weight: 400; }
@@ -665,7 +682,7 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .gpu-slow, .gpu-error { margin-left: 32px; font-size: 13px; }
 #gpu-note:not(:empty) { margin-top: 12px; }
 #gpu-note:empty { display: none; }
-@media (max-width: 640px) { .live-card { padding: 16px; } .gpu-head { flex-wrap: wrap; } .gpu-label { flex-basis: 100%; } }
+@media (max-width: 640px) { .live-card { padding: 16px; } }
 /* the search record sits right above the live figures, not at the top of the page */
 .hero-map { padding-top: 0; padding-bottom: 24px; }
 .body { padding-top: 24px; }
@@ -687,8 +704,11 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .pay-row .btn-secondary { min-width: 156px; height: 48px; padding: 0 20px; font-size: 16px; font-weight: 700; background: var(--accent); border-color: var(--accent); color: var(--ink); }
 .pay-row .btn-secondary:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); filter: brightness(1.07); }
 @media (max-width: 760px) { .pay-row { flex-wrap: wrap; } .pay-row .actions { flex: 1 1 100%; } .pay-row .btn-primary { flex: 1 1 auto; } }
-/* Closest call and Devices: same height; the notes sit at the bottom of Closest call */
-.live-col > .live-card { height: 100%; }
+/* Closest call and Devices: same height (a lone card fills its column, and two cards stack in it without
+   overlapping); the notes sit at the bottom of Closest call */
+.live-col { display: flex; flex-direction: column; gap: 24px; }
+.live-col > .live-card { height: auto; flex: 1 0 auto; }
+@media (max-width: 900px) { .live-col { gap: 18px; } }
 .cc-panel { display: flex; flex-direction: column; }
 .cc-panel > .cc-body { flex: 1; display: flex; flex-direction: column; }
 .cc-body > :not(.cc-note) + .cc-note { margin-top: auto; padding-top: 12px; }
@@ -702,6 +722,11 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 /* the payout address is locked while a search runs */
 .input-wrap:has(input:disabled) { opacity: 0.6; }
 .input-wrap input:disabled { cursor: not-allowed; }
+/* the search's line under the payout address: saffron while paused, muted once stopped. In the app (no browser note
+   beside Start) it keeps one line while empty, so nothing moves; in a browser an empty one takes no room. */
+#search-state:empty { margin: 0; }
+.pay-row:has(> .pay-note[hidden]) ~ #search-state { min-height: 1.55em; margin-top: 8px; }
+#search-state[data-state="paused"] { color: var(--accent); font-weight: 600; }
 
 /* ---- Closest call fills its card better; the prize column ends level with the prize card ---- */
 .live-card .cc-head { font-size: clamp(18px, 5.2cqi, 28px); }
@@ -721,3 +746,45 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 /* at half width the address still has to show whole: slimmer button, address a touch smaller */
 .pay-row .btn-primary, .pay-row .btn-secondary { min-width: 132px; padding: 0 16px; }
 .pay-row .input-wrap input[type="text"] { font-size: 13px; }
+
+/* ---- Devices: a narrow card gives the name its own line, with speed, state and load under it ---- */
+.live-devices { container: devices / inline-size; }
+@container devices (max-width: 640px) {
+  /* a long "checked" number gets the room it needs (min-content), and the load menu gives way first */
+  .gpu-row { display: grid; grid-template-columns: 18px minmax(min-content, 1fr) auto minmax(118px, 136px); gap: 6px 12px; align-items: center; }
+  .gpu-head, .gpu-label { display: contents; }
+  .gpu-name { grid-column: 2 / -1; }
+  .gpu-stats { grid-column: 2; grid-row: 2; margin: 0; }
+  .gpu-state { grid-column: 3; grid-row: 2; max-width: 132px; }
+  .gpu-duty { grid-column: 4; grid-row: 2; width: 100%; padding: 0 4px 0 8px; font-size: 13px; }
+  .gpu-slow, .gpu-error { grid-column: 2 / -1; margin: 0; }
+}
+@container devices (max-width: 440px) {
+  .gpu-stats { grid-column: 2 / -1; }
+  .gpu-state { grid-column: 2; grid-row: 3; justify-self: start; }
+  .gpu-duty { grid-row: 3; }
+}
+
+/* ---- Found key: its own box right above the claim status (found-key.js). Small enough for both to fit in the default window ---- */
+.fkey { margin: 12px 0 0; padding: 16px; border-radius: var(--r-card); background: var(--sunk); border: 1px solid var(--pass); font-size: 13px; line-height: 1.5; color: var(--soft); overflow-wrap: anywhere; }
+.fkey[data-tone="warn"] { border-color: var(--accent); }
+.fkey[data-tone="fail"] { border-color: var(--fail); }
+.fkey h2 { margin: 0; font: 700 20px/1.2 var(--font-head); color: var(--text); }
+.fkey p { margin: 6px 0 0; }
+.fkey #fkey-state { font-size: 15px; color: var(--text); }
+#fkey-amount { color: var(--accent); }
+.fkey .fkey-lost { color: var(--fail); font-weight: 700; }
+.fkey .fkey-label { margin-top: 12px; color: var(--muted); }
+.fkey-row { display: flex; gap: 12px; align-items: center; }
+.fkey-row code { flex: 1 1 0; min-width: 0; font-family: var(--font-mono); font-size: 12px; color: var(--text); overflow-wrap: anywhere; user-select: all; }
+.fkey-row .fkey-act { display: flex; flex-direction: column; align-items: center; }
+.fkey button { white-space: nowrap; }
+.fkey-msg { font-size: 12px; color: var(--text); }
+.fkey-row .fkey-msg { max-width: 130px; text-align: center; }
+.fkey-tx { margin-top: 8px; }
+.fkey-tx > summary { font-size: 13px; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; width: fit-content; }
+.fkey .fkey-ids { white-space: pre-line; }
+#fkey-hex { display: block; margin-top: 6px; max-height: 96px; overflow: auto; font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; user-select: all; }
+/* the GPU notice hides the rest of the column (style.css), but a claim needs no GPU: the key and its claim stay in sight */
+.pane-right:has(> #gpu-status:not([hidden])) > #found-key:not([hidden]) { display: block; }
+.pane-right:has(> #gpu-status:not([hidden])) > #found-key:not([hidden]) ~ #claim-status:not([hidden]) { display: flex; }

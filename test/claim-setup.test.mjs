@@ -187,3 +187,13 @@ test("main process: Save a copy… is a trusted-sender IPC call, in the tray too
   const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.ok(!pkg.build.files || pkg.build.files.some((f) => /^electron\/?(\*\*)?/.test(f)), "electron/ ships");
 });
+
+test("the claim key note: one sentence, the buttons, then the rest folded", () => {
+  const page = fs.readFileSync(new URL("../app/index.html", import.meta.url), "utf8");
+  const note = page.slice(page.indexOf('<div id="ckey-setup"'), page.indexOf('<details id="claim-manage"'));
+  assert.ok(note.includes("<p><strong>Save a copy of your claim key.</strong> Without it, nobody can open the backup copy of a claim if this computer fails.</p>"));
+  assert.match(note, /<summary>What it is and where it is kept<\/summary>/);
+  const order = ['id="ckey-save"', 'id="ckey-ack"', 'id="ckey-msg"', "<details class=\"ckey-where\">", "never the key", 'id="ckey-file"', 'id="ckey-storage"', "USB stick", 'id="ckey-sealed"'].map((t) => note.indexOf(t));
+  assert.ok(order.every((at, i) => at >= 0 && (!i || at > order[i - 1])), String(order));
+  assert.match(fs.readFileSync(new URL("../app/plum.css", import.meta.url), "utf8"), /#disclosure-block \.ckey-setup \{ font-size: 13px; \}/);
+});

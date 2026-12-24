@@ -1,6 +1,8 @@
 // GPU panel (desktop app, native engine): a CPU block first (when the CPU worker is there), then a GPUs block with one row per GPU with on/off, duty, live speed, keys checked and, when
 // the driver gives them (nvidia-smi for NVIDIA, amdgpu's files for AMD on Linux), temperature, load and power. Talks only to window.puzzleboxNative (gpus, setGpu, on).
 // Everything from the driver is shown with textContent, never as HTML.
+// onGpus gets every device list shown here: the Search tab says from it when the search is paused (search-state.js).
+import { holdText } from "./search-state.js";
 
 const DUTIES = [["", "Default"], ["100", "100%"], ["75", "75%"], ["50", "50%"], ["25", "25%"]];
 const STATE_TEXT = { ready: "Ready", starting: "Starting…", failed: "Failed", disabled: "Off", off: "Off" };
@@ -19,7 +21,7 @@ export const rowName = (g) => (g.cpu
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 
-export const initGpuPanel = async (api = globalThis.puzzleboxNative, root = document.getElementById("gpu-panel")) => {
+export const initGpuPanel = async (api = globalThis.puzzleboxNative, root = document.getElementById("gpu-panel"), { onGpus = null } = {}) => {
   if (!api || typeof api.gpus !== "function" || !root) return null;
   const list = root.querySelector("#gpu-list"), cpuList = root.querySelector("#cpu-list") || list;   // the CPU block and the GPUs block
   const cpuGroup = root.querySelector("#cpu-group"), gpuGroup = root.querySelector("#gpu-group"), note = root.querySelector("#gpu-note");
@@ -59,6 +61,7 @@ export const initGpuPanel = async (api = globalThis.puzzleboxNative, root = docu
 
   const render = (gpus) => {
     if (!Array.isArray(gpus)) return;
+    onGpus?.(gpus);
     root.hidden = false;
     root.querySelector("#gpu-count").textContent = countText(gpus);
     if (cpuGroup) cpuGroup.hidden = !gpus.some((g) => g.cpu);
@@ -72,8 +75,7 @@ export const initGpuPanel = async (api = globalThis.puzzleboxNative, root = docu
       // held by the power guard (electron/power-guard.js): on battery, cooling down, or When to search; a searching GPU
       // under Smooth mode (electron/smooth.js) shows the load it holds
       const st = g.running ? "searching" : g.enabled && g.hold ? `hold-${g.hold}` : g.enabled && g.sitsOut && g.state === "ready" ? "no-vanity" : g.state;
-      const temp = g.sensors && g.sensors.tempC != null ? `: ${g.sensors.tempC} °C` : "";
-      p.badge.textContent = st === "searching" ? (g.smooth ? `Searching · smooth ${g.load}%` : "Searching") : st === "no-vanity" ? "Idle: vanity is CUDA only" : st === "hold-battery" ? "Paused: on battery" : st === "hold-hours" ? "Waiting: outside search hours" : st === "hold-active" ? "Waiting: computer in use" : st === "hold-heat" ? `Cooling down${temp}` : STATE_TEXT[st] || st;
+      p.badge.textContent = st === "searching" ? (g.smooth ? `Searching · smooth ${g.load}%` : "Searching") : st === "no-vanity" ? "Idle: vanity is CUDA only" : (st.startsWith("hold-") && holdText(g)) || STATE_TEXT[st] || st;
       p.badge.dataset.state = st;
       if (document.activeElement !== p.duty) p.duty.value = g.dutyOwn ? String(g.duty) : "";
       const def = Number.isInteger(g.defaultDuty) ? g.defaultDuty : g.dutyOwn ? null : g.duty;   // the default GPU load (Options)
