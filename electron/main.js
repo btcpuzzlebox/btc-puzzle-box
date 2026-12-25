@@ -136,6 +136,7 @@ let keySealer = null;
 const sealWords = () => sealerLabel(keySealer ? keySealer.backend : (process.platform === 'win32' ? 'dpapi' : undefined));
 let claimStore = null;
 let claimFiles = null;   // the claim files (electron/claim-file.js)
+const pageWc = () => (win && !win.isDestroyed() && !win.webContents.isDestroyed() ? win.webContents : null);
 let status = initialStatus();
 let gpuFatalShown = false;
 const startHidden = process.argv.includes('--hidden') || cfg.startHidden;
@@ -448,11 +449,14 @@ async function startNativeEngine() {
     isTrustedUrl: (u) => u.startsWith(`${web.origin}/`),
     userDataDir: app.getPath('userData'),
     claims, sealer: keySealer, puzzleAddress, practiceTarget, isValidAddress: isValidBitcoinAddress,
-    onHit: () => {
+    onHit: ({ saved }) => {
       foundKeysChanged();
       showWindow();
-      notify('BTC Puzzle Box: puzzle key found!', quitting ? 'It was found as the app closed. The key is saved: start the app again.'
-        : 'Open the window now. A private copy of the key was also saved in the app data folder.', 'critical');
+      notify('BTC Puzzle Box: puzzle key found!', saved
+        ? (quitting ? 'It was found as the app closed. The key is saved: start the app again.'
+          : 'Open the window now. A private copy of the key was also saved in the app data folder.')
+        : (quitting ? 'It was found as the app closed, and it could not be saved to disk.'
+          : 'Open the window now and copy the key: it could not be saved to disk.'), 'critical');
     },
     log: (l) => console.log(redact(l)),
   });
@@ -612,7 +616,7 @@ function readClaimCopiesFromTray() {
 
 // ---------------------------------------------------------------- found keys (sealed with the keyring on Linux, the Windows account on Windows)
 const foundKeysOf = (store) => gatherFoundKeys({ dir: app.getPath('userData'), sealer: keySealer, store });
-// the tray item shows only while a FOUND-KEY file or a sealed claim record exists. Worked out again only when the claims
+// the tray item shows only while a FOUND-KEY file or a claim in progress exists. Worked out again only when the claims
 // change or a key is found (foundKeysChanged), not on every tray refresh: it reads and opens every claim record.
 let foundKeysKnown = null;
 const foundKeysChanged = () => { foundKeysKnown = null; };
@@ -620,7 +624,7 @@ function hasFoundKeys() {
   if (foundKeysKnown !== null) return foundKeysKnown;
   let any = false;
   try { any = fs.readdirSync(app.getPath('userData')).some((n) => /^FOUND-KEY-.*\.txt$/.test(n)); } catch { /* none */ }
-  if (!any) try { any = !!(claims && claims.summary().some((c) => c.sealed || c.sealedUnopened)); } catch { any = false; }
+  if (!any) try { any = !!(claims && claims.summary().length); } catch { any = false; }
   return (foundKeysKnown = any);
 }
 // Show found key…: asks first, then each key in its own dialog with puzzle, address and file, and a Copy button. A key that
@@ -670,22 +674,31 @@ function showFoundKeyCli() {
 
 // ---------------------------------------------------------------- claims in progress
 // The only way a claim in progress ends without a pool accepting it: the user says so, twice. The key stays in its
-// FOUND-KEY file and the receipt says why.
+// FOUND-KEY file and the receipt says why. The page is told what was stopped, never the key.
 function giveUpClaims() {
   if (!claims) return;
-  const list = claims.summary().filter((c) => !c.sealedUnopened);   // a sealed key that cannot be opened here is never given up
+  // a sealed key that cannot be opened here is never given up, and a claim a pool accepted has nothing to stop
+  const list = claims.summary().filter((c) => !c.sealedUnopened && !c.accepted);
   if (!list.length) return;
+  const answer = (c) => (c.lastError ? `; last answer: ${c.lastError}` : '');
+  const after = "If you stop, nothing is submitted any more; the private key stays in the FOUND-KEY file in the app's folder.";
   const a = dialog.showMessageBoxSync({ type: 'warning', buttons: ['Keep trying', 'Stop retrying'], defaultId: 0, cancelId: 0,
-    message: 'Stop retrying the prize claim?',
-    detail: `The claim for puzzle #${list[0].puzzle} (to ${list[0].payout}) has not been accepted by a private pool after ${list[0].attempts} attempt(s)` +
-      `${list[0].lastError ? `; last answer: ${list[0].lastError}` : ''}. If you stop, nothing is submitted any more; the private key stays in the FOUND-KEY file in the app's folder.` });
+    message: list.length === 1 ? 'Stop retrying the prize claim?' : `Stop retrying ${list.length} prize claims?`,
+    detail: list.length === 1
+      ? `The claim for puzzle #${list[0].puzzle} (to ${list[0].payout}) has not been accepted by a private pool after ${list[0].attempts} attempt(s)` +
+        `${answer(list[0])}. ${after}`
+      : `${list.map((c) => `Puzzle #${c.puzzle}, to ${c.payout}: not accepted after ${c.attempts} attempt(s)${answer(c)}`).join('\n')}\n\n${after}` });
   if (a !== 1) return;
   const b = dialog.showMessageBoxSync({ type: 'warning', buttons: ['Go back', 'Stop retrying'], defaultId: 0, cancelId: 0,
     message: 'Really stop? Only do this if you will submit the claim yourself, privately.' });
   if (b !== 1) return;
   const failed = [];
   for (const c of list) {
-    try { claims.giveUp(c.id); } catch (e) {
+    try {
+      const { signed } = claims.giveUp(c.id);
+      pageWc()?.send('claim:stopped', { id: c.id, puzzle: c.puzzle, payout: c.payout,
+        signed: signed ? { standardHex: signed.standardHex, txid: signed.txid, userAmount: signed.userAmount } : null });
+    } catch (e) {
       console.error('[PuzzleBox] give up:', e.message);
       // no record any more: it ended while the questions were open (a pool accepted it), so there is nothing left to stop
       if (fs.existsSync(claimStore.fileOf(c.id))) failed.push({ puzzle: c.puzzle, why: e.message });
@@ -727,7 +740,6 @@ function startClaims() {
   const store = claimStore = createClaimStore({ dir: path.join(app.getPath('userData'), 'claims'), sealer: keySealer, isValidAddress: isValidBitcoinAddress, log: (l) => console.log(`[PuzzleBox] ${l}`),
     // no tray or window work here: an error in it would stop a claim from ending (the tray follows the supervisor's changes)
     keepKey: (priv) => keepFoundKey(app.getPath('userData'), priv, new Date(), keySealer, (l) => console.log(redact(`[PuzzleBox] ${l}`))) });
-  const pageWc = () => (win && !win.isDestroyed() && !win.webContents.isDestroyed() ? win.webContents : null);
   claimFiles = createClaimFiles({ dir: path.join(app.getPath('userData'), 'claim-files'), log: (l) => console.log(`[PuzzleBox] ${l}`) });
   claims = createClaimSupervisor({
     onSigned: (r) => claimFiles.writeAuto(r), onAccepted: (rec) => claimFiles.retire(rec.id),
@@ -743,13 +755,14 @@ function startClaims() {
     },
   });
   powerMonitor.on('resume', () => claims.tick());   // after sleep: every overdue claim runs at once
-  const n = claims.active().length;
+  const n = claims.active().filter((r) => !r.accepted && !r.sealedUnopened).length;   // the others are not submitted again
   if (n) { console.log(`[PuzzleBox] ${n} claim(s) in progress: resuming`); notify('BTC Puzzle Box: resuming a prize claim', 'A key was found earlier and its claim was not accepted yet. The app is submitting it again.', 'critical'); }
   claims.start();
 
   const trusted = (e) => !!(e && e.senderFrame && String(e.senderFrame.url || '').startsWith(`${web.origin}/`));
   const handle = (ch, fn) => ipcMain.handle(ch, async (e, ...a) => { if (!trusted(e)) throw new Error('untrusted sender'); return fn(...a); });
   handle('claim:ready', () => { claims.ready(); return true; });
+  handle('claim:ours', () => claims.ours());
   handle('claim:list', () => claims.active().map((r) => (r.sealedUnopened ? { ...r, file: store.fileOf(r.id), storage: sealWords().storage } : r)));
   handle('claim:begin', async (o) => {
     if (!o || !/^[0-9a-f]{1,64}$/i.test(String(o.priv).replace(/^0x/i, ''))) throw new Error('claim: bad private key');
@@ -763,7 +776,7 @@ function startClaims() {
   });
   handle('claim:save-file', (id) => saveClaimFile(String(id)));
   handle('claim:update', (id, o) => claims.update(String(id), o));
-  handle('claim:accepted', (id, pools) => { const r = claims.accepted(String(id), pools); notify('BTC Puzzle Box: claim accepted', `A private pool accepted the claim for puzzle #${r.puzzle}. It pays ${r.payout}.`); return r; });
+  handle('claim:accepted', (id, pools) => { const r = claims.accepted(String(id), pools); if (!r.accepted) notify('BTC Puzzle Box: claim accepted', `A private pool accepted the claim for puzzle #${r.puzzle}. It pays ${r.payout}.`); return r; });   // r.accepted: the supervisor said it
   handle('claim:failed', (id, o) => claims.failed(String(id), { error: o && o.error, offline: !!(o && o.offline) }));
   handle('claim:dismiss', (id, reason) => claims.dismiss(String(id), reason));
 }
@@ -971,7 +984,8 @@ function claimText() {
   let list = [];
   try { list = claims.summary(); } catch { return null; }
   if (!list.length) return null;
-  const c = list.find((x) => !x.sealedUnopened);
+  const c = list.find((x) => !x.sealedUnopened && !x.accepted);
+  if (!c && list.some((x) => !x.sealedUnopened)) return "KEY FOUND: claim accepted, saving the key's file (retrying)";
   if (!c) return `KEY FOUND: sealed, ${sealWords().opener} could not open it (see the tray)`;
   return c.running ? 'KEY FOUND: claim being submitted…' : c.attempts ? `KEY FOUND: claim not accepted yet, retrying (${c.attempts})` : 'KEY FOUND: claim in progress';
 }
@@ -994,9 +1008,10 @@ function refresh() {
   const searching = status.phase === 'searching';
   let claimsNow = [];   // read once per refresh: reading a record can open a sealed key
   try { claimsNow = claims ? claims.active() : []; } catch { claimsNow = []; }
-  const claimBusy = claimsNow.some((r) => !r.sealedUnopened);
+  const claimOpen = claimsNow.some((r) => !r.sealedUnopened);
+  const claimBusy = claimsNow.some((r) => !r.sealedUnopened && !r.accepted);   // an accepted one only waits for its key's file
   const signedClaims = claimsNow.filter((r) => r.state === 'signed' && r.signed);
-  tray.setImage(icon(claimBusy || status.hit || (status.claim && status.claim.level === 'critical') ? 'alert' : searching ? 'running' : status.phase === 'error' ? 'alert' : status.phase === 'ready' ? 'ready' : 'idle'));
+  tray.setImage(icon(claimOpen || status.hit || (status.claim && status.claim.level === 'critical') ? 'alert' : searching ? 'running' : status.phase === 'error' ? 'alert' : status.phase === 'ready' ? 'ready' : 'idle'));
   tray.setToolTip(`BTC Puzzle Box: ${statusText()}`);
   const visible = !!win && win.isVisible();
   tray.setContextMenu(Menu.buildFromTemplate([

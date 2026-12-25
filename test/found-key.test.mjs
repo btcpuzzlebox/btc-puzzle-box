@@ -20,6 +20,9 @@ const LOST = "WARNING: could not save the key to this browser. COPY IT NOW, it e
 const MANUAL = "You have to build and sign the spend yourself. Never share this private key with anyone and never paste it into a website. " +
   "Once you have a signed transaction, submit THAT privately via slipstream.mara.com. Do NOT send it to a public explorer, a public " +
   "node, or any online service that broadcasts, or it will be front-run and stolen before it confirms.";
+const MANUAL_RETRYING = "If you build and sign the spend yourself instead, never share this private key with anyone and never paste it into a website. " +
+  "Once you have a signed transaction, submit THAT privately via slipstream.mara.com. Do NOT send it to a public explorer, a public " +
+  "node, or any online service that broadcasts, or it will be front-run and stolen before it confirms.";
 const BACKUP = "Backup copy sent, encrypted to your claim key.";
 
 const facts = (o = {}) => ({ puzzle: 71, hex: HEX, state: "found", address: ADDR, keyNote: NOTE, keyLost: false, ...o });
@@ -641,8 +644,41 @@ test("styles: the box stays in sight, with the claim status, while the GPU notic
   const css = read("app/plum.css").replace(/\/\*[\s\S]*?\*\//g, "");
   const gone = ".pane-right:has(> #gpu-status:not([hidden]))";
   assert.ok(css.includes(`${gone} > #found-key:not([hidden]) { display: block; }`));
-  assert.ok(css.includes(`${gone} > #found-key:not([hidden]) ~ #claim-status:not([hidden]) { display: flex; }`));
+  assert.ok(css.includes(`${gone} > #claim-status:not([hidden]) { display: flex; }`));
   assert.match(css, /\.fkey\[data-tone="warn"\] \{ border-color: var\(--accent\)/);
   assert.match(css, /\.fkey\[data-tone="fail"\] \{ border-color: var\(--fail\)/);
   assert.match(css, /\.fkey-lost \{[^}]*color: var\(--fail\)/);
+});
+
+test("view: no claim built while the app retries: it says so, in warn, with the do-it-yourself way as a fallback", () => {
+  for (const [reason, text] of [["no UTXOs", "No claim was built yet: no UTXOs. The app tries again shortly, and keeps trying."],
+    [undefined, "No claim was built yet. The app tries again shortly, and keeps trying."]]) {
+    const v = foundKeyView(facts({ state: "noclaim", reason, retries: true }));
+    assert.deepEqual([said(v), v.tone, v.manual], [text, "warn", MANUAL_RETRYING]);
+    const banner = foundKeyText(v);
+    assert.ok(banner.includes(text) && banner.includes(MANUAL_RETRYING) && banner.includes(KEY));
+  }
+  // anything but exactly true is today's box
+  for (const retries of [undefined, false, 1, "true"]) {
+    const v = foundKeyView(facts({ state: "noclaim", reason: "x", retries }));
+    assert.deepEqual([said(v), v.tone, v.manual], ["No claim was built: x.", "fail", MANUAL], String(retries));
+  }
+});
+
+test("box: stopped-claim news over a waiting box turns it red and opens the transaction", () => {
+  const b = box();
+  b.api.claim(signed({ state: "waiting", reason: "HTTP 503" }));
+  assert.equal(b.el("fkey-tx").open, false);
+  b.api.claim({ puzzle: 71, hex: HEX, state: "waiting", reason: "you stopped retrying", retries: false, pools: [], txHex: RAW, txid: TXID, address: ADDR, sats: 709984312 });
+  assert.match(b.el("fkey-after").textContent, /yet \(you stopped retrying\)\. The app may not send it again/);
+  assert.equal(b.el("found-key").dataset.tone, "fail");
+  assert.equal(b.el("fkey-tx").open, true);
+});
+
+test("box: a key that could not be saved is red on an 'earlier' box too", () => {
+  const b = box();
+  b.api.found(facts({ keyNote: undefined, keyLost: undefined }));
+  b.api.claim({ puzzle: 71, hex: HEX, state: "earlier", keyLost: true, keyNote: LOST });
+  assert.deepEqual([b.el("fkey-lost").hidden, b.el("fkey-lost").textContent], [false, LOST]);
+  assert.match(b.el("fkey-before").textContent, /already accepted/);
 });

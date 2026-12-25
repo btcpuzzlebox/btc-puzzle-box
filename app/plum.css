@@ -785,6 +785,8 @@ button:disabled, .btn-primary:disabled { background: var(--sunk); color: var(--m
 .fkey-tx > summary { font-size: 13px; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; width: fit-content; }
 .fkey .fkey-ids { white-space: pre-line; }
 #fkey-hex { display: block; margin-top: 6px; max-height: 96px; overflow: auto; font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; user-select: all; }
-/* the GPU notice hides the rest of the column (style.css), but a claim needs no GPU: the key and its claim stay in sight */
+/* the GPU notice hides the rest of the column (style.css), but a claim needs no GPU: the key, its claim and the banners
+   that are news of a claim (data-claim) stay in sight */
 .pane-right:has(> #gpu-status:not([hidden])) > #found-key:not([hidden]) { display: block; }
-.pane-right:has(> #gpu-status:not([hidden])) > #found-key:not([hidden]) ~ #claim-status:not([hidden]) { display: flex; }
+.pane-right:has(> #gpu-status:not([hidden])) > #claim-status:not([hidden]) { display: flex; }
+.pane-right:has(> #gpu-status:not([hidden])) > #result-banner[data-claim]:not([hidden]) { display: block; }

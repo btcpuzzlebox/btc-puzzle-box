@@ -96,8 +96,8 @@ function keepFoundKey(dir, privHex, now = new Date(), sealer = null, log = () =>
   return have.file;
 }
 
-// Every found key the user can ask to see: the FOUND-KEY files, and the claim records sealed with the sealer (opened or
-// not), each with its puzzle and address when a claim record knows them. -> [{ key|null, ok, file, puzzle, address, sealed }]
+// Every found key the user can ask to see: the FOUND-KEY files, and the claims in progress that no openable file shows
+// (plain or sealed, opened or not), each with its puzzle and address when a claim record knows them. -> [{ key|null, ok, file, puzzle, address, sealed }]
 function gatherFoundKeys({ dir, sealer = null, store = null }) {
   let records = [], receipts = [];
   try { if (store) { records = store.active(); receipts = store.receipts(); } } catch { /* the files alone */ }
@@ -109,8 +109,8 @@ function gatherFoundKeys({ dir, sealer = null, store = null }) {
   };
   const files = listFoundKeys(dir, sealer).map((e) => ({ ...e, ...about(e.key) }));
   const shown = new Set(files.filter((e) => e.ok).map((e) => fp(e.key)));
-  const fromClaims = records.filter((r) => (r.sealed || r.sealedUnopened) && !shown.has(r.privFp || fp(r.priv)))
-    .map((r) => ({ file: store.fileOf(r.id), key: r.priv || null, ok: !!r.priv, sealed: true, puzzle: r.puzzle, address: r.address }));
+  const fromClaims = records.filter((r) => !shown.has(r.privFp || fp(r.priv)))
+    .map((r) => ({ file: store.fileOf(r.id), key: r.priv || null, ok: !!r.priv, sealed: !!(r.sealed || r.sealedUnopened), puzzle: r.puzzle, address: r.address }));
   return [...files, ...fromClaims];
 }
 
@@ -171,14 +171,19 @@ function setupNative({ ipcMain, engine, getWebContents, isTrustedUrl, userDataDi
     if (m.ev === 'dp' || m.ev === 'kready') return;   // kangaroo internals: the runner handles them; the page gets 'kstats'
     if (m.ev === 'hit') {
       // each step on its own: one failing must not skip the next
+      let saved = false;   // on disk: in a claim in progress, or in a file of its own
       if (isPracticeKey(String(m.priv))) log('practice puzzle: key found, claiming is disabled');
       else if (claims && context) {
-        try { const r = claims.onHit(String(m.priv), { ...context, source: m.kind === 'kangaroo' ? 'kangaroo' : 'scan' }); log(`claim in progress: ${r.id}`); }
+        try {
+          const r = claims.onHit(String(m.priv), { ...context, source: m.kind === 'kangaroo' ? 'kangaroo' : 'scan' });
+          if (['unverified', 'found', 'signed'].includes(r.state)) saved = true;   // an ended claim's receipt holds no key
+          log(`claim in progress: ${r.id}`);
+        }
         catch (e) { log(`could not write the claim record: ${e.message}`); }
       } else if (claims) log('a key was found with no search context; the page will start its claim');
-      try { keepFoundKey(userDataDir, String(m.priv), new Date(), sealer, log); }   // the claim record may have had it written already
+      try { if (keepFoundKey(userDataDir, String(m.priv), new Date(), sealer, log)) saved = true; }   // the claim record may have had it written already
       catch (e) { log(`could not write key safety copy: ${e.message}`); }
-      try { onHit(); } catch { /* UI only */ }
+      try { onHit({ saved }); } catch { /* UI only */ }
     }
     const wc = getWebContents();
     if (wc && !wc.isDestroyed()) wc.send('native:event', m);

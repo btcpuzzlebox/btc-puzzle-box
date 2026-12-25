@@ -62,9 +62,9 @@ Deliberate or still open, so nobody reports them as new:
   claim key, with that keyring; on Windows it seals both to your Windows account (DPAPI). Either way only after
   checking that the sealed copy opens again: a key is written plain first, and stays plain if the seal does not check
   out. The page says where it is. Keys found by older versions stay as they were, unencrypted, in `FOUND-KEY-*.txt`
-  files in the app's folder (on Windows `%APPDATA%\BTC Puzzle Box\`) and in the page's storage: once the prize is
-  claimed, or after you have copied the key somewhere safe, delete those files by hand. Windows sealing is untested on
-  a real Windows PC.
+  files in the app's folder (on Windows `%APPDATA%\BTC Puzzle Box\`) and in the page's storage: once the claim
+  transaction has confirmed and the prize is in your wallet (a pool accepting it is not enough), or after you have copied
+  the key somewhere safe, delete those files by hand. Windows sealing is untested on a real Windows PC.
 - **A sealed key opens only for the account that sealed it.** On Windows a password reset by someone else (not a change
   you make yourself), or a lost `Local State` file in the app's folder, makes a sealed key unopenable. A key that will
   not open is kept exactly as it is and never claimed, ended or deleted, and the claim relays hold backup copies of

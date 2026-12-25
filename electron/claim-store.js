@@ -10,6 +10,9 @@
 // The key also gets a file of its own, whichever engine found it: keepKey(priv), which returns once a file holds the key
 // and throws if none can be written. The receipt has no key, so a claim ends only after keepKey succeeded.
 //
+// A signed claim a pool accepted, but whose end could not be written (no room for the key's file or the receipt),
+// stays signed and says so in accepted: { pools, at }. It is never sent again (electron/claim-supervisor.js).
+//
 // States only move forward:  unverified -> found -> signed -> accepted | dismissed
 //   unverified  the worker reported the key; the page has not checked it yet
 //   found       the page checked it (the key unlocks the target address)
@@ -38,9 +41,21 @@ const SOURCES = new Set(['scan', 'kangaroo', 'page', 'found-key-file']);
 const normPriv = (h) => String(h).toLowerCase().replace(/^0x/, '').replace(/^0+(?=.)/, '');
 const fingerprint = (priv) => crypto.createHash('sha256').update(normPriv(priv)).digest('hex').slice(0, 8);
 
+// Windows: a rename fails while another program (antivirus, a backup) holds the file for a moment
+const RENAME_BUSY = new Set(['EPERM', 'EACCES', 'EBUSY']);
+const RENAME_TRIES = 10, RENAME_WAIT_MS = 100;
+const sleepSync = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+
+// the pools that took a claim, as they are kept
+const acceptedPools = (pools) => {
+  const ok = Object.entries(pools || {}).filter(([k, v]) => (k === 'shield' || k === 'slipstream') && v && TXID_RE.test(String(v.txid)));
+  if (!ok.length) throw new Error('claim: accepted needs a pool txid');
+  return Object.fromEntries(ok.map(([k, v]) => [k, { txid: String(v.txid).toLowerCase() }]));
+};
+
 // isValidAddress: the app's checksum-checking validator (electron/address.js); the default is only a shape check
 function createClaimStore({ dir, sealer = null, keepKey = () => {}, fs = nodeFs, now = () => Date.now(), randomId = () => crypto.randomBytes(8).toString('hex'), log = () => {},
-                            isValidAddress = (a) => ADDR_RE.test(String(a)) } = {}) {
+                            isValidAddress = (a) => ADDR_RE.test(String(a)), sleep = sleepSync } = {}) {
   if (!dir) throw new Error('claim store needs a folder');
   const doneDir = path.join(dir, 'done');
   const fileOf = (id) => path.join(dir, `claim-${id}.json`);
@@ -60,7 +75,11 @@ function createClaimStore({ dir, sealer = null, keepKey = () => {}, fs = nodeFs,
     try { fs.writeFileSync(fd, JSON.stringify(obj, null, 1) + '\n'); whole = true; fs.fsyncSync(fd); }
     catch (e) { if (!whole) { try { fs.unlinkSync(tmp); } catch { /* leave it */ } } throw e; }
     finally { fs.closeSync(fd); }
-    fs.renameSync(tmp, file);
+    for (let tries = 1; ; tries++) {
+      try { fs.renameSync(tmp, file); break; }
+      catch (e) { if (tries >= RENAME_TRIES || !RENAME_BUSY.has(e.code)) throw e; }
+      sleep(RENAME_WAIT_MS);
+    }
     try { const d = fs.openSync(path.dirname(file), 'r'); try { fs.fsyncSync(d); } finally { fs.closeSync(d); } } catch { /* not every fs allows it */ }
   };
 
@@ -148,14 +167,27 @@ function createClaimStore({ dir, sealer = null, keepKey = () => {}, fs = nodeFs,
     const same = active().find((r) => (r.priv ? normPriv(r.priv) === p : r.privFp === fingerprint(p)));   // an unopened one has only its fingerprint
     if (same) return kept(same);
     const done = receipts().find((r) => r.privFp === fingerprint(p) && r.puzzle === puzzle);
-    if (done) return kept(done);
+    if (done) {
+      // its receipt has no key: without a file the caller must know that nothing on disk holds it (never written)
+      try { keepKey(p); } catch (e) { log(`claim ${done.id}: the key has no file of its own yet (${e.message})`); return { ...done, keyUnsaved: e.message }; }
+      return done;
+    }
     const t = now();
     const r = { v: 1, id: randomId(), state: 'unverified', foundAt: t, source, priv: p, puzzle, address, payout,
                 utxos: null, signed: null, attempts: 0, nextAttemptAt: null, inFlightSince: null, lastAttemptAt: null, lastError: '' };
     if (!ID_RE.test(r.id)) throw new Error('claim: bad id');
     let sealed;
     try { sealed = persist(fileOf(r.id), r, { sealIt: true, first: true }); }
-    catch (e) { kept(r); throw e; }   // no record: the key's own file does not depend on it
+    catch (e) {   // no record: the key's own file does not depend on it
+      // a rename that failed leaves the record as .tmp, the key plain in it: it goes once the key has its file
+      const tmp = `${fileOf(r.id)}.tmp`;
+      try { keepKey(p); try { fs.unlinkSync(tmp); } catch { /* none */ } }
+      catch (err) {
+        log(`claim ${r.id}: the key has no file of its own yet (${err.message})`);
+        if (fs.existsSync(tmp)) log(`claim ${r.id}: ${tmp} is the only copy of the key on disk; it was left there`);
+      }
+      throw e;
+    }
     return kept(stamp(r, sealed));
   };
 
@@ -181,22 +213,28 @@ function createClaimStore({ dir, sealer = null, keepKey = () => {}, fs = nodeFs,
       if (!outpoints.length || !outpoints.every((u) => hex.includes(Buffer.from(String(u.txid), 'hex').reverse().toString('hex')))) throw new Error('claim: the Shield variant does not spend the same inputs');
       next.signed = { ...r.signed, shield: { hex: sh.hex, txid: sh.txid, userAmount: sh.userAmount, shieldFee: sh.shieldFee, at: now() } };
     }
+    if (change.accepted !== undefined) {
+      if (next.state !== 'signed' || !next.signed) throw new Error('claim: only a signed claim can be marked accepted');
+      next.accepted = { pools: acceptedPools(change.accepted.pools), at: now() };
+      next.inFlightSince = null;
+    }
     for (const k of ['attempts', 'nextAttemptAt', 'inFlightSince', 'lastAttemptAt', 'lastError']) if (change[k] !== undefined) next[k] = change[k];
     return stamp(next, persist(fileOf(id), next, { sealIt: !!r.sealed }));
   };
 
-  // The end of a claim in progress: a receipt in done/ without the private key, then the record goes.
+  // The end of a claim in progress: a receipt in done/ without the private key, then the record goes, and with it any
+  // .tmp an earlier write of it left (a rename that failed for good): the key is in that file too.
   const finish = (id, state, extra) => {
     const r = get(id);
     if (!r) throw new Error('claim: no such claim in progress');
     if (r.sealedUnopened) throw new Error('claim: this record is sealed and cannot be opened here; it was kept');
-    const { priv, sealed, sealedUnopened, privSealed, ...rest } = r;
+    const { priv, sealed, sealedUnopened, privSealed, accepted, ...rest } = r;   // a receipt says accepted by its state
     // The key leaves the record only once a file of its own holds it: otherwise nothing is written or removed.
     try { keepKey(priv); }
     catch (e) {
       const why = `the key could not be saved to a file of its own (${e.message})`;
       log(`claim ${id}: ${why}`);
-      throw new Error(why);
+      throw Object.assign(new Error(why), { why: e.message });
     }
     // the receipt keeps the txids of the Shield variant and of the higher-fee versions, not their hex (the standard hex
     // and the inputs stay, as before)
@@ -204,13 +242,18 @@ function createClaimStore({ dir, sealer = null, keepKey = () => {}, fs = nodeFs,
     if (rest.signed && rest.signed.ladder) rest.signed = { ...rest.signed, ladder: rest.signed.ladder.map(({ hex, ...v }) => v) };
     const receipt = { ...rest, state, privFp: fingerprint(priv), endedAt: now(), inFlightSince: null, nextAttemptAt: null, ...extra };
     writeAtomic(path.join(doneDir, `claim-${id}.json`), receipt);
+    // before the record: the record and the key's own file still hold the key, and no crash can leave the .tmp alone
+    const tmp = `${fileOf(id)}.tmp`;
+    try { fs.unlinkSync(tmp); }
+    catch (e) { if (e.code !== 'ENOENT') log(`claim ${id}: ${tmp} could not be removed (${e.code || e.message}); the key is in it`); }
     fs.unlinkSync(fileOf(id));
     return receipt;
   };
+  // An error from finish is marked (ending): a pool has the claim, only its end could not be written.
   const accept = (id, pools) => {
-    const ok = Object.entries(pools || {}).filter(([k, v]) => (k === 'shield' || k === 'slipstream') && v && TXID_RE.test(String(v.txid)));
-    if (!ok.length) throw new Error('claim: accepted needs a pool txid');
-    return finish(id, 'accepted', { pools: Object.fromEntries(ok.map(([k, v]) => [k, { txid: String(v.txid).toLowerCase() }])) });
+    const took = acceptedPools(pools);
+    try { return finish(id, 'accepted', { pools: took }); }
+    catch (e) { e.ending = true; throw e; }
   };
   // an unchecked key the page found false; or, with { any: true }, the user giving up (never automatic)
   const dismiss = (id, reason, { any = false } = {}) => {

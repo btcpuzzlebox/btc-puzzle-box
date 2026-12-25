@@ -9,6 +9,8 @@ const NEVER = "Never share it or paste it into a website.";
 // puzzle key is the way that loses it. A puzzle key sits in a narrow range, so any public broadcast reveals a pubkey
 // that falls to Pollard's kangaroo in minutes; that is how 66 and 69 were taken. Here, so that no caller can leave it out.
 const MANUAL = "You have to build and sign the spend yourself. Never share this private key with anyone and never paste it into a website. Once you have a signed transaction, submit THAT privately via slipstream.mara.com. Do NOT send it to a public explorer, a public node, or any online service that broadcasts, or it will be front-run and stolen before it confirms.";
+// The same while the app tries to build the claim again: the finder need not act, and may.
+const MANUAL_RETRYING = "If you build and sign the spend yourself instead, never share this private key with anyone and never paste it into a website. Once you have a signed transaction, submit THAT privately via slipstream.mara.com. Do NOT send it to a public explorer, a public node, or any online service that broadcasts, or it will be front-run and stolen before it confirms.";
 const NO_COPY = "Could not copy: select the text and copy it by hand.";
 const TONE = { found: "ok", accepted: "ok", waiting: "warn", offline: "warn", earlier: "ok", noclaim: "fail", practice: "ok" };
 const ACCEPTED = ["accepted", "earlier"];
@@ -35,6 +37,7 @@ export const foundKeyView = (facts) => {
   const pools = (Array.isArray(f.pools) ? f.pools : []).filter((p) => p && p.name);
   const reason = f.reason ? ` (${f.reason})` : "";
   const retries = f.retries !== false;
+  const rebuilding = state === "noclaim" && f.retries === true;   // no claim yet, and the app builds it again
   const amount = btc(f.sats);
   const just = (text) => ({ before: text, amount: "", after: "" });
   // the sentence about a signed claim, with the amount apart so it can stand out
@@ -48,19 +51,21 @@ export const foundKeyView = (facts) => {
       : ". The app may not send it again: submit it yourself, privately, via slipstream.mara.com.")),
     offline: () => pays("You are offline: it goes out when the connection is back."),
     earlier: () => just("A private pool already accepted this key's claim."),
-    noclaim: () => just(f.reason ? `No claim was built: ${f.reason}.` : "No claim was built."),
+    noclaim: () => (rebuilding
+      ? just(`No claim was built yet${f.reason ? `: ${f.reason}` : ""}. The app tries again shortly, and keeps trying.`)
+      : just(f.reason ? `No claim was built: ${f.reason}.` : "No claim was built.")),
     practice: () => just(`Puzzle #${f.puzzle} is already solved, so nothing is signed or sent.`),
   };
   const ids = pools.filter((p) => p.txid).map((p) => `Transaction ID at ${p.name}: ${p.txid}`);
   return {
     title: title(f.puzzle),
     state: says[state] ? says[state]() : just(""),
-    tone: state === "waiting" && !retries ? "fail" : TONE[state] || "ok",   // red when the finder has to act
+    tone: rebuilding ? "warn" : state === "waiting" && !retries ? "fail" : TONE[state] || "ok",   // red when the finder has to act
     lost: f.keyLost ? `${f.keyNote || ""}` : "",
     key: f.hex ? `0x${f.hex}` : "",
     never: NEVER,
     note: f.keyLost ? "" : `${f.keyNote || ""}`,
-    manual: state === "noclaim" ? MANUAL : "",
+    manual: rebuilding ? MANUAL_RETRYING : state === "noclaim" ? MANUAL : "",
     tx: f.txHex ? {
       title: ACCEPTED.includes(state) ? "If it has not confirmed in a few hours" : "Submit it yourself",
       warning: WARNING,

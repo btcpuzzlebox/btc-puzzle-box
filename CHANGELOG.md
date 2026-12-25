@@ -6,6 +6,19 @@ the version number.
 
 ## Unreleased
 
+- **Your own claim is no longer called someone else's**: after a restart, or when the app sent the claim again, it could
+  say the puzzle was solved by someone else, or stay silent about a puzzle it had no claim of.
+- **"No claim was built yet"**: when the app will try again, the found key's box now says so.
+- **Claim news stays in sight** when the GPU cannot search: claim progress and claim messages are no longer hidden
+  under the GPU notice.
+- **A claim you stopped** is shown as stopped, and with several claims **Stop retrying** lists each one.
+- **Show found key…** lists every found key, also one that only its claim in progress holds.
+- **A key that cannot be saved to a file** is said so, in the box and in the "key found" notification, so you can copy it.
+- **A claim a pool accepted while the key's file cannot be written** (a full disk) is no longer sent again and again:
+  the app tells you, keeps the claim and finishes it once the file can be written.
+- **Rarer cases**: saving a claim is tried again when another program holds the file for a moment (Windows); a failed
+  save no longer leaves an extra unencrypted copy of the key behind; and a kangaroo key found just before a crash is
+  found again at the next start.
 - **Vanity keys found close together** (security fix): addresses that one search found within about a minute of each
   other could have private keys close to each other, so anyone holding one of those keys and knowing another of the
   addresses could work out its key in seconds. Now every address found gets its own fresh random starting key. This

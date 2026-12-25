@@ -437,3 +437,34 @@ test('claims: a native key gets exactly one file, with the store asking for it t
   assert.equal(foundFiles(dir).length, 1);
   assert.ok(!logs.some((l) => /could not write/.test(l)), logs.join('\n'));
 });
+
+test('gatherFoundKeys shows a plain claim record with no FOUND-KEY file, and lists a key only once when a file holds it', () => {
+  const dir = tmpDir(), store = createClaimStore({ dir: path.join(dir, 'claims') });
+  const r = store.begin({ priv: '4c5ce114686a1336e07', puzzle: 71, address: T71, payout: PAY, source: 'page' });
+  assert.deepEqual(gatherFoundKeys({ dir, store }), [{ file: store.fileOf(r.id), key: '4c5ce114686a1336e07', ok: true, sealed: false, puzzle: 71, address: T71 }]);
+  const file = saveFoundKey(dir, '4c5ce114686a1336e07', when);
+  assert.deepEqual(gatherFoundKeys({ dir, store }).map((e) => e.file), [file]);
+});
+
+test('claims: onHit is told whether the key is on disk', async () => {
+  const run = async ({ keep = true, record = 'ok' }) => {
+    const dir = tmpDir(), handlers = {}, told = [];
+    const engine = Object.assign(new EventEmitter(), { whenReady: async () => ({}), startSearch: () => {}, stopSearch: () => {}, setThrottle: () => {} });
+    const claims = createClaimSupervisor({ store: createClaimStore({ dir: path.join(dir, 'claims') }), setTimer: () => null });
+    if (record === 'failed') claims.onHit = () => { throw new Error('disk full'); };
+    if (record === 'ended') claims.onHit = () => ({ id: 'x', state: 'accepted' });
+    // the FOUND-KEY file cannot be written: its folder is a file
+    const userDataDir = keep ? dir : path.join(dir, 'file');
+    if (!keep) fs.writeFileSync(userDataDir, '');
+    setupNative({ ipcMain: { handle: (ch, fn) => { handlers[ch] = fn; } }, engine, getWebContents: () => null, isTrustedUrl: () => true, userDataDir,
+      claims, puzzleAddress: async () => T71, isValidAddress: () => true, onHit: (o) => told.push(o) });
+    await handlers['native:start']({ senderFrame: { url: 'x' } }, { ...start71, payout: PAY });
+    engine.emit('event', { ev: 'hit', priv: '77' });
+    return told;
+  };
+  assert.deepEqual(await run({}), [{ saved: true }]);
+  assert.deepEqual(await run({ record: 'failed' }), [{ saved: true }], 'the file alone');
+  assert.deepEqual(await run({ keep: false }), [{ saved: true }], 'the record alone');
+  assert.deepEqual(await run({ keep: false, record: 'failed' }), [{ saved: false }]);
+  assert.deepEqual(await run({ keep: false, record: 'ended' }), [{ saved: false }]);
+});

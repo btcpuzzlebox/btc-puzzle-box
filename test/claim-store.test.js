@@ -332,3 +332,111 @@ test('no record can be written: the key gets its own file all the same, and begi
   assert.throws(() => createClaimStore({ dir, fs: held, keepKey: (k) => asked.push(k) }).begin(hit()), /EPERM/);
   assert.deepEqual(asked, [KEY]);
 });
+
+// ---- an ended claim with no file for its key, the acceptance kept on a record, the rename and the .tmp
+const POOLS = { shield: { txid: 'A'.repeat(64) }, junk: { txid: 'b'.repeat(64) } };
+const toSigned = (s, o) => { const r = s.begin(hit(o)); s.patch(r.id, { verified: true }); s.patch(r.id, { signed: { standardHex: 'aaaa', txid: 'a'.repeat(64), userAmount: 6 } }); return r; };
+const coded = (code) => Object.assign(new Error(`${code}: rename`), { code });
+
+test('an ended claim found again with no file for its key: keyUnsaved, in memory only', () => {
+  const dir = tmp();
+  let full = false;
+  const s = createClaimStore({ dir, randomId: ids(), keepKey: () => { if (full) throw new Error('ENOSPC'); } });
+  const r = toSigned(s);
+  s.accept(r.id, { shield: { txid: 'a'.repeat(64) } });
+  const file = path.join(dir, 'done', `claim-${r.id}.json`), before = fs.readFileSync(file, 'utf8');
+  full = true;
+  const again = s.begin(hit());
+  assert.equal(again.state, 'accepted'); assert.equal(again.keyUnsaved, 'ENOSPC');
+  assert.equal(fs.readFileSync(file, 'utf8'), before); assert.deepEqual(s.active(), []);
+  full = false;
+  assert.ok(!('keyUnsaved' in s.begin(hit())));
+});
+
+test('patch accepted: signed records only, pools checked, stamped, still signed and with no lease', () => {
+  const dir = tmp(), s = createClaimStore({ dir, now: () => 5000, randomId: ids() });
+  const r = s.begin(hit());
+  assert.throws(() => s.patch(r.id, { accepted: { pools: POOLS } }), /only a signed claim/);
+  toSigned(s);
+  s.patch(r.id, { inFlightSince: 4000 });
+  assert.throws(() => s.patch(r.id, { accepted: { pools: { shield: { txid: 'short' } } } }), /pool txid/);
+  assert.throws(() => s.patch(r.id, { accepted: {} }), /pool txid/);
+  const n = s.patch(r.id, { accepted: { pools: POOLS } });
+  assert.deepEqual(n.accepted, { pools: { shield: { txid: 'a'.repeat(64) } }, at: 5000 });
+  assert.equal(n.state, 'signed'); assert.equal(n.inFlightSince, null);
+  assert.deepEqual(s.get(r.id).accepted, n.accepted);
+  assert.ok(!('accepted' in s.accept(r.id, { shield: { txid: 'a'.repeat(64) } })), 'the receipt says it by its state');
+});
+
+test('an accept that cannot end is marked and leaves the record; bad pools are not', () => {
+  let full = false;
+  const s = createClaimStore({ dir: tmp(), randomId: ids(), keepKey: () => { if (full) throw new Error('ENOSPC'); } });
+  const r = toSigned(s);
+  full = true;
+  assert.throws(() => s.accept(r.id, { shield: { txid: 'a'.repeat(64) } }), (e) => e.ending === true && e.why === 'ENOSPC');
+  assert.throws(() => s.accept(r.id, {}), (e) => !e.ending);
+  assert.equal(s.get(r.id).state, 'signed'); assert.deepEqual(s.receipts(), []);
+});
+
+test('a rename another program holds up is tried again, ten times at most; any other error fails at once', () => {
+  const rig = (failures, code) => {
+    const waits = [];
+    let left = 0, tries = 0;
+    const held = { ...fs, renameSync: (a, b) => { tries++; if (left > 0) { left--; throw coded(code); } return fs.renameSync(a, b); } };
+    const s = createClaimStore({ dir: tmp(), fs: held, randomId: ids(), sleep: (ms) => waits.push(ms) });
+    const r = s.begin(hit());
+    left = failures; tries = 0;
+    return { s, r, waits, tries: () => tries };
+  };
+  for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+    const x = rig(9, code);
+    x.s.patch(x.r.id, { verified: true });
+    assert.equal(x.s.get(x.r.id).state, 'found', code);
+    assert.deepEqual([x.tries(), x.waits], [10, Array(9).fill(100)]);
+  }
+  const gone = rig(10, 'EPERM');
+  assert.throws(() => gone.s.patch(gone.r.id, { verified: true }), /EPERM/);
+  assert.equal(gone.tries(), 10);
+  const other = rig(1, 'ENOSPC');
+  assert.throws(() => other.s.patch(other.r.id, { verified: true }), /ENOSPC/);
+  assert.deepEqual([other.tries(), other.waits], [1, []]);
+  // the default wait is a real one
+  let once = true;
+  const s = createClaimStore({ dir: tmp(), randomId: ids(), fs: { ...fs, renameSync: (a, b) => { if (once) { once = false; throw coded('EBUSY'); } return fs.renameSync(a, b); } } });
+  const t = Date.now();
+  s.begin(hit());
+  assert.ok(Date.now() - t >= 90);
+});
+
+test('a first write that fails: the .tmp goes once the key has its file, and else stays and is named', () => {
+  for (const kept of [true, false]) {
+    const dir = tmp(), logs = [];
+    const s = createClaimStore({ dir, fs: { ...fs, renameSync: () => { throw coded('ENOSPC'); } }, randomId: ids(), log: (l) => logs.push(l),
+      keepKey: () => { if (!kept) throw new Error('no room'); } });
+    assert.throws(() => s.begin(hit()), /ENOSPC/);
+    const left = fs.readdirSync(dir).filter((f) => f.endsWith('.tmp'));
+    assert.equal(left.length, kept ? 0 : 1);
+    assert.equal(logs.some((l) => l.includes(path.join(dir, left[0] || '?')) && /only copy of the key on disk/.test(l)), !kept, logs.join());
+  }
+});
+
+test('a later write that fails: its .tmp, the key in it, goes when the claim ends', () => {
+  for (const end of ['accept', 'dismiss', 'tmp held']) {
+    const dir = tmp(), logs = [];
+    let held = false;
+    const s = createClaimStore({ dir, randomId: ids(), sleep: () => {}, log: (l) => logs.push(l), fs: { ...fs,
+      renameSync: (a, b) => { if (held) throw coded('EPERM'); return fs.renameSync(a, b); },
+      unlinkSync: (f) => { if (end === 'tmp held' && !held && f.endsWith('.json.tmp')) throw coded('EBUSY'); return fs.unlinkSync(f); } } });
+    const r = toSigned(s);
+    held = true;
+    assert.throws(() => s.patch(r.id, { attempts: 1 }), /EPERM/);
+    const stray = path.join(dir, `claim-${r.id}.json.tmp`);
+    assert.ok(fs.readFileSync(stray, 'utf8').includes('4c5ce114686a1336e07'), 'the key is in it');
+    held = false;
+    if (end === 'dismiss') s.dismiss(r.id, 'stopped by the user', { any: true });
+    else s.accept(r.id, { shield: { txid: 'a'.repeat(64) } });
+    assert.deepEqual(s.active(), []); assert.equal(s.receipts().length, 1, end);
+    assert.deepEqual(fs.readdirSync(dir).filter((f) => f !== 'done'), end === 'tmp held' ? [`claim-${r.id}.json.tmp`] : [], end);
+    assert.equal(logs.some((l) => l.includes(stray) && /EBUSY/.test(l) && /the key is in it/.test(l)), end === 'tmp held', logs.join());
+  }
+});

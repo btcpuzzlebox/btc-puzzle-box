@@ -8,7 +8,8 @@
 //           test uses) and the record number + 1, at a load factor of 3/8..3/4: 11-21 bytes per point (13.5 million points
 //           in ~150-290 MB, where a JavaScript Map needed 2.7 GB).
 // A key match is confirmed against the full x read back from the file. add() returns null (new point), { same: true }
-// (two kangaroos met without telling the key: re-seed one), or { key } (the collision gives a key that checks out).
+// (two kangaroos met without telling the key: re-seed one), or { key } (the collision gives a key that checks out). The
+// point that gave the key is stored too, so that load() finds the key again if the app dies before it is saved.
 const fs = require('node:fs');
 
 const REC = 64;
@@ -95,13 +96,22 @@ class DpFileStore {
     const prev = this._find(X, key);
     if (prev) {
       const k = this.resolve(prev, { type, dist: D });
-      return k ? { key: k } : { same: true };
+      if (!k) return { same: true };
+      try { this._keep(X, type, D); } catch { /* the key is returned all the same */ }
+      return { key: k };
     }
     fs.writeSync(this.fd, DpFileStore.encode(X, type, D), 0, REC, this.count * REC);
     this.count++;
     this._insertIndex(key, this.count);
     type === 'tame' ? this.tame++ : this.wild++;
     return null;
+  }
+
+  // the second point of the meeting: on disk before the key is handed out, and not in the index (its x already is)
+  _keep(x, type, dist) {
+    if (fs.writeSync(this.fd, DpFileStore.encode(x, type, dist), 0, REC, this.count * REC) !== REC) return;   // a torn record is written over
+    this.count++;
+    fs.fsyncSync(this.fd);
   }
 
   close() { try { fs.closeSync(this.fd); } catch { /* already closed */ } }

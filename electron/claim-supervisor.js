@@ -13,6 +13,9 @@
 // ended or touched: it is reported once (changed and notify) and kept as it is until it opens again. sealLabel: the
 // sealer's wording (electron/key-sealer.js sealerLabel).
 //
+// A claim a pool accepted but whose end could not be written (no room for the key's file or the receipt) is never sent to
+// the page again: it is ended here, at once after a start, then on the same backoff. It is not busy: nothing waits for it.
+//
 // When a claim is due and the page is not there (loading, crashed, window gone) it asks for the page (ensurePage) and
 // waits; after a minute it says so once. Pure Node: store, clock, timers and the page are injected.
 const { sealerLabel } = require('./key-sealer');
@@ -78,8 +81,41 @@ function createClaimSupervisor({
 } = {}) {
   let pageReady = false, timer = null, waitingSince = null, waitNoticeSent = false;
   const unopenedSeen = new Set();
+  const held = new Map();     // id -> accepted, when not even the record could keep it: for this run only
+  const ending = new Map();   // id -> { tries, at }: when an accepted claim is ended next
   const hook = (fn, r, what) => { try { fn(r); } catch (e) { log(`claim ${r && r.id}: ${what} failed (${e.message})`); } };
   const changed = () => { try { onChange(); } catch (e) { log(`claim onChange: ${e.message}`); } };
+
+  const withHeld = (r) => (r && !r.accepted && held.has(r.id) ? { ...r, accepted: held.get(r.id), inFlightSince: null } : r);
+  const active = () => store.active().map(withHeld);
+  const later = (id) => {
+    const tries = (ending.get(id)?.tries || 0) + 1;
+    ending.set(id, { tries, at: now() + BACKOFF_MS[Math.min(tries, BACKOFF_MS.length) - 1] });
+  };
+  const ended = (rec) => {
+    held.delete(rec.id); ending.delete(rec.id);
+    log(`claim ${rec.id}: accepted by ${Object.keys(rec.pools).join(' and ')}`);
+    hook(onAccepted, rec, 'claim file move');
+    return rec;
+  };
+  const end = (r) => {
+    if ((ending.get(r.id)?.at || 0) > now()) return;
+    try { ended(store.accept(r.id, r.accepted.pools)); changed(); }
+    catch (e) { later(r.id); log(`claim ${r.id}: accepted, but it cannot end yet (${e.message})`); }
+  };
+  // a pool accepted it and it cannot end: remembered on the record, else here
+  const keepAccepted = (id, pools, why) => {
+    let r;
+    try { r = store.patch(id, { accepted: { pools } }); }
+    catch (e) {
+      log(`claim ${id}: could not record the acceptance (${e.message}); remembered until the app quits`);
+      held.set(id, { pools, at: now() });
+      r = withHeld(store.get(id));
+    }
+    later(id);
+    try { notify('BTC Puzzle Box: claim accepted, key file not written', `A private pool accepted the claim for puzzle #${r.puzzle}. Its key could not be saved to a file of its own (${why}), so the claim stays open, with the key in the app's claims folder. Free some disk space: the app tries again.`); } catch { /* UI only */ }
+    return r;
+  };
 
   const fail = (r, error, offline) => {
     const attempts = offline ? r.attempts : r.attempts + 1;
@@ -91,7 +127,7 @@ function createClaimSupervisor({
 
   const tick = () => {
     let list;
-    try { list = store.active(); } catch (e) { log(`claim store: ${e.message}`); return; }
+    try { list = active(); } catch (e) { log(`claim store: ${e.message}`); return; }
     let wanted = false;
     for (let r of list) {
       if (r.sealedUnopened) {
@@ -104,6 +140,7 @@ function createClaimSupervisor({
         continue;
       }
       try {   // one claim's disk error (full, read-only) must not stop the others or throw out of the timer
+      if (r.accepted) { end(r); continue; }
       if (r.inFlightSince) {
         if (now() - r.inFlightSince < leaseMs) continue;
         r = fail(r, 'the page did not finish the attempt', false);   // the page died or hung mid-run
@@ -158,8 +195,8 @@ function createClaimSupervisor({
     // the page found (or was handed) a key and is about to run its claim now: the record, with the lease taken
     begin(o, ctx) {
       try {
-        const r = store.begin({ priv: o.priv, puzzle: ctx.puzzle, address: ctx.address, payout: ctx.payout, source: ctx.source });
-        if (r.state === 'accepted' || r.state === 'dismissed') return r;
+        const r = withHeld(store.begin({ priv: o.priv, puzzle: ctx.puzzle, address: ctx.address, payout: ctx.payout, source: ctx.source }));
+        if (r.state === 'accepted' || r.state === 'dismissed' || r.accepted) return r;   // ended, or a pool has it: no lease
         return store.patch(r.id, { inFlightSince: now(), lastAttemptAt: now(), ...(o.verified === true ? { verified: true } : {}) });
       } finally { changed(); }   // also for a claim that ended before, and after an error: the key may just have got its file
     },
@@ -172,25 +209,31 @@ function createClaimSupervisor({
       return r;
     },
     accepted(id, pools) {
-      leased(id);
+      const before = leased(id);
       try {
-        const rec = store.accept(id, pools);
-        log(`claim ${id}: accepted by ${Object.keys(rec.pools).join(' and ')}`);
-        hook(onAccepted, rec, 'claim file move');
-        return rec;
+        return ended(store.accept(id, pools));
+      } catch (e) {
+        if (!e.ending || before.sealedUnopened || !store.get(id)) throw e;
+        return keepAccepted(id, pools, e.why || e.message);
       } finally { changed(); }
     },
     failed(id, o = {}) { const r = fail(leased(id), o.error, o.offline === true); changed(); return r; },
     dismiss(id, reason) { leased(id); try { return store.dismiss(id, reason); } finally { changed(); } },
     // the user stops retrying (tray, with a confirmation): the receipt keeps why, the FOUND-KEY file keeps the key
-    giveUp(id) { leased(id); try { return store.dismiss(id, 'stopped by the user (the key stays in its FOUND-KEY file)', { any: true }); } finally { changed(); } },
-    active: () => store.active(),
-    busy: () => { try { return store.active().some((r) => !r.sealedUnopened); } catch { return false; } },
+    giveUp(id) { if (withHeld(leased(id)).accepted) throw new Error('claim: a private pool already accepted it'); try { return store.dismiss(id, 'stopped by the user (the key stays in its FOUND-KEY file)', { any: true }); } finally { changed(); } },
+    active,
+    busy: () => { try { return active().some((r) => !r.sealedUnopened && !r.accepted); } catch { return false; } },
+    // the puzzles this app has a claim of: its own spend there is not someone else's (app/src/own-claims.js)
+    ours() {
+      const mine = (r) => r.state === 'accepted' || String(r.reason || '').startsWith('stopped by the user');
+      const puzzles = [...store.active(), ...store.receipts().filter(mine)].map((r) => r.puzzle).filter(Number.isInteger);
+      return [...new Set(puzzles)].sort((a, b) => a - b);
+    },
     // public view for the tray and the page: no key
     summary() {
-      return store.active().map((r) => ({ id: r.id, state: r.state, puzzle: r.puzzle, payout: r.payout, attempts: r.attempts,
+      return active().map((r) => ({ id: r.id, state: r.state, puzzle: r.puzzle, payout: r.payout, attempts: r.attempts,
         nextAttemptAt: r.nextAttemptAt, lastError: r.lastError, running: !!r.inFlightSince,
-        sealed: !!r.sealed, sealedUnopened: !!r.sealedUnopened }));
+        sealed: !!r.sealed, sealedUnopened: !!r.sealedUnopened, accepted: !!r.accepted }));
     },
   };
 }

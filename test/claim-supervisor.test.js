@@ -226,7 +226,7 @@ test('a full disk: an accepted and a stopped claim stay in progress, and end onc
   const sup = createClaimSupervisor({ store, setTimer: () => null, onChange: () => changes++ });
   const a = sup.begin({ priv: '1234abcd' }, CTX), b = sup.begin({ priv: '5678' }, CTX);
   changes = 0;
-  assert.throws(() => sup.accepted(a.id, { shield: { txid: TX } }), /could not be saved/);
+  assert.ok(sup.accepted(a.id, { shield: { txid: TX } }).accepted, 'a pool has it: kept, not thrown');
   assert.throws(() => sup.giveUp(b.id), /could not be saved/);
   assert.throws(() => sup.dismiss(b.id, 'false key'), /could not be saved/);
   assert.equal(changes, 3, 'the error may come after the key got its file: the tray looks again');
@@ -243,4 +243,75 @@ test('a full disk: an accepted and a stopped claim stay in progress, and end onc
   // and after an error: the record could not be written, the key's file perhaps could
   assert.throws(() => createClaimSupervisor({ store: { begin: () => { throw new Error('EPERM'); } }, setTimer: () => null, onChange: () => changes++ }).begin({ priv: '9abc' }, CTX), /EPERM/);
   assert.equal(changes, 2);
+});
+
+// ---- a pool accepted, the claim cannot end --------------------------------------------------------------------------
+const stuck = () => {
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'kp-sup-')), 'claims');
+  const x = { dir, clock: { t: 1_000_000 }, full: false, broken: false, sent: [], notes: [], done: [], keeps: 0 };
+  x.store = createClaimStore({ dir, now: () => x.clock.t, keepKey: () => { x.keeps++; if (x.full) throw new Error('ENOSPC: no space left on device'); } });
+  const patch = x.store.patch;
+  x.store.patch = (id, c) => { if (x.broken && c.accepted) throw new Error('EROFS'); return patch(id, c); };
+  x.make = () => createClaimSupervisor({ store: x.store, now: () => x.clock.t, rng: () => 0.5, setTimer: () => null, clearTimer: () => {},
+    sendToPage: (r) => { x.sent.push(r); return true; }, notify: (t, b) => x.notes.push([t, b]), onAccepted: (r) => x.done.push(r) });
+  x.sup = x.make(); x.sup.ready();
+  x.r = x.sup.begin({ priv: '1234abcd', verified: true }, CTX);
+  x.sup.update(x.r.id, { signed: { standardHex: '0200ff', txid: TX, userAmount: 7 } });
+  x.full = true;
+  return x;
+};
+
+test('accepted with no file for the key: kept, said once, never sent again, ended on the schedule once it can be', () => {
+  const x = stuck();
+  const r = x.sup.accepted(x.r.id, { shield: { txid: TX } });
+  assert.deepEqual([r.state, r.accepted.pools, r.inFlightSince], ['signed', { shield: { txid: TX } }, null]);
+  assert.deepEqual(x.store.get(x.r.id).accepted, r.accepted);
+  assert.deepEqual(x.notes, [['BTC Puzzle Box: claim accepted, key file not written',
+    "A private pool accepted the claim for puzzle #71. Its key could not be saved to a file of its own (ENOSPC: no space left on device), so the claim stays open, with the key in the app's claims folder. Free some disk space: the app tries again."]]);
+  assert.equal(x.sup.busy(), false); assert.equal(x.sup.summary()[0].accepted, true);
+  assert.throws(() => x.sup.giveUp(x.r.id), /already accepted/);
+  const b = x.sup.begin({ priv: '1234abcd', verified: true }, CTX);
+  assert.equal(b.id, x.r.id); assert.ok(b.accepted); assert.equal(b.inFlightSince, null, 'no lease');
+  // 30 s, 1, 2, 5, 10, then every 15 minutes
+  x.keeps = 0;
+  for (const [n, s] of [30, 60, 120, 300, 600, 900, 900].entries()) {
+    x.clock.t += s * 1000 - 1; x.sup.tick(); assert.equal(x.keeps, n, `not before ${s} s`);
+    x.clock.t += 1; x.sup.tick(); assert.equal(x.keeps, n + 1);
+  }
+  assert.equal(x.sent.length, 0); assert.equal(x.notes.length, 1); assert.equal(x.done.length, 0);
+  x.full = false; x.clock.t += 900e3; x.sup.tick(); x.sup.tick();
+  assert.equal(x.done.length, 1); assert.equal(x.done[0].state, 'accepted');
+  assert.deepEqual(x.sup.active(), []); assert.equal(x.sent.length, 0);
+});
+
+test('a restart ends an accepted claim at once, without the page', () => {
+  const x = stuck();
+  x.sup.accepted(x.r.id, { shield: { txid: TX } });
+  x.full = false;
+  x.make().start();
+  assert.equal(x.done.length, 1); assert.equal(x.sent.length, 0);
+});
+
+test('when not even the record can say it, the acceptance is held for this run', () => {
+  const x = stuck();
+  x.broken = true;
+  const r = x.sup.accepted(x.r.id, { slipstream: { txid: TX } });
+  assert.ok(r.accepted); assert.ok(!x.store.get(x.r.id).accepted);
+  assert.ok(x.sup.active()[0].accepted); assert.equal(x.sup.summary()[0].accepted, true); assert.equal(x.sup.summary()[0].running, false);
+  assert.equal(x.sup.busy(), false);
+  x.clock.t += 3600e3; x.sup.tick(); assert.equal(x.sent.length, 0); assert.equal(x.notes.length, 1);
+  x.full = false; x.clock.t += 900e3; x.sup.tick();
+  assert.equal(x.done.length, 1); assert.deepEqual(x.done[0].pools, { slipstream: { txid: TX } });
+  assert.deepEqual(x.sup.active(), []);
+});
+
+test('ours: claims in progress, accepted ones and ones the user stopped, not a key dismissed as false', () => {
+  const x = rig();
+  assert.deepEqual(x.sup.ours(), []);
+  const at = (puzzle, priv) => x.sup.onHit(priv, { ...CTX, puzzle });
+  at(135, 'a1'); at(135, 'a2');
+  const done = at(71, 'b1'); x.sup.update(done.id, { verified: true }); x.sup.accepted(done.id, { shield: { txid: TX } });
+  x.sup.giveUp(at(66, 'c1').id);
+  x.sup.dismiss(at(80, 'd1').id, 'the key does not unlock the target address (independent check)');
+  assert.deepEqual(x.sup.ours(), [66, 71, 135]);
 });

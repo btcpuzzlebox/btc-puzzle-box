@@ -10,7 +10,7 @@ const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const main = read('electron/main.js'), pre = read('electron/preload.js'), page = read('app/src/main.js');
 
 test('main: every claim channel checks its sender, and the preload exposes exactly those', () => {
-  const chans = ['claim:ready', 'claim:list', 'claim:begin', 'claim:update', 'claim:accepted', 'claim:failed', 'claim:dismiss', 'claim:save-file'];
+  const chans = ['claim:ready', 'claim:list', 'claim:begin', 'claim:update', 'claim:accepted', 'claim:failed', 'claim:dismiss', 'claim:save-file', 'claim:ours'];
   assert.match(main, /const handle = \(ch, fn\) => ipcMain\.handle\(ch, async \(e, \.\.\.a\) => \{ if \(!trusted\(e\)\) throw new Error\('untrusted sender'\)/);
   for (const ch of chans) { assert.ok(main.includes(`handle('${ch}'`), ch); assert.ok(pre.includes(`'${ch}'`), ch); }
   // the page names the puzzle; the target address comes from the main process's own table, the payout is validated
@@ -85,8 +85,8 @@ test('on screen it is "key found", never "hit" or "solved" (CONTEXT.md)', () => 
     .matchAll(/(?:reason|backup|keyNote|title|before|warning): [^,\n]*?["`]([^"`]*)["`]|just\(\s*[`"]([^`"]*)[`"]|pays\(\s*[`"]([^`"]*)[`"]/g)].map((m) => m[1] ?? m[2] ?? m[3]);
   assert.ok(box.length > 10, String(box.length));
   shown.push(...box);
-  const fixed = [...read('app/src/found-key.js').matchAll(/^const (?:WARNING|NEVER|NO_COPY|MANUAL) =\s*([\s\S]*?);$/gm)].map((m) => m[1]);
-  assert.equal(fixed.length, 4);
+  const fixed = [...read('app/src/found-key.js').matchAll(/^const (?:WARNING|NEVER|NO_COPY|MANUAL|MANUAL_RETRYING) =\s*([\s\S]*?);$/gm)].map((m) => m[1]);
+  assert.equal(fixed.length, 5);
   shown.push(...fixed);
   // the key note and the backup sentences are built in parts, so their whole statements are read
   const built = [...page.slice(page.indexOf('const runClaim'), page.indexOf('const claimApi')).matchAll(/const (?:backup|keyNote) = [\s\S]*?;\n/g)].map((m) => m[0]);
@@ -142,7 +142,7 @@ const SHORT = 'ab'.repeat(20), PRIV = '0'.repeat(24) + SHORT;
 const cut = (from, to) => page.slice(page.indexOf(from), page.indexOf(to));
 const claimPage = ({ foundKey, online = true, tier1, record = null, utxos = [{ txid: 'cc'.repeat(32), vout: 0, value: 710000000 }], payout = PAY, fail = null,
   shield = null, relay = { attempted: false, off: true }, wrap = null, kept = 'full', enqueueFails = false, watchFails = false, banner = { textContent: '', hidden: true }, api = null }) => {
-  const did = [];
+  const did = [], owned = [];
   const note = (name) => async (...a) => { did.push([name, ...a]); };
   const report = { signed: note('signed'), shieldBuilt: note('shieldBuilt'), accepted: note('accepted'), failed: note('failed') };
   const variants = { standard: { hex: 'beef', txid: TX, userAmount: 709984312 }, shield, ladder: [] };
@@ -167,12 +167,13 @@ const claimPage = ({ foundKey, online = true, tier1, record = null, utxos = [{ t
     ladderWatchInfo: () => null, startClaimWatch: (i) => { if (watchFails) throw new Error('quota'); did.push(['watch', i.txids.standard]); },
     enqueueClaim: (e) => { if (enqueueFails) throw new Error('quota'); did.push(['enqueue', e.txid]); },
     submitHexToPools: async (hex) => { did.push(['submit', hex]); return tier1; }, claimWatch: null, claimApi: api, claimRuns: new Map(),
+    ownClaims: { add: (n) => owned.push(n) }, claimFilePanel: { refresh: async () => null },
   };
-  const src = `let claimStarted;\n${cut('const runClaim = async', '// ---------------------------------------------------------------- claims in progress')}\n` +
+  const src = `${cut('const runClaim = async', '// ---------------------------------------------------------------- claims in progress')}\n` +
     cut('const signedFacts = ', 'if (claimApi) claimApi.onClaimRun');
-  const fns = new Function(...Object.keys(deps), `${src.replace(/\bimport\(/g, 'load(')}; return { runClaim, resubmitSigned, runRecordClaim };`)(...Object.values(deps));
+  const fns = new Function(...Object.keys(deps), `${src.replace(/\bimport\(/g, 'load(')}; return { runClaim, resubmitSigned, runRecordClaim, onClaimStopped };`)(...Object.values(deps));
   const run = () => fns.runClaim({ priv: BigInt('0x' + PRIV), hex: PRIV, addr: '1PWo3', userPayoutAddress: payout, record });
-  return { ...fns, run, did, banner, news: () => did.filter((d) => d[0] !== 'banner') };
+  return { ...fns, run, did, banner, owned, news: () => did.filter((d) => d[0] !== 'banner') };
 };
 const recorder = (shows = false) => {
   const got = [];
@@ -329,13 +330,14 @@ test('box: a resent claim updates the box that shows its key, else the banner as
 
 test('box: a hit opens the Search tab after the check and fills the box before the claim is taken; neither can stop it', async () => {
   const src = page.slice(page.indexOf('onHit: async ({ priv, addr, verified })'), page.indexOf('onDeviceLost:')).replace('onHit: ', 'const onHit = ').replace(/,\s*$/, ';');
-  const hit = async ({ browser = false, practice = false, state = 'new', broken = false, saved = true, verified = true, receipt = {}, puzzle = 71 } = {}) => {
+  const hit = async ({ browser = false, practice = false, state = 'new', broken = false, saved = true, verified = true, receipt = {}, puzzle = 71, owned = [], keys = new Map() } = {}) => {
     const did = [], boom = () => { throw new Error('no'); };
     const { initFoundKey } = await import('../app/src/found-key.js');
     const foundKey = broken ? initFoundKey({ doc: { getElementById: boom }, setBanner: boom, hideBanner: boom })
       : { found: (f) => did.push(['found', f.state, f.address, f.keyLost, f.keyNote, f.hex, f.puzzle]), claim: (f) => did.push(['news', f]) };
     const deps = {
       signedFacts: new Function(`${cut('const signedFacts = ', '// The "not accepted yet" banner')}; return signedFacts;`)(),
+      ownClaims: { add: (n) => owned.push(n) }, claimHex: keys,
       foundKey, showTab: (t) => { did.push(['tab', t]); if (broken) boom(); }, isBrowserMode: () => browser,
       showFoundKey: () => did.push(['browser box']), coordinator: { stop: () => did.push(['stop']) }, startTs: 0, performance: { now: () => 1 },
       console: { log() {}, warn() {}, error() {} }, terminalLog: () => {}, setBanner: () => did.push(['banner']), PRACTICE: practice, PUZZLE_NUMBER: puzzle, searchPayout: PAY,
@@ -365,6 +367,22 @@ test('box: a hit opens the Search tab after the check and fills the box before t
   assert.deepEqual(practice[2].slice(1), ['practice', undefined, false, 'The key is saved in this browser.', PRIV, 39]);
   assert.deepEqual((await hit({ practice: true, saved: false }))[2].slice(1), ['practice', undefined, true, 'The key could not be saved in this browser.', PRIV, 71]);
   assert.deepEqual((await hit({ verified: false })).map((d) => d[0]), ['banner'], 'a key that fails the check opens nothing');
+  // the puzzle is ours from the hit on, not the practice one and not for a key that failed the check
+  for (const [o, mine] of [[{}, [71]], [{ browser: true }, [71]], [{ practice: true, puzzle: 39 }, []], [{ verified: false }, []]]) {
+    const owned = [];
+    await hit({ ...o, owned });
+    assert.deepEqual(owned, mine, JSON.stringify(o));
+  }
+  const keys = new Map();
+  await hit({ keys, receipt: { id: 'r1' } });
+  assert.deepEqual([...keys], [['r1', PRIV]]);
+  // a pool accepted it, its key's file is not written yet: shown as earlier, nothing is run
+  assert.deepEqual(await told({ state: 'signed', receipt: { ...kept, accepted: { pools: {}, at: 1 } } }), { puzzle: 71, hex: PRIV, state: 'earlier', ...signedNews });
+  // an ended claim whose key could not be saved again: the box says to copy it
+  const lost = { keyLost: true, keyNote: 'WARNING: the key could not be saved to a file (ENOSPC). COPY IT NOW: it is not kept anywhere else.' };
+  assert.deepEqual(await told({ state: 'accepted', receipt: { keyUnsaved: 'ENOSPC' } }), { puzzle: 71, hex: PRIV, state: 'earlier', ...lost });
+  assert.deepEqual(await told({ state: 'dismissed', receipt: { keyUnsaved: 'ENOSPC' } }),
+    { puzzle: 71, hex: PRIV, state: 'noclaim', reason: "you stopped this key's claim earlier", retries: false, ...lost });
 });
 
 // the whole drain callback of main.js, run with what a drain returned
@@ -406,10 +424,94 @@ test('box: the drain writes no banner for the claim the box took, and today\'s f
 
 test('box: main.js gives it the banner, and a way to hide it', () => {
   let given;
-  const banner = { hidden: false }, setBanner = () => {};
+  const banner = { hidden: false }, said = [], setBanner = (...a) => said.push(a);
   new Function('initFoundKey', 'setBanner', '$', page.match(/^const foundKey = initFoundKey\(.*$/m)[0])((o) => { given = o; }, setBanner, (id) => (id === 'result-banner' ? banner : null));
-  assert.equal(given.setBanner, setBanner);
+  given.setBanner('text', true);
+  assert.deepEqual(said, [['text', true, { claim: true }]], 'the box\'s fallback is claim news');
   given.hideBanner();
   assert.equal(banner.hidden, true);
   assert.doesNotMatch(page, /["'`]#?found-key["'`]/, 'only found-key.js touches the box: a real key stays through Start');
+});
+
+// ---- the fixes after the 24 Dec reviews: our own claim, retries, claim news, stopped claims -------------------------
+
+test('claim:ours and claim:stopped: handled, sent and exposed; the solved watch is silent only for the page\'s own puzzle', () => {
+  assert.match(main, /handle\('claim:ours', \(\) => claims\.ours\(\)\)/);
+  assert.match(pre, /claimOurs: \(\) => ipcRenderer\.invoke\('claim:ours'\)/);
+  assert.match(pre, /onClaimStopped: \(cb\) => \{[^\n]*ipcRenderer\.on\('claim:stopped', h\)/);
+  assert.match(page, /isOurs: \(\) => ownClaims\.has\(PUZZLE_NUMBER\)/);
+  assert.match(page, /if \(claimApi\) ownClaims\.load\(\);/);
+  assert.match(page, /if \(claimApi\) claimApi\.onClaimStopped\(onClaimStopped\);/);
+  assert.ok(!/claimStarted/.test(page));
+  const give = main.slice(main.indexOf('function giveUpClaims'), main.indexOf("// The puzzle's target address"));
+  assert.match(give, /filter\(\(c\) => !c\.sealedUnopened && !c\.accepted\)/);
+  assert.match(give, /claims\.giveUp\(c\.id\);\s*pageWc\(\)\?\.send\('claim:stopped'/, 'sent after giving up');
+  assert.ok(!/priv/.test(give.slice(give.indexOf("send('claim:stopped'"), give.indexOf('} catch'))), 'never the key');
+  assert.match(give, /Stop retrying \$\{list\.length\} prize claims\?/);
+});
+
+test('page: the three "no claim was built" paths say whether the app tries again', async () => {
+  const run = cut('const runClaim = async', '// ---------------------------------------------------------------- claims in progress');
+  assert.equal(run.match(/state: "noclaim"/g).length, 3);
+  assert.equal(run.match(/state: "noclaim", reason: [^\n]*, retries: !!report \}\);/g).length, 3);
+  for (const o of [{ utxos: [] }, { payout: '' }, { fail: 'boom' }]) {
+    const r = recorder(), p = claimPage({ foundKey: r.foundKey, record: { puzzle: 66, utxos: [] }, ...o });
+    await p.run();
+    assert.equal(r.got.at(-1).retries, true, JSON.stringify(o));
+    assert.deepEqual(p.owned, [66], 'its puzzle is ours');
+  }
+});
+
+test('page: a stopped claim is shown as stopped, in the box when the page ran it, else in a claim banner', async () => {
+  const down = { ok: false, shield: { ok: false, error: 'a' }, slipstream: { ok: false, error: 'b' } };
+  const record = stored({ attempts: 0 }), stop = { id: 'r1', puzzle: 66, payout: PAY, signed: record.signed };
+  const r = recorder(false), p = claimPage({ foundKey: r.foundKey, tier1: down, api: {} });
+  await p.runRecordClaim(record);
+  assert.deepEqual(p.owned, [66]);
+  p.onClaimStopped(stop);
+  assert.deepEqual(r.got.at(-1), { puzzle: 66, hex: PRIV, retries: false, state: 'waiting', reason: 'you stopped retrying', pools: [], ...signedNews });
+  assert.equal(p.banner.hidden, true, 'the "keeps trying" banner is gone');
+  p.onClaimStopped({ ...stop, signed: null });
+  assert.deepEqual(r.got.at(-1), { puzzle: 66, hex: PRIV, retries: false, state: 'noclaim', reason: "you stopped this key's claim" });
+  // a run still going on when it was stopped says no more
+  const n = r.got.length;
+  await p.resubmitSigned(record);
+  assert.equal(r.got.length, n);
+  // never ran here: no key, so a banner
+  const u = recorder(false), q = claimPage({ foundKey: u.foundKey, tier1: down, api: {} });
+  q.onClaimStopped(stop);
+  assert.equal(u.got.length, 0);
+  assert.equal(q.did.at(-1)[1], "You stopped retrying the claim for puzzle #66. Its key stays in its FOUND-KEY file in the app's folder: submit the claim yourself, privately, via slipstream.mara.com.");
+  assert.equal(q.did.at(-1)[2], true);
+  // a record a pool already has is not run
+  assert.equal(q.runRecordClaim(stored({ accepted: { at: 1 } })), null);
+});
+
+test('main: the "key found" notice depends on whether the key was saved', () => {
+  const h = main.slice(main.indexOf('onHit: ({ saved })'), main.indexOf('setupVanity('));
+  assert.match(h, /saved\s*\? \(quitting \? 'It was found as the app closed\. The key is saved/);
+  assert.match(h, /'It was found as the app closed, and it could not be saved to disk\.'\s*: 'Open the window now and copy the key: it could not be saved to disk\.'/);
+});
+
+test('main: a claim a pool accepted, waiting for its key\'s file, is not busy and is said in the tray', () => {
+  assert.match(main, /const claimBusy = claimsNow\.some\(\(r\) => !r\.sealedUnopened && !r\.accepted\)/);
+  assert.match(main, /icon\(claimOpen \|\| status\.hit/);
+  assert.match(main, /"KEY FOUND: claim accepted, saving the key's file \(retrying\)"/);
+  assert.match(main, /filter\(\(r\) => !r\.accepted && !r\.sealedUnopened\)\.length/, 'the resuming notice');
+  assert.match(main, /if \(!r\.accepted\) notify\('BTC Puzzle Box: claim accepted'/);
+});
+
+test('page and styles: claim news is marked, and stays in sight under the GPU notice', () => {
+  const css = read('app/plum.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const gone = '.pane-right:has(> #gpu-status:not([hidden]))';
+  assert.ok(css.includes(`${gone} > #claim-status:not([hidden]) { display: flex; }`));
+  assert.ok(css.includes(`${gone} > #result-banner[data-claim]:not([hidden]) { display: block; }`));
+  const el = { classList: { toggle() {} }, dataset: {} };
+  const setBanner = new Function('$', `${page.match(/^const setBanner = [\s\S]*?^\};$/m)[0]} return setBanner;`)(() => el);
+  setBanner('a', true, { claim: true });
+  assert.ok('claim' in el.dataset);
+  setBanner('GPU check failed', true);
+  assert.ok(!('claim' in el.dataset));
+  // the queued-claim, resent-claim, sealed-key and stopped-claim banners
+  assert.equal(page.match(/, \{ claim: true \}\);/g).length, 8);
 });

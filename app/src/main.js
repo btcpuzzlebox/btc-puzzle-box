@@ -35,6 +35,7 @@ import { initGpuPanel } from "./gpu-panel.js";
 import { initPuzzlePicker } from "./puzzle-picker.js";
 import { isBrowserMode, desktopFetch, hideNativeOnly, showFoundKey, showNoWebGpu } from "./browser-mode.js";
 import { createSolvedWatch } from "./solved-watch.js";
+import { createOwnClaims } from "./own-claims.js";
 import { cachedUtxos } from "./puzzle-select.js";
 import { createCoverage, coveredShare, describeChance, wordCount, chanceWithin, DAY_S, YEAR_S } from "./coverage.js";
 import { renderLadder } from "./zoom-ladder.js";
@@ -209,14 +210,16 @@ const diagRequested = () => {
   catch { return false; }
 };
 
-const setBanner = (text, fail = false) => {
+// claim: news of a claim, which stays in sight under the GPU notice (plum.css): a claim needs no GPU.
+const setBanner = (text, fail = false, { claim = false } = {}) => {
   const el = $("result-banner");
   el.hidden = false;
   el.classList.toggle("fail", fail);
+  if (claim) el.dataset.claim = ""; else delete el.dataset.claim;
   el.textContent = text;
 };
 // A found key has its own box (found-key.js); the banner takes its text only when the box cannot be drawn.
-const foundKey = initFoundKey({ setBanner, hideBanner: () => { $("result-banner").hidden = true; } });
+const foundKey = initFoundKey({ setBanner: (text, fail) => setBanner(text, fail, { claim: true }), hideBanner: () => { $("result-banner").hidden = true; } });
 const fmt = (n) => n.toLocaleString();
 const fmtBig = (n) => Number(n).toLocaleString();
 
@@ -320,8 +323,8 @@ try {
 
 // Someone else solving the puzzle being searched: any new spend from its address needs its private key. The search is
 // stopped (there is nothing left to find), the user is told, and the next open puzzle is offered. Our own claim spends
-// the address too, so the watch is silenced once a claim starts (claimStarted).
-let claimStarted = false;
+// the address too, so the watch is silent while this app has a claim of this puzzle (own-claims.js).
+const ownClaims = createOwnClaims({ api: typeof window !== "undefined" ? window.puzzleboxClaims : null, log: (l) => console.warn(l) });
 const nextOpenPuzzle = () => {
   const b = picker ? picker.balances() : new Map();
   const open = [...b].filter(([n, sats]) => n !== PUZZLE_NUMBER && n !== PRACTICE_PUZZLE && typeof sats === "bigint" && sats > 0n).map(([n]) => n).sort((x, y) => x - y);
@@ -344,7 +347,7 @@ const onSolved = (e) => {
   if (next) { btn.textContent = `Switch to #${next}`; btn.onclick = () => picker && picker.switchTo(next); }
 };
 try {
-  const solvedWatch = createSolvedWatch({ address: TARGET_ADDRESS, isOurs: () => claimStarted, onEvent: onSolved });
+  const solvedWatch = createSolvedWatch({ address: TARGET_ADDRESS, isOurs: () => ownClaims.has(PUZZLE_NUMBER), onEvent: onSolved });
   solvedWatch.start();
 } catch (e) { console.warn("solved watch:", e); }
 
@@ -622,7 +625,7 @@ let searchPayout = "";   // the payout address in use when the search was starte
 // With it, the UTXOs and the signed transaction are stored in the record before anything is submitted, and the outcome
 // is reported, so a claim a pool did not accept is tried again, by the main process, until one does.
 const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) => {
-  claimStarted = true;   // our own claim spends the prize: the solved watch must not report it
+  ownClaims.add(record ? record.puzzle : PUZZLE_NUMBER);   // our own claim spends the prize: the solved watch must not report it
   // FIRST, before anything that can fail: log and persist the key. Every path
   // below (missing snapshot, build error, offline, submit failure) can lose the
   // tx and still be recovered from the key alone, so the key must outlive them.
@@ -636,8 +639,12 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) =
     : `WARNING: could not save the key to this browser. COPY IT NOW, it exists nowhere else.`;
   // Everything this run tells the found key's box. First the key and where it is kept: found-key.js keeps a later state
   // of the same key over this "found", so running a claim again does not take the box back.
-  const boxNews = (news) => foundKey.claim({ puzzle: record ? record.puzzle : PUZZLE_NUMBER, hex, address: userPayoutAddress,
-    keyNote, keyLost: !keySaved, state: "found", ...news });
+  const boxNews = (news) => {
+    // stopped from the tray while this run went on: the stop news stands, unless a pool took the claim after all
+    if (record && stoppedClaims.has(record.id) && news?.state !== "accepted") return;
+    foundKey.claim({ puzzle: record ? record.puzzle : PUZZLE_NUMBER, hex, address: userPayoutAddress,
+      keyNote, keyLost: !keySaved, state: "found", ...news });
+  };
   boxNews();
 
   const report = record ? claimReporter(record) : null;
@@ -651,7 +658,7 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) =
     if (utxos.length === 0) { await report.failed("no UTXOs for the target address (offline, or no snapshot)", !navigator.onLine); }
   }
   if (utxos.length === 0) {
-    boxNews({ state: "noclaim", reason: `no UTXO snapshot was captured for ${addr}` });
+    boxNews({ state: "noclaim", reason: `no UTXO snapshot was captured for ${addr}`, retries: !!report });
     return;
   }
 
@@ -659,7 +666,7 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) =
   // built-in fallback address: Start refuses to run without a valid one, so this cannot fail; if it ever did, the key is
   // already saved and shown, and nothing is built rather than paying anyone else.
   if (!isLikelyBitcoinAddress(userPayoutAddress)) {
-    boxNews({ state: "noclaim", reason: "there is no valid payout address" });
+    boxNews({ state: "noclaim", reason: "there is no valid payout address", retries: !!report });
     if (report) await report.failed("no valid payout address", false);
     return;
   }
@@ -735,7 +742,7 @@ const runClaim = async ({ priv, hex, addr, userPayoutAddress, record = null }) =
     // has been built (buildClaimPayload is not inside its own try). Claiming nothing was
     // built could talk a finder out of a signed tx that does exist, so the reason
     // states only what is certain, that nothing usable reached this code.
-    boxNews({ state: "noclaim", reason: `the automatic claim for ${addr} failed (${e.message}) and gave no usable signed transaction` });
+    boxNews({ state: "noclaim", reason: `the automatic claim for ${addr} failed (${e.message}) and gave no usable signed transaction`, retries: !!report });
     console.error("claim build failed:", e);
     return;
   }
@@ -874,6 +881,30 @@ const signedFacts = (record) => (record.signed?.standardHex
   ? { address: record.payout, sats: record.signed.userAmount, txHex: record.signed.standardHex, txid: record.signed.txid } : {});
 // The "not accepted yet" banner of each resent claim: taken down when the box takes that claim over.
 const resentBanners = new Map();
+// The key of each claim this page ran (the main process never sends it with claim:stopped), and the claims stopped.
+const claimHex = new Map();
+const stoppedClaims = new Set();
+const dropResentBanner = (id) => {
+  const old = resentBanners.get(id);
+  try {
+    if (old && $("result-banner").textContent === old) $("result-banner").hidden = true;
+  } catch { /* the banner stays */ }
+};
+// The user stopped a claim from the tray: the box of its key says so. A claim this page never ran has no key here.
+const onClaimStopped = ({ id, puzzle, payout, signed }) => {
+  stoppedClaims.add(id);
+  dropResentBanner(id);
+  const hex = claimHex.get(id);
+  if (hex) {
+    const facts = signedFacts({ payout, signed });
+    foundKey.claim({ puzzle, hex, retries: false, ...(facts.txHex
+      ? { state: "waiting", reason: "you stopped retrying", pools: [], ...facts }
+      : { state: "noclaim", reason: "you stopped this key's claim" }) });
+  } else {
+    setBanner(`You stopped retrying the claim for puzzle #${puzzle}. Its key stays in its FOUND-KEY file in the app's folder: submit the claim yourself, privately, via slipstream.mara.com.`, true, { claim: true });
+  }
+  claimFilePanel.refresh().catch(() => {});
+};
 // A claim whose transaction is already signed: send exactly it again to both pools (no key needed, no rebuild).
 const resubmitSigned = async (record) => {
   const report = claimReporter(record);
@@ -896,25 +927,27 @@ const resubmitSigned = async (record) => {
     if (foundKey.holds(hex)) foundKey.claim({ ...boxFacts(), state: "accepted",
       pools: [shield.ok ? { name: "Rebar Shield", txid: shield.txid || record.signed.txid } : null,
         slipstream.ok ? { name: "MARA Slipstream", txid: slipstream.txid || record.signed.txid } : null].filter(Boolean) });
-    else setBanner(`Claim for puzzle #${record.puzzle} accepted by a private pool (txid ${record.signed.txid}); it pays ${record.payout}.`);
+    else setBanner(`Claim for puzzle #${record.puzzle} accepted by a private pool (txid ${record.signed.txid}); it pays ${record.payout}.`, false, { claim: true });
   } else {
     await report.failed(`shield: ${shield.error}; slipstream: ${slipstream.error}`, !navigator.onLine);
+    if (stoppedClaims.has(record.id)) return;   // stopped meanwhile: the app does not keep trying
     if (foundKey.holds(hex)) foundKey.claim({ ...boxFacts(), state: navigator.onLine ? "waiting" : "offline",
       reason: `shield: ${shield.error}; slipstream: ${slipstream.error}`, retries: true, pools: [] });
     else if (record.attempts === 0) {
       const text = `KEY FOUND for puzzle #${record.puzzle}: the claim was not accepted yet (${shield.error}); the app keeps trying. ` +
         `Standard tx hex, for a private submission at slipstream.mara.com only:\n\n${record.signed.standardHex}`;
       resentBanners.set(record.id, text);
-      setBanner(text, true);
+      setBanner(text, true, { claim: true });
     }
   }
 };
 const runRecordClaim = (record) => {
-  if (!claimApi || !record || !record.id) return null;
+  if (!claimApi || !record || !record.id || record.accepted) return null;   // a pool has it: nothing is sent again
   if (claimRuns.has(record.id)) return claimRuns.get(record.id);
   const run = (async () => {
     const priv = BigInt("0x" + record.priv);
     const hex = priv.toString(16).padStart(64, "0");
+    claimHex.set(record.id, hex);
     if (record.state === "unverified") {
       // a key the worker reported before this page checked it (the app was restarted in between)
       const { privToAddress } = await import("./reference/address.js");
@@ -925,6 +958,7 @@ const runRecordClaim = (record) => {
       }
       record = await claimApi.claimUpdate(record.id, { verified: true });
     }
+    ownClaims.add(record.puzzle);
     // a stored transaction is resent as it is; refused three times, it is built again (fresh fee and inputs)
     if (record.state === "signed" && record.signed && record.attempts < 3) return resubmitSigned(record);
     if (record.state === "signed") {
@@ -933,10 +967,7 @@ const runRecordClaim = (record) => {
       const signed = signedFacts(record);
       if (signed.txHex) {
         foundKey.claim({ puzzle: record.puzzle, hex, state: "waiting", reason: record.lastError, pools: [], ...signed });
-        const old = resentBanners.get(record.id);
-        try {
-          if (old && $("result-banner").textContent === old) $("result-banner").hidden = true;
-        } catch { /* the banner stays */ }
+        dropResentBanner(record.id);
       }
       record = await claimApi.claimUpdate(record.id, { rebuild: true });
     }
@@ -949,6 +980,8 @@ const runRecordClaim = (record) => {
   return run;
 };
 if (claimApi) claimApi.onClaimRun((r) => { claimFilePanel.refresh().catch(() => {}); runRecordClaim(r); });
+if (claimApi) claimApi.onClaimStopped(onClaimStopped);
+if (claimApi) ownClaims.load();
 // a sealed key that cannot be opened here (a locked keyring, a reset Windows password): said once, with where it is (it
 // is never run). The wording follows what sealed it (storage: "windows" or "keyring").
 if (claimApi) claimApi.claimList().then((list) => {
@@ -961,7 +994,7 @@ if (claimApi) claimApi.claimList().then((list) => {
     (windows
       ? `your Windows account could not open ${one ? "it" : "them"} (a sealed key opens only for the Windows user who found it, on this computer). Nothing was changed or deleted. Sign in as that user and restart the app; `
       : `your login keyring could not open ${one ? "it" : "them"}. Nothing was changed or deleted. Unlock the keyring and restart the app; `) +
-    `the tray's "Show found key…" shows the ${one ? "file" : "files"}.`, true);
+    `the tray's "Show found key…" shows the ${one ? "file" : "files"}.`, true, { claim: true });
 }).catch(() => {});
 
 // Run the capability check (WGSL self-tests). The #tests section stays hidden
@@ -1346,6 +1379,7 @@ const wireSearch = () => {
             return;
           }
           const hex = priv.toString(16).padStart(64, "0");
+          if (!PRACTICE) ownClaims.add(PUZZLE_NUMBER);   // this key's claim is ours, not "solved by someone else"
           // The key is shown on the Search tab: open it, whatever tab is showing (a failure here never stops the claim).
           try { showTab("puzzle"); } catch (e) { console.warn("could not open the Search tab:", e); }
           // A plain browser never stores, seals or claims a key: it is shown once, here, and that is all it does with it.
@@ -1376,13 +1410,18 @@ const wireSearch = () => {
             // the main process already holds the record (with the payout address of this search); take it and run it
             try {
               const record = await claimApi.claimBegin({ priv: hex, puzzle: PUZZLE_NUMBER, payout: searchPayout, verified: true });
-              if (record.state === "accepted") { foundKey.claim({ puzzle: PUZZLE_NUMBER, hex, state: "earlier", ...signedFacts(record) }); return; }
+              if (record.id) claimHex.set(record.id, hex);
+              // a claim that had ended, found again when the key's own file could not be written
+              const unsaved = record.keyUnsaved ? { keyLost: true,
+                keyNote: `WARNING: the key could not be saved to a file (${record.keyUnsaved}). COPY IT NOW: it is not kept anywhere else.` } : {};
+              // accepted, also when its key's file could not be written yet: nothing is sent again
+              if (record.state === "accepted" || record.accepted) { foundKey.claim({ puzzle: PUZZLE_NUMBER, hex, state: "earlier", ...signedFacts(record), ...unsaved }); return; }
               // stopped from the tray earlier: the receipt holds no key and nothing runs it, so nothing is sent
               if (record.state === "dismissed") {
                 const signed = signedFacts(record);   // its receipt keeps a transaction that was already signed
                 foundKey.claim({ puzzle: PUZZLE_NUMBER, hex, retries: false, ...(signed.txHex
                   ? { state: "waiting", reason: "you stopped this claim earlier", pools: [], ...signed }
-                  : { state: "noclaim", reason: "you stopped this key's claim earlier" }) });
+                  : { state: "noclaim", reason: "you stopped this key's claim earlier" }), ...unsaved });
                 return;
               }
               await runRecordClaim(record);
@@ -1553,16 +1592,16 @@ const main = async () => {
     for (const b of result.relayed) {
       if (inBox.has(b.txid)) continue;
       const accepted = b.relayResult.perRelay.filter((r) => r.ok).length;
-      setBanner(`Backup copy of queued claim ${b.txid} sent to your claim key (${accepted} relay${accepted === 1 ? "" : "s"} accepted); ${b.userAmount.toLocaleString()} sats → ${b.userAddress}.${submitNote(b.submit)}`);
+      setBanner(`Backup copy of queued claim ${b.txid} sent to your claim key (${accepted} relay${accepted === 1 ? "" : "s"} accepted); ${b.userAmount.toLocaleString()} sats → ${b.userAddress}.${submitNote(b.submit)}`, false, { claim: true });
     }
     for (const s of result.submitted ?? []) {
       if (inBox.has(s.txid)) continue;
-      setBanner(`Queued claim ${s.txid}: ${s.userAmount.toLocaleString()} sats → ${s.userAddress}.${submitNote(s.submit)}`);
+      setBanner(`Queued claim ${s.txid}: ${s.userAmount.toLocaleString()} sats → ${s.userAddress}.${submitNote(s.submit)}`, false, { claim: true });
     }
     for (const f of result.failed) {
       if (inBox.has(f.txid)) continue;
-      if (!f.wrap) { setBanner(`Queued claim ${f.txid} not submitted yet. Will retry on next online transition.${submitNote(f.submit)}`, true); continue; }
-      setBanner(`Queued claim ${f.txid} still not relayed: ${f.error}. Will retry on next online transition.${submitNote(f.submit)}`, true);
+      if (!f.wrap) { setBanner(`Queued claim ${f.txid} not submitted yet. Will retry on next online transition.${submitNote(f.submit)}`, true, { claim: true }); continue; }
+      setBanner(`Queued claim ${f.txid} still not relayed: ${f.error}. Will retry on next online transition.${submitNote(f.submit)}`, true, { claim: true });
     }
   });
 

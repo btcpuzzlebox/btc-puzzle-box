@@ -33,10 +33,10 @@ test('new points, a same-kind merge, a tame/wild meeting; everything survives a 
   assert.deepEqual(st.add({ x: xs[10], type: 'tame', dist: 5n }), { same: true }, 'tame met tame');
   assert.deepEqual(st.add({ x: xs[10].toString(16), type: 'wild', dist: '7' }), { key: 1010n - 7n }, 'tame (dist 1010) met wild (dist 7)');
   st.close();
-  assert.equal(fs.statSync(file).size, 3000 * REC, 'merges are not stored');
+  assert.equal(fs.statSync(file).size, 3001 * REC, 'the meeting that gave a key is stored, a same-kind one is not');
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   const again = new DpFileStore({ file, resolve });
-  assert.equal(again.load(), null);
+  assert.equal(again.load(), 1010n - 7n, 'the key is found again');
   assert.equal(again.size, 3000);
   assert.deepEqual(again.add({ x: xs[11], type: 'tame', dist: 20n }), { key: 20n - 1011n }, 'found against a reloaded point');
   again.close();
@@ -61,9 +61,9 @@ test('points added after a torn last record line up with the index, and still do
   assert.deepEqual(st.add({ x: y, type: 'wild', dist: 8n }), { key: 42n }, 'found against the point written after the torn tail');
   assert.deepEqual(st.add({ x, type: 'wild', dist: 40n }), { key: 60n });
   st.close();
-  assert.equal(fs.statSync(file).size, 3 * REC, 'the torn bytes are gone');
+  assert.equal(fs.statSync(file).size, 5 * REC, 'the torn bytes are gone');
   const again = new DpFileStore({ file, resolve });
-  assert.equal(again.load(), null);
+  assert.equal(again.load(), 42n);
   assert.deepEqual(again.add({ x: y, type: 'wild', dist: 8n }), { key: 42n });
   again.close();
 });
@@ -85,4 +85,14 @@ test('memory: at most ~21 bytes per point in the index', () => {
   const bytes = st.keys.byteLength + st.refs.byteLength;
   assert.ok(bytes / st.size <= 8 / 0.375 + 1e-9, `${(bytes / st.size).toFixed(1)} bytes per point`);
   st.close();
+});
+
+test('a meeting that cannot be stored still gives its key', () => {
+  const file = tmp(), x = rnd(32);
+  const st = new DpFileStore({ file, resolve });
+  st.add({ x, type: 'tame', dist: 100n });
+  fs.closeSync(st.fd);   // every write now fails
+  st._find = () => ({ x, type: 'tame', dist: 100n });
+  assert.deepEqual(st.add({ x, type: 'wild', dist: 40n }), { key: 60n });
+  assert.equal(st.count, 1);
 });
