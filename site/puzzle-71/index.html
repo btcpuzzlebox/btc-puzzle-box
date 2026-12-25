@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://gc.zgo.at; style-src 'self'; img-src 'self' data: https://btc-puzzle-box.goatcounter.com; font-src 'self'; connect-src 'self' https://btc-puzzle-box.goatcounter.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#2a1b2e">
 <title>Bitcoin Puzzle 71: range, prize and odds | BTC Puzzle Box</title>
-<meta name="description" content="Bitcoin Puzzle 71: a 7.1 BTC prize hidden among 2^70 keys. The range, the odds, why there is no shortcut, and how to search it on your GPU for free.">
+<meta name="description" content="Bitcoin Puzzle 71: the address, the key range in hex, the 7.1 BTC prize and the odds, why the public key does not help, and how to search it on your GPU for free.">
 <link rel="canonical" href="https://btcpuzzlebox.github.io/btc-puzzle-box/puzzle-71/">
 <script type="application/ld+json">
 {
@@ -21,7 +21,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="BTC Puzzle Box">
 <meta property="og:title" content="Bitcoin Puzzle 71: range, prize and odds | BTC Puzzle Box">
-<meta property="og:description" content="Bitcoin Puzzle 71: a 7.1 BTC prize hidden among 2^70 keys. The range, the odds, why there is no shortcut, and how to search it on your GPU for free.">
+<meta property="og:description" content="Bitcoin Puzzle 71: the address, the key range in hex, the 7.1 BTC prize and the odds, why the public key does not help, and how to search it on your GPU for free.">
 <meta property="og:url" content="https://btcpuzzlebox.github.io/btc-puzzle-box/puzzle-71/">
 <meta property="og:image" content="https://btcpuzzlebox.github.io/btc-puzzle-box/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -29,7 +29,7 @@
 <meta property="og:image:alt" content="The BTC Puzzle Box app searching puzzle 71: progress across the key range, keys checked and the odds">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Bitcoin Puzzle 71: range, prize and odds | BTC Puzzle Box">
-<meta name="twitter:description" content="Bitcoin Puzzle 71: a 7.1 BTC prize hidden among 2^70 keys. The range, the odds, why there is no shortcut, and how to search it on your GPU for free.">
+<meta name="twitter:description" content="Bitcoin Puzzle 71: the address, the key range in hex, the 7.1 BTC prize and the odds, why the public key does not help, and how to search it on your GPU for free.">
 <meta name="twitter:image" content="https://btcpuzzlebox.github.io/btc-puzzle-box/og-image.png">
 <meta name="twitter:image:alt" content="The BTC Puzzle Box app searching puzzle 71: progress across the key range, keys checked and the odds">
 <meta name="twitter:url" content="https://btcpuzzlebox.github.io/btc-puzzle-box/puzzle-71/">
@@ -72,11 +72,21 @@
 <section id="numbers" class="sec" aria-labelledby="numbers-title">
   <h2 id="numbers-title">The puzzle in numbers</h2>
   <dl class="rows">
+    <div id="address"><dt>The address</dt><dd><code translate="no">1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU</code>, the address that holds the 7.1 BTC prize. Whoever finds the key in the range below can spend it.</dd></div>
     <div><dt>The range</dt><dd>Puzzle number N has a key between 2<sup>N-1</sup> and 2<sup>N</sup>, so puzzle #71 has 2<sup>70</sup> keys to look through, each as likely as any other.</dd></div>
+    <div id="range-hex"><dt>The range in hex</dt><dd>From <code translate="no">0x400000000000000000</code> to <code translate="no">0x7fffffffffffffffff</code>: every key with 71 bits whose top bit is set.</dd></div>
     <div><dt>The prize</dt><dd>7.1 BTC waits for whoever finds the key that opens it.</dd></div>
     <div><dt>The speed</dt><dd>A fast gaming GPU checks hundreds of millions of keys a second.</dd></div>
     <div><dt>The odds</dt><dd>At that speed, an even chance of finding the key takes tens of thousands of years on one card. It is a long shot, not an income, and the electricity is real. The app shows your own chance in the next hour, day and year, from your actual speed.</dd></div>
-    <div><dt>The public key</dt><dd>Puzzle #71's public key is not on chain, so the only way is to check keys one by one. The puzzles from #135 to #160 do reveal theirs, and the app searches those with <a href="../kangaroo/">Pollard's kangaroo</a>.</dd></div>
+  </dl>
+</section>
+
+<section id="public-key" class="sec" aria-labelledby="public-key-title">
+  <h2 id="public-key-title">The puzzle 71 public key</h2>
+  <dl class="rows">
+    <div><dt>Is it known?</dt><dd>No. A Bitcoin address shows its public key only once it sends coins, and puzzle #71's public key is not on chain. Searching for it by name finds only guesses.</dd></div>
+    <div><dt>Why it matters</dt><dd>With a public key, Pollard's kangaroo or baby-step giant-step needs about the square root of the range in steps. Without one, the only way is to check keys one by one, which is what the app does for #71.</dd></div>
+    <div><dt>Puzzles that reveal theirs</dt><dd>Puzzles #135 to #160 do have their public keys on chain, and the app searches those with <a href="../kangaroo/">Pollard's kangaroo</a>.</dd></div>
   </dl>
 </section>
 
