@@ -74,7 +74,7 @@ export const matchSpans = (addr, p) => {
 export const describePattern = (p) => {
   if (!p) return "";
   if (p.kind === "only") return `made only of ${CLASS_WORDS[p.cls]}` + (p.except ? `, at most ${p.except} other${p.except === 1 ? "" : "s"}` : "");
-  if (p.kind === "repeat") return p.char ? `with ${p.char} ${p.run} times in a row` : `with one character ${p.run} times in a row`;
+  if (p.kind === "repeat") return p.char ? `with ${p.char.repeat(p.run)}` : `with one character ${p.run} times in a row`;
   if (p.kind === "regexp") return `matching ${p.source}` + (p.ignoreCase ? " (any case)" : "");
   const parts = [p.prefix && `starting with ${p.prefix}`, p.suffix && `ending with ${p.suffix}`].filter(Boolean);
   return parts.join(" and ") + (p.ignoreCase ? " (any case)" : "");

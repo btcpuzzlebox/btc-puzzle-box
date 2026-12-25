@@ -88,7 +88,7 @@ test("each kind shows its own fields and help, and Start sends that kind's wish"
     assert.deepEqual(shown(p), ["repeat"]);
     assert.equal(p.el("preview-what").textContent, "with one character 8 times in a row");
     p.set("rep-char", "z");
-    assert.equal(p.el("preview-what").textContent, "with z 8 times in a row");
+    assert.equal(p.el("preview-what").textContent, "with zzzzzzzz");
 
     p.kind("regexp");
     assert.deepEqual(shown(p), ["regexp"]);
@@ -122,6 +122,18 @@ test("while a search runs, every pattern field is locked; they open again when i
   } finally { p.stopped(); }
 });
 
+test("a refused search returns to Start and says why, in red, instead of the usual stop line", async () => {
+  const p = await open();
+  try {
+    p.kind("repeat"); await p.start();
+    assert.equal(p.el("rep-run").disabled, true, "searching");
+    p.api.listen({ ev: "stopped", kind: "vanity", reason: "refused", found: 0, msg: "The GPU engine refused this search (bad vanity command)." });
+    assert.equal(p.el("rep-run").disabled, false); assert.equal(p.el("start").hidden, false); assert.equal(p.el("start").disabled, false);
+    assert.equal(p.el("message").textContent, "The GPU engine refused this search (bad vanity command).");
+    assert.equal(p.el("message").style.color, "var(--fail)");
+  } finally { p.stopped(); }
+});
+
 test("bc1q: no capitals to choose, lower case for the repeated character, one case for a regexp", async () => {
   const p = await open();
   try {
@@ -134,7 +146,7 @@ test("bc1q: no capitals to choose, lower case for the repeated character, one ca
     p.type("p2pkh");
     assert.equal(p.el("cls-capitals").disabled, false); assert.equal(p.el("pattern-error").hidden, true);
     p.type("p2wpkh"); p.kind("repeat"); p.set("rep-char", "Q");
-    assert.equal(p.el("preview").textContent, "bc1q…"); assert.equal(p.el("preview-what").textContent, "with q 8 times in a row");
+    assert.equal(p.el("preview").textContent, "bc1q…"); assert.equal(p.el("preview-what").textContent, "with qqqqqqqq");
     p.kind("regexp");
     assert.equal(p.el("ignore-case").disabled, true, "bech32 has one case");
     assert.match(p.el("kind-help").textContent, /bc1q addresses have one case/);

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Mutation test of the vanity safety rules: break one rule at a time, require a test to fail. Runs on a throwaway copy of the project (test/mutation-lib.sh).
 source "$(dirname "$0")/mutation-lib.sh"; mut_sandbox   # works on a copy: the real tree is never touched
-FILES=(electron/vanity.js electron/native.js electron/native-glue.js electron/preload.js app/src/vanity-pattern.js app/src/vanity-check.js app/src/vanity-dfa.js app/src/reference/bech32.js)
-FAST=(test/vanity-pattern.test.mjs test/vanity-check.test.mjs test/vanity-dfa.test.mjs)   # seconds; the real-worker tests run only if these pass
+FILES=(electron/vanity.js electron/native.js electron/native-glue.js electron/engine-pool.js electron/preload.js app/src/vanity.js app/src/vanity-pattern.js app/src/vanity-check.js app/src/vanity-dfa.js app/src/reference/bech32.js)
+FAST=(test/vanity-pattern.test.mjs test/vanity-check.test.mjs test/vanity-dfa.test.mjs test/vanity-page.test.mjs)   # seconds; the real-worker tests run only if these pass
 BK=$(mktemp -d); for f in "${FILES[@]}"; do mkdir -p "$BK/$(dirname "$f")"; cp "$f" "$BK/$f"; done
 trap 'rm -rf "$MUT_TREE" "$BK"' EXIT
 caught=0; missed=0
@@ -12,7 +12,7 @@ import sys
 p, old, new = sys.argv[1:4]; s = open(p).read()
 assert s.count(old) == 1, (s.count(old), old[:70]); open(p, 'w').write(s.replace(old, new))
 PYEOF
-  if timeout 60 node --test "${FAST[@]}" > /dev/null 2>&1 && timeout 90 node --test test/vanity-main.test.js > /dev/null 2>&1; then echo "NOT CAUGHT  $name"; missed=$((missed+1)); else echo "CAUGHT      $name"; caught=$((caught+1)); fi; }
+  if timeout 60 node --test "${FAST[@]}" > /dev/null 2>&1 && timeout 90 node --test test/vanity-main.test.js > /dev/null 2>&1 && timeout 180 node --test test/native.test.js test/engine-pool.test.js > /dev/null 2>&1; then echo "NOT CAUGHT  $name"; missed=$((missed+1)); else echo "CAUGHT      $name"; caught=$((caught+1)); fi; }
 mut electron/vanity.js "worker's address not cross-checked"            "if (addr !== msg.addr) return" "if (false) return"
 mut electron/vanity.js "pattern not checked on the verified address"   "if (!matchesPattern(addr, plan.pattern)) return" "if (false) return"
 mut electron/vanity.js "key range not checked (zero allowed)"          "if (k <= 0n || k >= N)" "if (k < 0n || k >= N)"
@@ -95,4 +95,10 @@ mut electron/native.js "pattern classes unchecked"                   "cls.every(
 mut electron/native.js "pattern cut unchecked"                       "(d.atype === 1 ? [0, 6] : [0, 7, 8]).includes(d.cut)" "true"
 mut electron/native.js "pattern accept unchecked"                    "/^[01]+\$/.test(d.accept)" "true"
 mut electron/native.js "pattern line misses the duty"                "['vanitydfa', d.atype, left, this.desiredDuty || 100," "['vanitydfa', d.atype, left,"
+# ---- a GPU engine older than the app, and the Repeated wording
+mut electron/engine-pool.js "pattern search started on old engines"  "if (plan.mode === 'dfa' && !this.gpus.some(couldRunPatterns)) throw new Error(ENGINE_TOO_OLD);" ""
+mut electron/engine-pool.js "old engine joining leaves the search hanging" "this._refuseVanity(ENGINE_TOO_OLD);" ";"
+mut electron/native.js "refused start command not noticed"          "if (kind === 'vanity' && this.desired && typeof msg.cmd === 'string' && msg.cmd === this.desired.split(' ')[0]) {" "if (false) {"
+mut app/src/vanity.js "refusal shown as an ordinary stop"           "say(m.reason === \"refused\" ? m.msg : " "say(false ? m.msg : "
+mut app/src/vanity-check.js "repeated: the old wording"             "with \${p.char.repeat(p.run)}" "with \${p.char} \${p.run} times in a row"
 echo "---"; echo "caught=$caught missed=$missed"

@@ -109,6 +109,9 @@ run "unfused: tid_base ignored in pairs" kernels.h "check_pair<MODE>(ltid, c, i,
 run "plain compare ignores last word"    kernels.h "h[3] == c_consts.target[3] && h[4] == c_consts.target[4];" "h[3] == c_consts.target[3];"
 DEFS=""
 run_proto "vanity: one base gives several addresses" worker.cu "if (found >= cmd.want || spent) break;" "if (found >= cmd.want) break;"
+run_proto "unknown command ignored in silence" worker.cu 'emit("{\"ev\":\"error\",\"msg\":\"unknown command: %s\",\"cmd\":\"%s\"}", jesc(kind).c_str(), jesc(kind).c_str());' ""
+run_proto "ready: the CPU build says no patterns" worker.cu "const bool patterns = true;" "const bool patterns = false;"
+run_proto "bad vanitydfa error names no command" worker.cu '\"msg\":\"bad vanity command\",\"cmd\":\"vanitydfa\"' '\"msg\":\"bad vanity command\"'
 echo "---"
 echo "caught=$caught missed=$missed. Every mutant should be caught (the one-word-flipped negative control now catches a compare that ignores a word)."
 rm -rf "$MUT"

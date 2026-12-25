@@ -28,6 +28,10 @@ class W:
 ok = lambda c, msg: (print(('PASS ' if c else 'FAIL ') + msg), None if c else sys.exit(1))
 w = W()
 r = w.wait('ready'); READY = r; ENGINE = r['engine']; ok(r['engine'] in ('cpu', 'cuda') and 'known-answer' in r['selftest'], f"ready: {r['gpu']} / {r['selftest']}")
+ok(r['patterns'] is True, 'ready says this build runs pattern searches')
+# an unknown command is answered, not ignored: an app newer than its worker must hear that nothing started
+w.send('frobnicate 1 2'); e = w.wait('error', 5); ok(e['msg'] == 'unknown command: frobnicate' and e['cmd'] == 'frobnicate', 'an unknown command is answered with an error naming it')
+w.send('a"b\\c'); e = w.wait('error', 5); ok(e['cmd'] == 'a"b\\c', 'its word comes back as valid JSON, quote and backslash included')
 
 key = 0x6ff95d5675a4be277e
 pkh = hash160(key).hex()
@@ -46,7 +50,7 @@ w.send(f"start {key-5000:x} {key+5000:x} {other} 100"); w.send('stop'); w.send(f
 h = w.wait('hit', 60); ok(int(h['priv'], 16) == key, 'rapid stop+start runs the new session and finds the key')
 
 # validation
-w.send('start zz 10 abc 100'); e = w.wait('error', 5); ok('bad start' in e['msg'], 'malformed start rejected')
+w.send('start zz 10 abc 100'); e = w.wait('error', 5); ok('bad start' in e['msg'] and e['cmd'] == 'start', 'malformed start rejected')
 w.send(f"start 1000 2000 {pkh} 100"); e = w.wait('error', 5); ok('2^16' in e['msg'], 'range below 2^16 refused')
 low = 0x10100; lpkh = hash160(low).hex()
 w.send(f"start 10000 {0x10000+20000:x} {lpkh} 100"); h = w.wait('hit', 60); ok(int(h['priv'], 16) == low, 'a low key (just above 2^16) is found'); w.wait('stopped', 10)
@@ -114,7 +118,7 @@ for bad, why in [("vanityset 1 1 100 0 0 0", 'prefix mode without a window'), ("
                  ("vanityset 2 1 100 58 0 1 99", 'remainder >= modulus'), ("vanityset 1 1 100 0 1 0 " + 'f'*40 + ' ' + '0'*40, 'inverted window'),
                  ("vanityset 1 1 100 0 33 0", 'too many windows'), ("vanityset 2 1 100 58 0 65 " + ' '.join(['1']*65), 'too many remainders'),
                  ("vanityset 1 1 100 0 1 0 " + '0'*40 + ' ' + '1'*40 + ' 7', 'trailing junk'), ("vanityset 2 1 100 0 0 0", 'suffix mode without a suffix')]:
-    w.send(bad); e = w.wait('error', 5); ok('bad vanity' in e['msg'], f'vanityset rejected: {why}')
+    w.send(bad); e = w.wait('error', 5); ok('bad vanity' in e['msg'] and e['cmd'] == 'vanityset', f'vanityset rejected: {why}')
 # long search reports progress and stops on request
 m, r = suffix_params('abcdef'); vanity(2, '-', '-', m, r, 1)
 p = w.wait('progress', 30); ok(p.get('kind') == 'vanity' and int(p['total']) > 0, f"vanity progress events: total={p['total']}")
@@ -192,7 +196,7 @@ for bad, why in [(line(atype=2), 'address type 2'), (line(cut=6), 'cut 6 on a 1.
                  (line(cls=G[4][:-2] + '02'), 'class past the symbols'), (line(nxt=''.join(f'{x:02x}' for x in G[5][:-1])), 'next table too short'),
                  (line(nxt=''.join(f'{x:02x}' for x in G[5][:-1]) + '04'), 'next state past the states'), (line(nxt='zz' * 6), 'next not hex'),
                  (line(extra=' 7'), 'trailing junk'), (line(want=0), 'want 0'), (line(want=1001), 'want too big'), (line(duty=0), 'duty 0')]:
-    w.send(bad); e = w.wait('error', 5); ok('bad vanity' in e['msg'], f'vanitydfa rejected: {why}')
+    w.send(bad); e = w.wait('error', 5); ok('bad vanity' in e['msg'] and e['cmd'] == 'vanitydfa', f'vanitydfa rejected: {why}')
 # the puzzle search still finds its key after vanity sessions (the base offset is reset to zero)
 w.send(f"start {key-5000:x} {key+5000:x} {pkh} 100"); h = w.wait('hit', 60); ok(int(h['priv'], 16) == key, 'puzzle search unaffected after vanity sessions')
 w.wait('stopped', 10)

@@ -18,10 +18,13 @@
 const { EventEmitter } = require('node:events');
 const { execFile } = require('node:child_process');
 const os = require('node:os');
-const { NativeEngine } = require('./native');
+const { NativeEngine, ENGINE_TOO_OLD } = require('./native');
 
 // The vanity address search exists only in the CUDA worker; the Vulkan worker (AMD, Intel) runs the puzzle searches.
 const canVanity = (g) => (g.backend || 'cuda') === 'cuda';
+// Pattern searches also need a worker new enough to say so in 'ready'. One still starting may turn out to be.
+const canPatterns = (g) => canVanity(g) && !!g.info && g.info.patterns === true;
+const couldRunPatterns = (g) => canVanity(g) && g.enabled && g.state !== 'failed' && (g.state !== 'ready' || canPatterns(g));
 const VANITY_NEEDS_CUDA = 'The vanity address search needs an NVIDIA GPU (CUDA). This computer\'s GPUs run the puzzle search through Vulkan, which has no vanity search yet.';
 const isCpu = (g) => !!g.cpu;
 const label = (g) => (isCpu(g) ? 'CPU' : `GPU ${g.index}`);   // in messages
@@ -414,6 +417,7 @@ class EnginePool extends EventEmitter {
     if (this.kind === 'vanity') throw new Error('A vanity search is already running.');
     const probe = new NativeEngine({ bin: 'x', log: () => {} }); probe.startVanity(plan, 100);   // validates; throws on bad input
     if (!this.gpus.some((g) => canVanity(g) && g.enabled && g.state !== 'failed')) throw new Error(VANITY_NEEDS_CUDA);
+    if (plan.mode === 'dfa' && !this.gpus.some(couldRunPatterns)) throw new Error(ENGINE_TOO_OLD);
     if (Number.isInteger(throttle)) this.globalDuty = clampDuty(throttle);
     this.kind = 'vanity'; this.session = { kind: 'vanity', plan }; this._resetSession(); this.vanityFound = 0;
     for (const g of this._active()) this._startOn(g);
@@ -429,12 +433,23 @@ class EnginePool extends EventEmitter {
   _startOn(g) {
     const s = this.session; if (!s || !g.engine) return;
     if (s.kind === 'vanity' && !canVanity(g)) return;   // the Vulkan engine has no vanity search: this GPU sits it out
+    if (s.kind === 'vanity' && s.plan.mode === 'dfa' && !canPatterns(g)) {   // an old worker is never sent a pattern search
+      if (!this.gpus.some((x) => x.running) && !this.gpus.some(couldRunPatterns)) this._refuseVanity(ENGINE_TOO_OLD);
+      return;
+    }
     g.last = 0n; g.running = true;
     try {
       if (s.kind === 'puzzle') g.engine.startSearch({ ...s.params, throttle: this._duty(g) });
       else if (s.kind === 'kangaroo') g.engine.startKangaroo(s.k, this._duty(g));
       else g.engine.startVanity({ ...s.plan, want: Math.max(1, s.plan.want - this.vanityFound) }, this._duty(g));
     } catch (e) { g.running = false; this.log(`[${isCpu(g) ? 'cpu' : `gpu ${g.index}`}] could not start: ${e.message}`); }
+  }
+
+  // no GPU runs the pattern search and none can still join it: it ends here, or it would sit on "Searching" for ever
+  _refuseVanity(msg) {
+    this.session = null; this.kind = null;
+    this.log(`vanity search refused: ${msg}`);
+    this.emit('event', { ev: 'stopped', kind: 'vanity', reason: 'refused', found: this.vanityFound, msg }, 'vanity');
   }
 
   stopSearch() {

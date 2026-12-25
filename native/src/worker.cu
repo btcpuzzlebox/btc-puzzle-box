@@ -11,6 +11,9 @@
 //                                   stop | throttle <percent> | pause | resume | quit
 //                                   (pause: a kangaroo herd stops walking but stays in GPU memory; resume carries on)
 //   stdout (one JSON object per line): ready | progress | hit | cc | vhit | kready | dp | kprogress | stopped | error | fatal | reject | log
+//     ready carries "patterns": whether this build runs vanitydfa (the Vulkan engine does not). The app and its workers are
+//     built apart, so a command line with an unknown first word is answered with an error rather than ignored, and every
+//     command error names its command in "cmd": the app can then end the search it belongs to.
 //
 // Built three ways from this single file:  nvcc -> GPU engine (CUDA);  g++ -DPUZZLEBOX_CPU -> CPU reference engine
 // (used by the tests; identical kernels, run sequentially);  g++ -DPUZZLEBOX_VULKAN -> Vulkan engine for AMD and Intel
@@ -876,7 +879,7 @@ static void reader_thread() {
       }
       for (unsigned i = 0; ok && i < nr; i++) { unsigned long long r = 0; ok = (bool)(is >> r) && r < sm; c.suf_res[i] = r; }
       std::string extra; if (ok && (is >> extra)) ok = false;
-      if (!ok) { emit("{\"ev\":\"error\",\"msg\":\"bad vanity command\"}"); continue; }
+      if (!ok) { emit("{\"ev\":\"error\",\"msg\":\"bad vanity command\",\"cmd\":\"vanityset\"}"); continue; }
       c.kind = "vanity"; c.vmode = vm; c.want = want; c.duty = vd; c.suf_mod = sm; c.nwin = nw; c.nres = nr;
       g_superseded = true; g_stop = true;
     } else if (c.kind == "vanitybech") {
@@ -899,7 +902,7 @@ static void reader_thread() {
         if (bit) c.lwant |= 1ULL << r;
       }
       std::string extra; if (ok && (is >> extra)) ok = false;
-      if (!ok) { emit("{\"ev\":\"error\",\"msg\":\"bad vanity command\"}"); continue; }
+      if (!ok) { emit("{\"ev\":\"error\",\"msg\":\"bad vanity command\",\"cmd\":\"vanitybech\"}"); continue; }
       c.kind = "vanity"; c.vmode = vm; c.want = want; c.duty = vd; c.nwin = nw; c.nlin = nl; c.atype = 1; c.suf_mod = 0; c.nres = 0;
       g_superseded = true; g_stop = true;
     } else if (c.kind == "vanitydfa") {
@@ -919,7 +922,7 @@ static void reader_thread() {
         for (unsigned i = 0; ok && !rep && i < na; i++) { c.dcls.push_back(byte(cls, i)); ok = c.dcls.back() < nsym; }
         for (size_t i = 0; ok && i < (size_t)ns * nsym; i++) { c.dnext.push_back(byte(nxt, i)); ok = c.dnext.back() < ns; }
       }
-      if (!ok) { emit("{\"ev\":\"error\",\"msg\":\"bad vanity command\"}"); continue; }
+      if (!ok) { emit("{\"ev\":\"error\",\"msg\":\"bad vanity command\",\"cmd\":\"vanitydfa\"}"); continue; }
       c.kind = "vanity"; c.vmode = at ? 5 : 4; c.atype = at; c.want = want; c.duty = vd;
       c.dcut = cut; c.drep = rep; c.dnstate = ns; c.dnsym = nsym; c.dstart = st;
       g_superseded = true; g_stop = true;
@@ -935,11 +938,11 @@ static void reader_thread() {
           for (int i = 0; i < 5; i++) { if (c.plo[0][i] < c.phi[0][i]) break; if (c.plo[0][i] > c.phi[0][i]) { ok = false; break; } } }
       }
       if (ok && vm == 2) ok = sm >= 2;   // suffix-only needs a real suffix
-      if (!ok) { emit("{\"ev\":\"error\",\"msg\":\"bad vanity command\"}"); continue; }
+      if (!ok) { emit("{\"ev\":\"error\",\"msg\":\"bad vanity command\",\"cmd\":\"vanity\"}"); continue; }
       c.vmode = vm; c.suf_mod = sm; c.nres = sm ? 1 : 0; c.suf_res[0] = sr; c.want = want; c.duty = vd;
       g_superseded = true; g_stop = true;
     } else if (c.kind == "start") {
-      if (n < 4 || !is_hex(a) || !is_hex(b) || strlen(h) != 40 || !is_hex(h) || strlen(a) > 30 || strlen(b) > 30) { emit("{\"ev\":\"error\",\"msg\":\"bad start command\"}"); continue; }
+      if (n < 4 || !is_hex(a) || !is_hex(b) || strlen(h) != 40 || !is_hex(h) || strlen(a) > 30 || strlen(b) > 30) { emit("{\"ev\":\"error\",\"msg\":\"bad start command\",\"cmd\":\"start\"}"); continue; }
       c.rs = parse_hex128(a); c.re = parse_hex128(b); pkh_words(h, c.pkh); c.duty = (n >= 5 && duty >= 1 && duty <= 100) ? duty : 100;
       g_superseded = true; g_stop = true;   // a new start ends any running session; main() clears the flags when it begins the new one
     } else if (c.kind == "kangaroo") {
@@ -958,7 +961,7 @@ static void reader_thread() {
       if (ok) { fe y2 = fe_sqr(c.kqy), x3 = fe_add(fe_mul(fe_sqr(c.kqx), c.kqx), fe{{7, 0, 0, 0}}); ok = !fe_ge_p(c.kqx) && !fe_ge_p(c.kqy) && fe_eq(y2, x3); }
       if (ok) ok = (c.kwidth[0] | c.kwidth[1] | c.kwidth[2] | c.kwidth[3]) != 0 && c.kwidth[3] < (1ULL << 62) && c.kstart[3] < (1ULL << 62);
       if (ok) ok = kang_centred(c);   // false when Q is the centre itself (the main process checks that case first)
-      if (!ok) { emit("{\"ev\":\"error\",\"msg\":\"bad kangaroo command\"}"); continue; }
+      if (!ok) { emit("{\"ev\":\"error\",\"msg\":\"bad kangaroo command\",\"cmd\":\"kangaroo\"}"); continue; }
       c.kdp = dp; c.duty = kdut;
       g_superseded = true; g_stop = true;
     } else if (c.kind == "kreseed") {
@@ -971,7 +974,10 @@ static void reader_thread() {
     else if (c.kind == "pause") { g_paused = true; continue; }
     else if (c.kind == "resume") { g_paused = false; continue; }
     else if (c.kind == "quit") { g_quit = true; g_stop = true; }
-    else continue;
+    else {
+      emit("{\"ev\":\"error\",\"msg\":\"unknown command: %s\",\"cmd\":\"%s\"}", jesc(kind).c_str(), jesc(kind).c_str());
+      continue;
+    }
     { std::lock_guard<std::mutex> lk(g_mu); g_cmds.push_back(c); }
     g_cv.notify_all();
   }
@@ -1581,8 +1587,13 @@ int main(int argc, char** argv) {
   // Real chunk geometry (the self-test used a small span).
   if (!en.be.alloc(en.threads)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.be.err).c_str()); return 3; }
   if (!en.build_consts((u128)BATCH_KEYS * en.chunk_batches)) { emit("{\"ev\":\"fatal\",\"msg\":\"%s\"}", jesc(en.err).c_str()); return 3; }
-  emit("{\"ev\":\"ready\",\"gpu\":\"%s\",\"selftest\":\"%s\",\"threads\":%u,\"batchKeys\":%d,\"chunkKeys\":\"%s\",\"closest\":%s,\"engine\":\"%s\"%s}",
-       jesc(en.be.name).c_str(), jesc(detail).c_str(), en.threads, BATCH_KEYS, dec128((u128)en.threads * en.S).c_str(), KP_CLOSEST ? "true" : "false",
+#ifdef PUZZLEBOX_VULKAN
+  const bool patterns = false;   // no vanity search in the Vulkan engine
+#else
+  const bool patterns = true;
+#endif
+  emit("{\"ev\":\"ready\",\"gpu\":\"%s\",\"selftest\":\"%s\",\"threads\":%u,\"batchKeys\":%d,\"chunkKeys\":\"%s\",\"closest\":%s,\"patterns\":%s,\"engine\":\"%s\"%s}",
+       jesc(en.be.name).c_str(), jesc(detail).c_str(), en.threads, BATCH_KEYS, dec128((u128)en.threads * en.S).c_str(), KP_CLOSEST ? "true" : "false", patterns ? "true" : "false",
 #if defined(PUZZLEBOX_CPU)
        "cpu", (std::string(",\"cpuPaths\":\"") + cpu_paths + "\"").c_str()
 #elif defined(PUZZLEBOX_VULKAN)

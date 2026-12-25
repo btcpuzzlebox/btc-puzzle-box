@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { NativeEngine } = require('../electron/native');
+const { NativeEngine, ENGINE_TOO_OLD } = require('../electron/native');
 
 const BIN = path.join(__dirname, '..', 'native', 'build', 'puzzlebox-cpu');
 const have = fs.existsSync(BIN);
@@ -193,4 +193,51 @@ test('shutdown waits until the last line of the worker was read: it can come aft
   procs[0].emit('close', 0, null);
   await down;
   assert.deepEqual(seen, ['hit', 'down']);
+});
+
+// a worker that refuses the pattern search (an older build, or a line it cannot read): a shell script that says it is
+// ready and answers the vanitydfa line with `answer`
+const DFA = { mode: 'dfa', want: 1, dfa: { atype: 0, cut: 0, rep: 1, nstate: 2, nsym: 2, start: 0, accept: '01', cls: '-', next: '01010101' } };
+const READY = { ev: 'ready', gpu: 'fake', selftest: 'ok', threads: 4, engine: 'cuda', patterns: true };
+const refusing = async (t, answer) => {
+  const script = `echo '${JSON.stringify(READY)}'; while read -r line; do case "$line" in vanitydfa*) echo '${JSON.stringify(answer)}';; esac; done`;
+  const eng = new NativeEngine({ bin: '/bin/sh', args: ['-c', script], log: quiet });
+  t.after(() => eng.shutdown());
+  await eng.start();
+  const seen = []; eng.on('event', (m, k) => seen.push([m, k]));
+  const answered = once(eng, (m) => m.ev === 'error', 20000);
+  eng.startVanity(DFA, 100);
+  await answered;
+  await new Promise(setImmediate);
+  return { eng, seen };
+};
+
+for (const [what, msg, text] of [['does not know the command', 'unknown command: vanitydfa', ENGINE_TOO_OLD],
+  ['cannot read the command', 'bad vanity command', 'The GPU engine refused this search (bad vanity command).']]) {
+  test(`a worker that ${what} ends the vanity search as refused`, async (t) => {
+    const error = { ev: 'error', msg, cmd: 'vanitydfa' };
+    const { eng, seen } = await refusing(t, error);
+    assert.deepEqual(seen, [[error, 'vanity'], [{ ev: 'stopped', kind: 'vanity', reason: 'refused', found: 0, msg: text }, 'vanity']]);
+    assert.equal(eng.kind, null); assert.equal(eng.desired, null);
+    assert.doesNotThrow(() => eng.startSearch({ rangeStart: '400', rangeEnd: '7ff', pkh: 'f'.repeat(40) }));
+  });
+}
+
+test('an error that is not about the running search\'s command ends nothing', async (t) => {
+  for (const error of [{ ev: 'error', msg: 'something else' }, { ev: 'error', msg: 'bad kangaroo command', cmd: 'kangaroo' }]) {
+    const { eng, seen } = await refusing(t, error);
+    assert.deepEqual(seen, [[error, 'vanity']]);
+    assert.equal(eng.kind, 'vanity');
+  }
+});
+
+test('a CUDA worker built before pattern searches is named in the log, once', async (t) => {
+  for (const [patterns, lines] of [[undefined, 1], [true, 0]]) {
+    const { spawnFn, procs } = fakeSpawner();
+    const logs = [];
+    const eng = new NativeEngine({ bin: 'w', spawnFn, log: (l) => logs.push(String(l)) });
+    const ready = eng.start(); procs[0].say({ ...READY, patterns }); await ready;
+    assert.equal(logs.filter((l) => l === '[native] this GPU engine was built before pattern searches: rebuild it (npm run build:native) or install the app again').length, lines);
+    eng.closing = true;
+  }
 });

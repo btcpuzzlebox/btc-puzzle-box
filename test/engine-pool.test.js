@@ -6,11 +6,17 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
+const { ENGINE_TOO_OLD } = require('../electron/native');
 const { EnginePool, listDevices, discoverDevices, readGpuSensors, readHwmonSensors, parseAdlOutput, readAdlSensors, mergeSensors, pciKey } = require('../electron/engine-pool');
 
 class FakeEngine extends EventEmitter {
-  constructor(dev, { fail = false } = {}) { super(); this.dev = dev; this.calls = []; this.fail = fail; this.duty = null; }
-  start() { return this.fail ? new Promise(() => {}) : Promise.resolve({ ev: 'ready', gpu: this.dev.name, selftest: 'ok', engine: 'cuda', closest: true }); }
+  // old: a worker built before pattern searches; late: ready only when the test calls becomeReady()
+  constructor(dev, { fail = false, old = false, late = false } = {}) { super(); this.dev = dev; this.calls = []; this.fail = fail; this.old = old; this.late = late; this.duty = null; }
+  start() {
+    const info = { ev: 'ready', gpu: this.dev.name, selftest: 'ok', engine: 'cuda', closest: true, ...(this.old ? {} : { patterns: true }) };
+    if (this.fail) return new Promise(() => {});
+    return this.late ? new Promise((res) => { this.becomeReady = () => res(info); }) : Promise.resolve(info);
+  }
   startSearch(p) { this.calls.push(['start', p]); this.duty = p.throttle; }
   startVanity(plan, duty) { this.calls.push(['vanity', plan.want]); this.duty = duty; }
   startKangaroo(k, duty) { this.calls.push(['kangaroo']); this.kind = 'kangaroo'; this.duty = duty; }
@@ -23,6 +29,7 @@ class FakeEngine extends EventEmitter {
 }
 const DEVS = [{ index: 0, name: 'GPU A', pci: '00000000:01:00.0' }, { index: 1, name: 'GPU B', pci: '00000000:02:00.0' }, { index: 2, name: 'GPU C', pci: '00000000:03:00.0' }];
 const P = { rangeStart: '400000000000000000', rangeEnd: '7fffffffffffffffff', pkh: 'f6f5431d25bbf7b12e8add9af5e3475c44a0a5b8' };
+const VAN = { mode: 1, windows: [{ lo: '0'.repeat(40), hi: 'f'.repeat(40) }], residues: [], sufMod: '0', want: 1 };
 const tick = () => new Promise((r) => setImmediate(r));
 const mk = (opts = {}) => {
   const engines = [];
@@ -218,6 +225,59 @@ test('vanity: all GPUs search, exactly `want` keys are reported, then everything
   assert.equal(st.length, 1); assert.equal(st[0].m.reason, 'done'); assert.equal(st[0].m.kind, 'vanity'); assert.equal(st[0].k, 'vanity');
   assert.throws(() => pool.startVanity({ mode: 9 }), /invalid vanity parameters/);
   assert.throws(() => pool.startSearch({ ...P, pkh: 'zz' }), /invalid/);
+});
+
+// a pattern search and a GPU engine older than the app
+const DFA = { mode: 'dfa', want: 1, dfa: { atype: 0, cut: 0, rep: 1, nstate: 2, nsym: 2, start: 0, accept: '01', cls: '-', next: '01010101' } };
+const vanityCalls = (e) => e.calls.filter((c) => c[0] === 'vanity').length;
+
+test('a pattern search on old GPU engines is refused at Start, and the puzzle search is not blocked', async () => {
+  const { pool, engines } = mk({ fail: { 0: { old: true }, 1: { old: true }, 2: { old: true } } });
+  await pool.start(); await tick();
+  assert.throws(() => pool.startVanity(DFA, 100), { message: ENGINE_TOO_OLD });
+  assert.equal(pool.kind, null);
+  assert.deepEqual(engines.map(vanityCalls), [0, 0, 0]);
+  assert.doesNotThrow(() => pool.startSearch(P));
+});
+
+test('a starts / ends with search runs on old GPU engines as before', async () => {
+  const { pool, engines } = mk({ fail: { 0: { old: true }, 1: { old: true }, 2: { old: true } } });
+  await pool.start(); await tick();
+  pool.startVanity(VAN, 100);
+  assert.deepEqual(engines.map(vanityCalls), [1, 1, 1]);
+});
+
+test('a pattern search runs on the new GPU engines only', async () => {
+  const { pool, engines, events } = mk({ devices: DEVS.slice(0, 2), fail: { 0: { old: true } } });
+  await pool.start(); await tick();
+  pool.startVanity(DFA, 100);
+  assert.deepEqual(engines.map(vanityCalls), [0, 1]);
+  assert.equal(pool.kind, 'vanity');
+  assert.equal(events.filter((e) => e.m.ev === 'stopped').length, 0);
+});
+
+test('a GPU still starting may run the pattern search; when it turns out old too, the search ends as refused', async () => {
+  const { pool, engines, events } = mk({ devices: DEVS.slice(0, 2), fail: { 0: { old: true }, 1: { old: true, late: true } } });
+  await pool.start(); await tick();
+  pool.startVanity(DFA, 100);
+  assert.equal(pool.kind, 'vanity');
+  engines[1].becomeReady(); await tick();
+  assert.deepEqual(engines.map(vanityCalls), [0, 0]);
+  const st = events.filter((e) => e.m.ev === 'stopped');
+  assert.equal(st.length, 1); assert.equal(st[0].k, 'vanity');
+  assert.deepEqual(st[0].m, { ev: 'stopped', kind: 'vanity', reason: 'refused', found: 0, msg: ENGINE_TOO_OLD });
+  assert.equal(pool.kind, null);
+});
+
+test('a GPU whose engine refuses the search ends it with the reason and the message', async () => {
+  const { pool, engines, events } = mk({ devices: DEVS.slice(0, 1) });
+  await pool.start(); await tick();
+  pool.startVanity(DFA, 100);
+  engines[0].say({ ev: 'stopped', kind: 'vanity', reason: 'refused', found: 0, msg: ENGINE_TOO_OLD }, 'vanity');
+  const st = events.filter((e) => e.m.ev === 'stopped');
+  assert.equal(st.length, 1); assert.equal(st[0].k, 'vanity');
+  assert.deepEqual([st[0].m.kind, st[0].m.reason, st[0].m.msg], ['vanity', 'refused', ENGINE_TOO_OLD]);
+  assert.equal(pool.kind, null);
 });
 
 test('a puzzle search and a vanity search never run at the same time', async () => {
@@ -741,7 +801,6 @@ const mkRestart = (n = 2) => {
   const events = []; pool.on('event', (m, k) => events.push({ m, k }));
   return { pool, engines, events };
 };
-const VAN = { mode: 1, windows: [{ lo: '0'.repeat(40), hi: 'f'.repeat(40) }], residues: [], sufMod: '0', want: 1 };
 const KJ = { qx: '1'.repeat(64), qy: '2'.repeat(64), start: '8000000000', width: '8000000000', dpBits: 8, jumps: Array(3 * 512).fill('1f') };
 
 for (const kind of ['puzzle', 'kangaroo']) {

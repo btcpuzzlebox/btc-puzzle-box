@@ -232,7 +232,7 @@ function onEvent(m) {
       if (m.kind !== "vanity") break;
       state.phase = "idle"; setRunning(false);
       if (m.total) state.total = Number(m.total);
-      say(m.reason === "done" ? `Done: ${m.found} address${m.found === 1 ? "" : "es"} found.` : `Stopped. ${m.found || state.found} found so far.`);
+      say(m.reason === "refused" ? m.msg : m.reason === "done" ? `Done: ${m.found} address${m.found === 1 ? "" : "es"} found.` : `Stopped. ${m.found || state.found} found so far.`, m.reason === "refused");
       renderWish();
       break;
     case "reject": say(m.msg, true); break;

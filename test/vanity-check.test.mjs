@@ -72,7 +72,7 @@ test("words on screen", () => {
   assert.equal(describePattern(only("small", 1)), "made only of small letters, at most 1 other");
   assert.equal(describePattern(only("letters")), "made only of letters");
   assert.equal(describePattern(repeat(8)), "with one character 8 times in a row");
-  assert.equal(describePattern(repeat(5, "z")), "with z 5 times in a row");
+  assert.equal(describePattern(repeat(5, "z")), "with zzzzz");
   assert.equal(describePattern(regexp("^1[A-Z]+$", true)), "matching ^1[A-Z]+$ (any case)");
   assert.equal(describePattern(ends("1Bit", "xy")), "starting with 1Bit and ending with xy");
   assert.equal(describePattern(ends("", "xy", true)), "ending with xy (any case)");

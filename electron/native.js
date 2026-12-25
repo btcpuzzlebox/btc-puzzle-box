@@ -10,6 +10,7 @@ const { EventEmitter } = require('node:events');
 
 const HEX = /^[0-9a-f]{1,30}$/i;
 const HEX40 = /^[0-9a-f]{40}$/i, HEXS = /^(?:[0-9a-f]{2})+$/i;
+const ENGINE_TOO_OLD = 'The GPU engine is older than the app and can\'t run this kind of search. Rebuild it (npm run build:native) or install the app again, then restart the app.';
 
 class NativeEngine extends EventEmitter {
   constructor({ bin, args = [], spawnFn = spawn, maxRestarts = 6, backoffMs = 1000, readyTimeoutMs = 180000, log = console.log } = {}) {
@@ -63,9 +64,11 @@ class NativeEngine extends EventEmitter {
 
   _handle(msg) {
     const kind = this.kind;     // which kind of session this message belongs to (captured before any state change)
+    let refusal = null;         // why the worker would not start the running vanity search
     switch (msg.ev) {
       case 'ready':
         this.info = msg; this.log(`[native] ready: ${msg.gpu} | ${msg.selftest} | ${msg.threads} threads`);
+        if (msg.engine === 'cuda' && msg.patterns !== true) this.log('[native] this GPU engine was built before pattern searches: rebuild it (npm run build:native) or install the app again');
         this._settle(null, msg);
         if (this.desired) this._write(this.desired);   // resume after a restart
         if (this.paused) this._write('pause');          // (a restarted worker has a fresh herd, still held)
@@ -84,9 +87,24 @@ class NativeEngine extends EventEmitter {
           if (kind === 'vanity' && (msg.reason === 'stop' || msg.reason === 'done')) { this.desired = null; this.kind = null; this.vanity = null; }
         } else if (kind !== 'vanity' && (msg.reason === 'hit' || msg.reason === 'stop')) { this.desired = null; this.kind = null; }
         break;
+      case 'error':
+        // only an error that names the running search's own start command: nothing else says that search is not running
+        if (kind === 'vanity' && this.desired && typeof msg.cmd === 'string' && msg.cmd === this.desired.split(' ')[0]) {
+          refusal = String(msg.msg).startsWith('unknown command') ? ENGINE_TOO_OLD : `The GPU engine refused this search (${msg.msg}).`;
+        }
+        break;
       default: break;
     }
     this.emit('event', msg, kind);
+    if (refusal) this._refuseVanity(refusal);
+  }
+
+  // The worker never started the search, so it will never send 'stopped' for it: the session ends here, as a stop does.
+  _refuseVanity(text) {
+    const found = this.vanity ? this.vanity.found : 0;
+    this.desired = null; this.kind = null; this.vanity = null;
+    this.log(`[native] vanity search refused: ${text}`);
+    this.emit('event', { ev: 'stopped', kind: 'vanity', reason: 'refused', found, msg: text }, 'vanity');
   }
 
   _permanent(reason) {
@@ -242,4 +260,4 @@ class NativeEngine extends EventEmitter {
   }
 }
 
-module.exports = { NativeEngine };
+module.exports = { NativeEngine, ENGINE_TOO_OLD };
