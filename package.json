@@ -43,9 +43,9 @@
     "electron-builder": "^26.18.0"
   },
   "overrides": {
-    "tar": "^8.0.2",
-    "minimatch@9": "^11.0.8",
-    "minimatch@10": "^11.0.8"
+    "tar": "^8.1.9",
+    "minimatch@9": "^11.0.25",
+    "minimatch@10": "^11.0.25"
   },
   "build": {
     "appId": "io.btcpuzzlebox.desktop",
