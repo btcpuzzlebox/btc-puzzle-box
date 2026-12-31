@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://gc.zgo.at; style-src 'self'; img-src 'self' data: https://btc-puzzle-box.goatcounter.com; font-src 'self'; connect-src 'self' https://btc-puzzle-box.goatcounter.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#2a1b2e">
+<title>Bitcoin Puzzle 140: public key, range and 14 BTC prize | BTC Puzzle Box</title>
+<meta name="description" content="Bitcoin Puzzle 140: the address, the public key, the key range, the 14 BTC prize, the expected kangaroo work, and how to search it on your GPU for free.">
+<link rel="canonical" href="https://btcpuzzlebox.github.io/btc-puzzle-box/puzzle-140/">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    { "@type": "ListItem", "position": 1, "name": "BTC Puzzle Box", "item": "https://btcpuzzlebox.github.io/btc-puzzle-box/" },
+    { "@type": "ListItem", "position": 2, "name": "Kangaroo mode", "item": "https://btcpuzzlebox.github.io/btc-puzzle-box/kangaroo/" },
+    { "@type": "ListItem", "position": 3, "name": "Bitcoin Puzzle 140", "item": "https://btcpuzzlebox.github.io/btc-puzzle-box/puzzle-140/" }
+  ]
+}
+</script>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="BTC Puzzle Box">
+<meta property="og:title" content="Bitcoin Puzzle 140: public key, range and 14 BTC prize | BTC Puzzle Box">
+<meta property="og:description" content="Bitcoin Puzzle 140: the address, the public key, the key range, the 14 BTC prize, the expected kangaroo work, and how to search it on your GPU for free.">
+<meta property="og:url" content="https://btcpuzzlebox.github.io/btc-puzzle-box/puzzle-140/">
+<meta property="og:image" content="https://btcpuzzlebox.github.io/btc-puzzle-box/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The BTC Puzzle Box app searching puzzle 71: progress across the key range, keys checked and the odds">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Bitcoin Puzzle 140: public key, range and 14 BTC prize | BTC Puzzle Box">
+<meta name="twitter:description" content="Bitcoin Puzzle 140: the address, the public key, the key range, the 14 BTC prize, the expected kangaroo work, and how to search it on your GPU for free.">
+<meta name="twitter:image" content="https://btcpuzzlebox.github.io/btc-puzzle-box/og-image.png">
+<meta name="twitter:image:alt" content="The BTC Puzzle Box app searching puzzle 71: progress across the key range, keys checked and the odds">
+<meta name="twitter:url" content="https://btcpuzzlebox.github.io/btc-puzzle-box/puzzle-140/">
+<link rel="icon" type="image/png" href="../icon-192.png">
+<link rel="stylesheet" href="../site.css">
+<script data-goatcounter="https://btc-puzzle-box.goatcounter.com/count"
+        async src="//gc.zgo.at/count.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="topbar">
+  <a class="brand-link" href="../" aria-label="BTC Puzzle Box, home page">
+    <svg class="brand-mark" width="28" height="28" viewBox="66 44 380 436" aria-hidden="true"><defs><linearGradient id="bm-g" gradientUnits="userSpaceOnUse" x1="180" y1="150" x2="330" y2="400"><stop offset="0" stop-color="#fbe3a6"/><stop offset="1" stop-color="#f0b43c"/></linearGradient></defs><polygon points="87,164 256,262 256,457 87,360" fill="#f3e9f0" fill-opacity="0.22"/><polygon points="256,262 425,164 425,360 256,457" fill="#f3e9f0" fill-opacity="0.14"/><polygon points="256,67 425,164 256,262 87,164" fill="#f3e9f0" fill-opacity="0.34"/><g fill="url(#bm-g)" transform="translate(256 268) scale(0.9) translate(-266 -276)"><path fill-rule="evenodd" d="M196 196H284A37 37 0 0 1 284 270H196ZM236 220H280A16 16 0 0 1 280 252H236Z M196 270H292A43 43 0 0 1 292 356H196ZM236 290H292A21 21 0 0 1 292 332H236Z"/><rect x="212" y="170" width="16" height="30"/><rect x="250" y="170" width="16" height="30"/><rect x="212" y="352" width="16" height="30"/><rect x="250" y="352" width="16" height="30"/></g><g fill="none" stroke="#f3e9f0" stroke-width="30" stroke-linejoin="round"><polygon points="256,67 425,164 425,360 256,457 87,360 87,164"/></g></svg>
+    <span class="brand-name">BTC Puzzle Box</span>
+  </a>
+  <nav class="tabs" aria-label="Sections">
+    <a class="tab" href="../#overview">Overview</a>
+    <a class="tab" href="../#how">How it works</a>
+    <a class="tab" href="../#safety">Safety</a>
+    <a class="tab" href="../#install">Install</a>
+    <a class="tab" href="../puzzle-71/">Puzzle 71</a>
+    <a class="tab" href="../kangaroo/" aria-current="true">Kangaroo</a>
+    <a class="tab" href="../faq/">FAQ</a>
+    <a class="tab" href="../#about">About</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="sec page-head" aria-labelledby="page-title">
+  <h1 id="page-title">Bitcoin Puzzle 140</h1>
+  <p class="lede">Puzzle #140 is one of the 2015 Bitcoin puzzles, and it holds 14 BTC. Its public key is on chain, so BTC Puzzle Box searches it with Pollard's kangaroo instead of trying every key in the range.</p>
+  <figure class="range" aria-labelledby="range-cap">
+    <p class="range-lead">Puzzle #140 takes about</p>
+    <p class="range-num" translate="no"><span>1,168,726,077,</span><span>149,817,286,226</span></p>
+    <figcaption id="range-cap" class="range-cap">jumps, on average, for Pollard's kangaroo to find its key. We say so plainly: most people who run this will never find a key.</figcaption>
+  </figure>
+</section>
+
+<section id="numbers" class="sec" aria-labelledby="numbers-title">
+  <h2 id="numbers-title">The puzzle in numbers</h2>
+  <dl class="rows">
+    <div id="status"><dt>Status</dt><dd>Unsolved as of <time datetime="2026-12-31">December 31, 2026</time>. The address holds 14.0000288 BTC. Apart from 1,000 sats in 2019 it has never sent anything.</dd></div>
+    <div id="address"><dt>The address</dt><dd><code translate="no">1QKBaU6WAeycb3DbKbLBkX7vJiaS8r42Xo</code></dd></div>
+    <div id="public-key"><dt>The public key</dt><dd><code translate="no">031f6a332d3c5c4f2de2378c012f429cd109ba07d69690c6c701b6bb87860d6640</code>. Unlike <a href="../puzzle-71/">#71</a>'s, it is known, which is why the kangaroo method works here.</dd></div>
+    <div id="range"><dt>The range</dt><dd>From 2<sup>139</sup> to 2<sup>140</sup>.</dd></div>
+    <div id="range-hex"><dt>The range in hex</dt><dd>From <code translate="no">0x80000000000000000000000000000000000</code> to <code translate="no">0xfffffffffffffffffffffffffffffffffff</code>.</dd></div>
+    <div id="range-decimal"><dt>The range in decimal</dt><dd>From <code translate="no">696898287454081973172991196020261297061888</code> to <code translate="no">1393796574908163946345982392040522594123775</code>, both ends included.</dd></div>
+    <div id="expected-work"><dt>Expected work</dt><dd>About 1.4 × √range ≈ 1,168,726,077,149,817,286,226 jumps (~2<sup>70</sup>), on average. This is the same figure the app's Kangaroo panel shows.</dd></div>
+    <div id="one-gpu"><dt>On one GPU</dt><dd>At about 600 million jumps a second, the app's measured speed on a laptop RTX 4050, that is about 62,000 years on average and about 58,000 years for an even chance. A faster card shortens it in proportion. It is a long shot and the electricity is real.</dd></div>
+  </dl>
+</section>
+
+<section id="history" class="sec" aria-labelledby="history-title">
+  <h2 id="history-title">On chain</h2>
+  <dl class="rows">
+    <div><dt><time datetime="2015-01-15">2015-01-15</time></dt><dd>Funded with 0.14 BTC in the original puzzle transaction <a href="https://mempool.space/tx/08389f34c98c606322740c0be6a7125d9860bb8d5cb182c02f98461e5fa6cd15"><code translate="no">08389f34…</code></a>.</dd></div>
+    <div><dt><time datetime="2017-07-11">2017-07-11</time></dt><dd>+1.26 BTC (<a href="https://mempool.space/tx/5d45587cfd1d5b0fb826805541da7d94c61fe432259e68ee26f4a04544384164"><code translate="no">5d45587c…</code></a>).</dd></div>
+    <div><dt><time datetime="2019-05-16">2019-05-16</time> and <time datetime="2019-06-01">2019-06-01</time></dt><dd>1,000 sats sent in (<a href="https://mempool.space/tx/7c432398c7631600af01695c9767eff109cbfae4f7ecccaff388043a474d4f1e"><code translate="no">7c432398…</code></a>) and spent (<a href="https://mempool.space/tx/17e4e323cfbc68d7f0071cad09364e8193eedf8fefbcbd8a21b4b65717a4b3d3"><code translate="no">17e4e323…</code></a>). The spend revealed the public key.</dd></div>
+    <div><dt><time datetime="2023-04-16">2023-04-16</time></dt><dd>+12.6 BTC (<a href="https://mempool.space/tx/12f34b58b04dfb0233ce889f674781c0e0c7ba95482cca469125af41a78d13b3"><code translate="no">12f34b58…</code></a>).</dd></div>
+  </dl>
+  <p class="note">A few later dust deposits do not change the prize.</p>
+</section>
+
+<section id="search" class="sec" aria-labelledby="search-title">
+  <h2 id="search-title">Searching puzzle #140</h2>
+  <dl class="rows">
+    <div><dt>Pick the puzzle</dt><dd>Choose #140 in the desktop app and it runs in <a href="../kangaroo/">kangaroo mode</a>. The browser version can't do this.</dd></div>
+    <div><dt>It adds up</dt><dd>The work adds up across sessions, so stopping the app does not throw it away.</dd></div>
+    <div><dt>If it finds the key</dt><dd>The claim is the same as for any other puzzle. <a href="../#safety">How your key stays yours</a>.</dd></div>
+  </dl>
+  <div class="hero-actions">
+    <a class="btn btn-primary" href="https://github.com/btcpuzzlebox/btc-puzzle-box/releases/latest" data-goatcounter-click="github-repo">Download</a>
+    <a class="btn btn-secondary" href="../#install">How to install</a>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <p><a href="../">BTC Puzzle Box</a> is open source under the MIT License. It is not affiliated with the creator of the Bitcoin puzzles.</p>
+</footer>
+
+<script src="../site.js" defer></script>
+</body>
+</html>
