@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://gc.zgo.at; style-src 'self'; img-src 'self' data: https://btc-puzzle-box.goatcounter.com; font-src 'self'; connect-src 'self' https://btc-puzzle-box.goatcounter.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#2a1b2e">
-<title>Pollard's kangaroo for Bitcoin puzzles #135 to #160 | BTC Puzzle Box</title>
-<meta name="description" content="Bitcoin puzzles #135 to #160 revealed their public keys, so Pollard's kangaroo needs about the square root of the range in steps. How BTC Puzzle Box uses it.">
+<title>Pollard's kangaroo for Bitcoin puzzles #140 to #160 | BTC Puzzle Box</title>
+<meta name="description" content="Bitcoin puzzles #140, #145, #150, #155 and #160 revealed their public keys, so Pollard's kangaroo needs about the square root of the range in steps. How BTC Puzzle Box uses it.">
 <link rel="canonical" href="https://btcpuzzlebox.github.io/btc-puzzle-box/kangaroo/">
 <script type="application/ld+json">
 {
@@ -20,16 +20,16 @@
 </script>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="BTC Puzzle Box">
-<meta property="og:title" content="Pollard's kangaroo for Bitcoin puzzles #135 to #160 | BTC Puzzle Box">
-<meta property="og:description" content="Bitcoin puzzles #135 to #160 revealed their public keys, so Pollard's kangaroo needs about the square root of the range in steps. How BTC Puzzle Box uses it.">
+<meta property="og:title" content="Pollard's kangaroo for Bitcoin puzzles #140 to #160 | BTC Puzzle Box">
+<meta property="og:description" content="Bitcoin puzzles #140, #145, #150, #155 and #160 revealed their public keys, so Pollard's kangaroo needs about the square root of the range in steps. How BTC Puzzle Box uses it.">
 <meta property="og:url" content="https://btcpuzzlebox.github.io/btc-puzzle-box/kangaroo/">
 <meta property="og:image" content="https://btcpuzzlebox.github.io/btc-puzzle-box/og-image.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="The BTC Puzzle Box app searching puzzle 71: progress across the key range, keys checked and the odds">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Pollard's kangaroo for Bitcoin puzzles #135 to #160 | BTC Puzzle Box">
-<meta name="twitter:description" content="Bitcoin puzzles #135 to #160 revealed their public keys, so Pollard's kangaroo needs about the square root of the range in steps. How BTC Puzzle Box uses it.">
+<meta name="twitter:title" content="Pollard's kangaroo for Bitcoin puzzles #140 to #160 | BTC Puzzle Box">
+<meta name="twitter:description" content="Bitcoin puzzles #140, #145, #150, #155 and #160 revealed their public keys, so Pollard's kangaroo needs about the square root of the range in steps. How BTC Puzzle Box uses it.">
 <meta name="twitter:image" content="https://btcpuzzlebox.github.io/btc-puzzle-box/og-image.png">
 <meta name="twitter:image:alt" content="The BTC Puzzle Box app searching puzzle 71: progress across the key range, keys checked and the odds">
 <meta name="twitter:url" content="https://btcpuzzlebox.github.io/btc-puzzle-box/kangaroo/">
@@ -60,14 +60,14 @@
 
 <main id="main">
 <section class="sec page-head" aria-labelledby="page-title">
-  <h1 id="page-title">Kangaroo mode: puzzles #135 to #160</h1>
-  <p class="lede">Puzzles #135 to #160 revealed their public keys. With a public key, Pollard's kangaroo needs about the square root of the range in steps, instead of checking every key. BTC Puzzle Box uses it for those puzzles.</p>
+  <h1 id="page-title">Kangaroo mode: puzzles #140 to #160</h1>
+  <p class="lede">Puzzles #140, #145, #150, #155 and #160 revealed their public keys and are still unsolved. With a public key, Pollard's kangaroo needs about the square root of the range in steps, instead of checking every key. BTC Puzzle Box uses it for those puzzles.</p>
 </section>
 
 <section id="how-it-works" class="sec" aria-labelledby="how-title">
   <h2 id="how-title">What it does</h2>
   <dl class="rows">
-    <div><dt>Which puzzles</dt><dd>#135 to #160, the puzzles whose public key is on chain. Pick one in the app and it searches in kangaroo mode.</dd></div>
+    <div><dt>Which puzzles</dt><dd>#140, #145, #150, #155 and #160, the unsolved puzzles whose public key is on chain. Puzzle #135 was one of them until it was solved in July 2026. Pick one in the app and it searches in kangaroo mode.</dd></div>
     <div><dt>Why it needs far fewer steps</dt><dd>With the public key known, Pollard's kangaroo needs about the square root of the range in steps. Without it, every key has to be tried, as for puzzles #71 to #120.</dd></div>
     <div><dt>It adds up</dt><dd>The work adds up across sessions and restarts, so stopping the app, or restarting the computer, does not throw it away.</dd></div>
     <div><dt>Which engines</dt><dd>A native engine: CUDA on NVIDIA cards, Vulkan on AMD and Intel cards (Ubuntu and Windows), or the processor.</dd></div>

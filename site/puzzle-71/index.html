@@ -72,9 +72,12 @@
 <section id="numbers" class="sec" aria-labelledby="numbers-title">
   <h2 id="numbers-title">The puzzle in numbers</h2>
   <dl class="rows">
+    <div id="status"><dt>Status</dt><dd>Unsolved as of <time datetime="2026-12-31">December 31, 2026</time>. The address holds 7.10198782 BTC and has never sent a transaction. It is the lowest-numbered puzzle still open.</dd></div>
     <div id="address"><dt>The address</dt><dd><code translate="no">1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU</code>, the address that holds the 7.1 BTC prize. Whoever finds the key in the range below can spend it.</dd></div>
+    <div id="hash160"><dt>The hash160</dt><dd><code translate="no">f6f5431d25bbf7b12e8add9af5e3475c44a0a5b8</code>. This is the puzzle 71 address in its raw form: the RIPEMD-160 of the SHA-256 of the public key. Search tools compare each key they try against these 20 bytes. It is not the public key, and it cannot be turned back into one.</dd></div>
     <div><dt>The range</dt><dd>Puzzle number N has a key between 2<sup>N-1</sup> and 2<sup>N</sup>, so puzzle #71 has 2<sup>70</sup> keys to look through, each as likely as any other.</dd></div>
     <div id="range-hex"><dt>The range in hex</dt><dd>From <code translate="no">0x400000000000000000</code> to <code translate="no">0x7fffffffffffffffff</code>: every key with 71 bits whose top bit is set.</dd></div>
+    <div id="range-decimal"><dt>The range in decimal</dt><dd>From <code translate="no">1180591620717411303424</code> to <code translate="no">2361183241434822606847</code>, both ends included.</dd></div>
     <div><dt>The prize</dt><dd>7.1 BTC waits for whoever finds the key that opens it.</dd></div>
     <div><dt>The speed</dt><dd>A fast gaming GPU checks hundreds of millions of keys a second.</dd></div>
     <div><dt>The odds</dt><dd>At that speed, an even chance of finding the key takes tens of thousands of years on one card. It is a long shot, not an income, and the electricity is real. The app shows your own chance in the next hour, day and year, from your actual speed.</dd></div>
@@ -86,7 +89,7 @@
   <dl class="rows">
     <div><dt>Is it known?</dt><dd>No. A Bitcoin address shows its public key only once it sends coins, and puzzle #71's public key is not on chain. Searching for it by name finds only guesses.</dd></div>
     <div><dt>Why it matters</dt><dd>With a public key, Pollard's kangaroo or baby-step giant-step needs about the square root of the range in steps. Without one, the only way is to check keys one by one, which is what the app does for #71.</dd></div>
-    <div><dt>Puzzles that reveal theirs</dt><dd>Puzzles #135 to #160 do have their public keys on chain, and the app searches those with <a href="../kangaroo/">Pollard's kangaroo</a>.</dd></div>
+    <div><dt>Puzzles that reveal theirs</dt><dd>Puzzles #140, #145, #150, #155 and #160 are unsolved and have their public keys on chain, so the app can search them with <a href="../kangaroo/">Pollard's kangaroo</a>. Puzzle #135 was one of them until it was solved in July 2026.</dd></div>
   </dl>
 </section>
 
@@ -114,7 +117,7 @@
     <div><dt>Matching the address's first characters</dt><dd>An address is a hash of the public key, and a hash scrambles everything: change one bit of the key and the whole address changes. A key whose address starts like the puzzle's is no nearer the real key than any other. Each match is luck, and it points nowhere.</dd></div>
     <div><dt>A lookup table of keys</dt><dd>Puzzle #71 has 2<sup>70</sup> keys. Even at 20 bytes an entry, a table of them is about 24 zettabytes, roughly a billion 24 TB hard drives. Filling it means checking every key once, which is more work than the search it was meant to replace. Rainbow tables save space, not that work, and they only pay off when cracking many targets, while here each range holds one key.</dd></div>
     <div><dt>Patterns in solved keys</dt><dd>The keys already found look random inside their ranges, with nothing that points to the next one. The app treats the key as equally likely to be anywhere in the range.</dd></div>
-    <div><dt>When there is a shortcut</dt><dd>Puzzles #135 to #160 have their public key on chain, and with it Pollard's kangaroo needs about the square root of the range in steps. The app uses it for those puzzles (<a href="../kangaroo/">kangaroo mode</a>). It still means tens of thousands of years for #140 on one GPU.</dd></div>
+    <div><dt>When there is a shortcut</dt><dd>Puzzles #140, #145, #150, #155 and #160 have their public key on chain, and with it Pollard's kangaroo needs about the square root of the range in steps. The app uses it for those puzzles (<a href="../kangaroo/">kangaroo mode</a>). It still means tens of thousands of years for #140 on one GPU.</dd></div>
   </dl>
 </section>
 

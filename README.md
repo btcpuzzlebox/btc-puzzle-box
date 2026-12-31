@@ -176,7 +176,7 @@ meanwhile ends it.
 
 ## Choosing the puzzle
 
-**Puzzle to search** offers #71 to #120 and the public-key puzzles from #135 to #160 (marked "kangaroo"), each with its
+**Puzzle to search** offers #71 to #120 and the public-key puzzles #140, #145, #150, #155 and #160 (marked "kangaroo"), each with its
 live balance; a puzzle with no balance left (solved or emptied) cannot be picked. The key of puzzle N lies in
 [2^(N-1), 2^N - 1].
 
@@ -204,7 +204,7 @@ log2(K) bits is expected by luck alone.
 
 ## Kangaroo mode (public-key puzzles)
 
-Puzzles #135-#160 had their public key revealed on chain (a small spend from each address shows it). With the public key,
+Puzzles #140, #145, #150, #155 and #160 had their public key revealed on chain (a small spend from each address shows it) and are unsolved; #135 was solved in July 2026. With the public key,
 Pollard's kangaroo needs about 1.4*sqrt(range) jumps instead of trying every key: for #140 that is ~2^70 jumps instead
 of 2^139 keys. It needs the native engine (CUDA, Vulkan or CPU).
 
@@ -225,7 +225,7 @@ For the puzzles whose public key is not known (#71-#120 here), every key has to 
   work, and pay off only across many targets; each range here holds one key.
 - **Patterns in solved keys.** The keys found so far look random inside their ranges. The app treats the key as
   uniform in the range.
-- **The real shortcut** needs the public key: that is the kangaroo search above, for #135-#160.
+- **The real shortcut** needs the public key: that is the kangaroo search above, for #140-#160.
 
 ## Your keys and data
 
