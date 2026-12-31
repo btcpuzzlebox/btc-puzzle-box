@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://gc.zgo.at; style-src 'self'; img-src 'self' data: https://btc-puzzle-box.goatcounter.com; font-src 'self'; connect-src 'self' https://btc-puzzle-box.goatcounter.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#2a1b2e">
+<title>All 160 Bitcoin puzzles: status, prizes and public keys | BTC Puzzle Box</title>
+<meta name="description" content="Every Bitcoin puzzle from #1 to #160: which are unsolved, the prize each holds, whether its public key is on chain, and how to search it on your GPU for free.">
+<link rel="canonical" href="https://btcpuzzlebox.github.io/btc-puzzle-box/puzzles/">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    { "@type": "ListItem", "position": 1, "name": "BTC Puzzle Box", "item": "https://btcpuzzlebox.github.io/btc-puzzle-box/" },
+    { "@type": "ListItem", "position": 2, "name": "All Bitcoin puzzles", "item": "https://btcpuzzlebox.github.io/btc-puzzle-box/puzzles/" }
+  ]
+}
+</script>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="BTC Puzzle Box">
+<meta property="og:title" content="All 160 Bitcoin puzzles: status, prizes and public keys | BTC Puzzle Box">
+<meta property="og:description" content="Every Bitcoin puzzle from #1 to #160: which are unsolved, the prize each holds, whether its public key is on chain, and how to search it on your GPU for free.">
+<meta property="og:url" content="https://btcpuzzlebox.github.io/btc-puzzle-box/puzzles/">
+<meta property="og:image" content="https://btcpuzzlebox.github.io/btc-puzzle-box/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The BTC Puzzle Box app searching puzzle 71: progress across the key range, keys checked and the odds">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="All 160 Bitcoin puzzles: status, prizes and public keys | BTC Puzzle Box">
+<meta name="twitter:description" content="Every Bitcoin puzzle from #1 to #160: which are unsolved, the prize each holds, whether its public key is on chain, and how to search it on your GPU for free.">
+<meta name="twitter:image" content="https://btcpuzzlebox.github.io/btc-puzzle-box/og-image.png">
+<meta name="twitter:image:alt" content="The BTC Puzzle Box app searching puzzle 71: progress across the key range, keys checked and the odds">
+<meta name="twitter:url" content="https://btcpuzzlebox.github.io/btc-puzzle-box/puzzles/">
+<link rel="icon" type="image/png" href="../icon-192.png">
+<link rel="stylesheet" href="../site.css">
+<script data-goatcounter="https://btc-puzzle-box.goatcounter.com/count"
+        async src="//gc.zgo.at/count.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="topbar">
+  <a class="brand-link" href="../" aria-label="BTC Puzzle Box, home page">
+    <svg class="brand-mark" width="28" height="28" viewBox="66 44 380 436" aria-hidden="true"><defs><linearGradient id="bm-g" gradientUnits="userSpaceOnUse" x1="180" y1="150" x2="330" y2="400"><stop offset="0" stop-color="#fbe3a6"/><stop offset="1" stop-color="#f0b43c"/></linearGradient></defs><polygon points="87,164 256,262 256,457 87,360" fill="#f3e9f0" fill-opacity="0.22"/><polygon points="256,262 425,164 425,360 256,457" fill="#f3e9f0" fill-opacity="0.14"/><polygon points="256,67 425,164 256,262 87,164" fill="#f3e9f0" fill-opacity="0.34"/><g fill="url(#bm-g)" transform="translate(256 268) scale(0.9) translate(-266 -276)"><path fill-rule="evenodd" d="M196 196H284A37 37 0 0 1 284 270H196ZM236 220H280A16 16 0 0 1 280 252H236Z M196 270H292A43 43 0 0 1 292 356H196ZM236 290H292A21 21 0 0 1 292 332H236Z"/><rect x="212" y="170" width="16" height="30"/><rect x="250" y="170" width="16" height="30"/><rect x="212" y="352" width="16" height="30"/><rect x="250" y="352" width="16" height="30"/></g><g fill="none" stroke="#f3e9f0" stroke-width="30" stroke-linejoin="round"><polygon points="256,67 425,164 425,360 256,457 87,360 87,164"/></g></svg>
+    <span class="brand-name">BTC Puzzle Box</span>
+  </a>
+  <nav class="tabs" aria-label="Sections">
+    <a class="tab" href="../#overview">Overview</a>
+    <a class="tab" href="../#how">How it works</a>
+    <a class="tab" href="../#safety">Safety</a>
+    <a class="tab" href="../#install">Install</a>
+    <a class="tab" href="../puzzle-71/">Puzzle 71</a>
+    <a class="tab" href="../kangaroo/">Kangaroo</a>
+    <a class="tab" href="../faq/">FAQ</a>
+    <a class="tab" href="../#about">About</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="sec page-head" aria-labelledby="page-title">
+  <h1 id="page-title">All Bitcoin puzzles</h1>
+  <p class="lede">One transaction in 2015 set up the Bitcoin puzzles: it paid 256 addresses, one for each puzzle, and the private key of puzzle N lies between 2<sup>N−1</sup> and 2<sup>N</sup>.</p>
+  <p class="lede">The creator moved the prizes of puzzles #161 to #256 in 2017, so they are not targets.</p>
+  <!-- puzzle-table:start -->
+  <p class="puzzle-summary">77 of 160 unsolved as of <time datetime="2026-12-31">December 31, 2026</time>, holding 903.01689189 BTC.</p>
+  <div class="table-wrap">
+    <table class="puzzle-table">
+      <caption>Bitcoin puzzles #1 to #160</caption>
+      <thead>
+      <tr><th scope="col">#</th><th scope="col">Status</th><th scope="col">Prize</th><th scope="col">Public key</th><th scope="col">In the app</th><th scope="col">Address</th></tr>
+      </thead>
+      <tbody>
+      <tr><th scope="row">1</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH" title="1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH" translate="no">1BgGZ9tc…SAMH</a></td></tr>
+      <tr><th scope="row">2</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1CUNEBjYrCn2y1SdiUMohaKUi4wpP326Lb" title="1CUNEBjYrCn2y1SdiUMohaKUi4wpP326Lb" translate="no">1CUNEBjY…26Lb</a></td></tr>
+      <tr><th scope="row">3</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/19ZewH8Kk1PDbSNdJ97FP4EiCjTRaZMZQA" title="19ZewH8Kk1PDbSNdJ97FP4EiCjTRaZMZQA" translate="no">19ZewH8K…MZQA</a></td></tr>
+      <tr><th scope="row">4</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1EhqbyUMvvs7BfL8goY6qcPbD6YKfPqb7e" title="1EhqbyUMvvs7BfL8goY6qcPbD6YKfPqb7e" translate="no">1EhqbyUM…qb7e</a></td></tr>
+      <tr><th scope="row">5</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1E6NuFjCi27W5zoXg8TRdcSRq84zJeBW3k" title="1E6NuFjCi27W5zoXg8TRdcSRq84zJeBW3k" translate="no">1E6NuFjC…BW3k</a></td></tr>
+      <tr><th scope="row">6</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1PitScNLyp2HCygzadCh7FveTnfmpPbfp8" title="1PitScNLyp2HCygzadCh7FveTnfmpPbfp8" translate="no">1PitScNL…bfp8</a></td></tr>
+      <tr><th scope="row">7</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1McVt1vMtCC7yn5b9wgX1833yCcLXzueeC" title="1McVt1vMtCC7yn5b9wgX1833yCcLXzueeC" translate="no">1McVt1vM…ueeC</a></td></tr>
+      <tr><th scope="row">8</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1M92tSqNmQLYw33fuBvjmeadirh1ysMBxK" title="1M92tSqNmQLYw33fuBvjmeadirh1ysMBxK" translate="no">1M92tSqN…MBxK</a></td></tr>
+      <tr><th scope="row">9</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1CQFwcjw1dwhtkVWBttNLDtqL7ivBonGPV" title="1CQFwcjw1dwhtkVWBttNLDtqL7ivBonGPV" translate="no">1CQFwcjw…nGPV</a></td></tr>
+      <tr><th scope="row">10</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1LeBZP5QCwwgXRtmVUvTVrraqPUokyLHqe" title="1LeBZP5QCwwgXRtmVUvTVrraqPUokyLHqe" translate="no">1LeBZP5Q…LHqe</a></td></tr>
+      <tr><th scope="row">11</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1PgQVLmst3Z314JrQn5TNiys8Hc38TcXJu" title="1PgQVLmst3Z314JrQn5TNiys8Hc38TcXJu" translate="no">1PgQVLms…cXJu</a></td></tr>
+      <tr><th scope="row">12</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1DBaumZxUkM4qMQRt2LVWyFJq5kDtSZQot" title="1DBaumZxUkM4qMQRt2LVWyFJq5kDtSZQot" translate="no">1DBaumZx…ZQot</a></td></tr>
+      <tr><th scope="row">13</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1Pie8JkxBT6MGPz9Nvi3fsPkr2D8q3GBc1" title="1Pie8JkxBT6MGPz9Nvi3fsPkr2D8q3GBc1" translate="no">1Pie8Jkx…GBc1</a></td></tr>
+      <tr><th scope="row">14</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1ErZWg5cFCe4Vw5BzgfzB74VNLaXEiEkhk" title="1ErZWg5cFCe4Vw5BzgfzB74VNLaXEiEkhk" translate="no">1ErZWg5c…Ekhk</a></td></tr>
+      <tr><th scope="row">15</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1QCbW9HWnwQWiQqVo5exhAnmfqKRrCRsvW" title="1QCbW9HWnwQWiQqVo5exhAnmfqKRrCRsvW" translate="no">1QCbW9HW…RsvW</a></td></tr>
+      <tr><th scope="row">16</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1BDyrQ6WoF8VN3g9SAS1iKZcPzFfnDVieY" title="1BDyrQ6WoF8VN3g9SAS1iKZcPzFfnDVieY" translate="no">1BDyrQ6W…VieY</a></td></tr>
+      <tr><th scope="row">17</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1HduPEXZRdG26SUT5Yk83mLkPyjnZuJ7Bm" title="1HduPEXZRdG26SUT5Yk83mLkPyjnZuJ7Bm" translate="no">1HduPEXZ…J7Bm</a></td></tr>
+      <tr><th scope="row">18</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1GnNTmTVLZiqQfLbAdp9DVdicEnB5GoERE" title="1GnNTmTVLZiqQfLbAdp9DVdicEnB5GoERE" translate="no">1GnNTmTV…oERE</a></td></tr>
+      <tr><th scope="row">19</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1NWmZRpHH4XSPwsW6dsS3nrNWfL1yrJj4w" title="1NWmZRpHH4XSPwsW6dsS3nrNWfL1yrJj4w" translate="no">1NWmZRpH…Jj4w</a></td></tr>
+      <tr><th scope="row">20</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1HsMJxNiV7TLxmoF6uJNkydxPFDog4NQum" title="1HsMJxNiV7TLxmoF6uJNkydxPFDog4NQum" translate="no">1HsMJxNi…NQum</a></td></tr>
+      <tr><th scope="row">21</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/14oFNXucftsHiUMY8uctg6N487riuyXs4h" title="14oFNXucftsHiUMY8uctg6N487riuyXs4h" translate="no">14oFNXuc…Xs4h</a></td></tr>
+      <tr><th scope="row">22</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1CfZWK1QTQE3eS9qn61dQjV89KDjZzfNcv" title="1CfZWK1QTQE3eS9qn61dQjV89KDjZzfNcv" translate="no">1CfZWK1Q…fNcv</a></td></tr>
+      <tr><th scope="row">23</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1L2GM8eE7mJWLdo3HZS6su1832NX2txaac" title="1L2GM8eE7mJWLdo3HZS6su1832NX2txaac" translate="no">1L2GM8eE…xaac</a></td></tr>
+      <tr><th scope="row">24</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1rSnXMr63jdCuegJFuidJqWxUPV7AtUf7" title="1rSnXMr63jdCuegJFuidJqWxUPV7AtUf7" translate="no">1rSnXMr6…tUf7</a></td></tr>
+      <tr><th scope="row">25</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/15JhYXn6Mx3oF4Y7PcTAv2wVVAuCFFQNiP" title="15JhYXn6Mx3oF4Y7PcTAv2wVVAuCFFQNiP" translate="no">15JhYXn6…QNiP</a></td></tr>
+      <tr><th scope="row">26</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1JVnST957hGztonaWK6FougdtjxzHzRMMg" title="1JVnST957hGztonaWK6FougdtjxzHzRMMg" translate="no">1JVnST95…RMMg</a></td></tr>
+      <tr><th scope="row">27</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/128z5d7nN7PkCuX5qoA4Ys6pmxUYnEy86k" title="128z5d7nN7PkCuX5qoA4Ys6pmxUYnEy86k" translate="no">128z5d7n…y86k</a></td></tr>
+      <tr><th scope="row">28</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/12jbtzBb54r97TCwW3G1gCFoumpckRAPdY" title="12jbtzBb54r97TCwW3G1gCFoumpckRAPdY" translate="no">12jbtzBb…APdY</a></td></tr>
+      <tr><th scope="row">29</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/19EEC52krRUK1RkUAEZmQdjTyHT7Gp1TYT" title="19EEC52krRUK1RkUAEZmQdjTyHT7Gp1TYT" translate="no">19EEC52k…1TYT</a></td></tr>
+      <tr><th scope="row">30</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1LHtnpd8nU5VHEMkG2TMYYNUjjLc992bps" title="1LHtnpd8nU5VHEMkG2TMYYNUjjLc992bps" translate="no">1LHtnpd8…2bps</a></td></tr>
+      <tr><th scope="row">31</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1LhE6sCTuGae42Axu1L1ZB7L96yi9irEBE" title="1LhE6sCTuGae42Axu1L1ZB7L96yi9irEBE" translate="no">1LhE6sCT…rEBE</a></td></tr>
+      <tr><th scope="row">32</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1FRoHA9xewq7DjrZ1psWJVeTer8gHRqEvR" title="1FRoHA9xewq7DjrZ1psWJVeTer8gHRqEvR" translate="no">1FRoHA9x…qEvR</a></td></tr>
+      <tr><th scope="row">33</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/187swFMjz1G54ycVU56B7jZFHFTNVQFDiu" title="187swFMjz1G54ycVU56B7jZFHFTNVQFDiu" translate="no">187swFMj…FDiu</a></td></tr>
+      <tr><th scope="row">34</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1PWABE7oUahG2AFFQhhvViQovnCr4rEv7Q" title="1PWABE7oUahG2AFFQhhvViQovnCr4rEv7Q" translate="no">1PWABE7o…Ev7Q</a></td></tr>
+      <tr><th scope="row">35</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1PWCx5fovoEaoBowAvF5k91m2Xat9bMgwb" title="1PWCx5fovoEaoBowAvF5k91m2Xat9bMgwb" translate="no">1PWCx5fo…Mgwb</a></td></tr>
+      <tr><th scope="row">36</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1Be2UF9NLfyLFbtm3TCbmuocc9N1Kduci1" title="1Be2UF9NLfyLFbtm3TCbmuocc9N1Kduci1" translate="no">1Be2UF9N…uci1</a></td></tr>
+      <tr><th scope="row">37</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/14iXhn8bGajVWegZHJ18vJLHhntcpL4dex" title="14iXhn8bGajVWegZHJ18vJLHhntcpL4dex" translate="no">14iXhn8b…4dex</a></td></tr>
+      <tr><th scope="row">38</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1HBtApAFA9B2YZw3G2YKSMCtb3dVnjuNe2" title="1HBtApAFA9B2YZw3G2YKSMCtb3dVnjuNe2" translate="no">1HBtApAF…uNe2</a></td></tr>
+      <tr><th scope="row">39</th><td>Solved</td><td>—</td><td>—</td><td>Practice</td><td><a href="https://mempool.space/address/122AJhKLEfkFBaGAd84pLp1kfE7xK3GdT8" title="122AJhKLEfkFBaGAd84pLp1kfE7xK3GdT8" translate="no">122AJhKL…GdT8</a></td></tr>
+      <tr><th scope="row">40</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1EeAxcprB2PpCnr34VfZdFrkUWuxyiNEFv" title="1EeAxcprB2PpCnr34VfZdFrkUWuxyiNEFv" translate="no">1EeAxcpr…NEFv</a></td></tr>
+      <tr><th scope="row">41</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1L5sU9qvJeuwQUdt4y1eiLmquFxKjtHr3E" title="1L5sU9qvJeuwQUdt4y1eiLmquFxKjtHr3E" translate="no">1L5sU9qv…Hr3E</a></td></tr>
+      <tr><th scope="row">42</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1E32GPWgDyeyQac4aJxm9HVoLrrEYPnM4N" title="1E32GPWgDyeyQac4aJxm9HVoLrrEYPnM4N" translate="no">1E32GPWg…nM4N</a></td></tr>
+      <tr><th scope="row">43</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1PiFuqGpG8yGM5v6rNHWS3TjsG6awgEGA1" title="1PiFuqGpG8yGM5v6rNHWS3TjsG6awgEGA1" translate="no">1PiFuqGp…EGA1</a></td></tr>
+      <tr><th scope="row">44</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1CkR2uS7LmFwc3T2jV8C1BhWb5mQaoxedF" title="1CkR2uS7LmFwc3T2jV8C1BhWb5mQaoxedF" translate="no">1CkR2uS7…xedF</a></td></tr>
+      <tr><th scope="row">45</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1NtiLNGegHWE3Mp9g2JPkgx6wUg4TW7bbk" title="1NtiLNGegHWE3Mp9g2JPkgx6wUg4TW7bbk" translate="no">1NtiLNGe…7bbk</a></td></tr>
+      <tr><th scope="row">46</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1F3JRMWudBaj48EhwcHDdpeuy2jwACNxjP" title="1F3JRMWudBaj48EhwcHDdpeuy2jwACNxjP" translate="no">1F3JRMWu…NxjP</a></td></tr>
+      <tr><th scope="row">47</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1Pd8VvT49sHKsmqrQiP61RsVwmXCZ6ay7Z" title="1Pd8VvT49sHKsmqrQiP61RsVwmXCZ6ay7Z" translate="no">1Pd8VvT4…ay7Z</a></td></tr>
+      <tr><th scope="row">48</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1DFYhaB2J9q1LLZJWKTnscPWos9VBqDHzv" title="1DFYhaB2J9q1LLZJWKTnscPWos9VBqDHzv" translate="no">1DFYhaB2…DHzv</a></td></tr>
+      <tr><th scope="row">49</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/12CiUhYVTTH33w3SPUBqcpMoqnApAV4WCF" title="12CiUhYVTTH33w3SPUBqcpMoqnApAV4WCF" translate="no">12CiUhYV…4WCF</a></td></tr>
+      <tr><th scope="row">50</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1MEzite4ReNuWaL5Ds17ePKt2dCxWEofwk" title="1MEzite4ReNuWaL5Ds17ePKt2dCxWEofwk" translate="no">1MEzite4…ofwk</a></td></tr>
+      <tr><th scope="row">51</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1NpnQyZ7x24ud82b7WiRNvPm6N8bqGQnaS" title="1NpnQyZ7x24ud82b7WiRNvPm6N8bqGQnaS" translate="no">1NpnQyZ7…QnaS</a></td></tr>
+      <tr><th scope="row">52</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/15z9c9sVpu6fwNiK7dMAFgMYSK4GqsGZim" title="15z9c9sVpu6fwNiK7dMAFgMYSK4GqsGZim" translate="no">15z9c9sV…GZim</a></td></tr>
+      <tr><th scope="row">53</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/15K1YKJMiJ4fpesTVUcByoz334rHmknxmT" title="15K1YKJMiJ4fpesTVUcByoz334rHmknxmT" translate="no">15K1YKJM…nxmT</a></td></tr>
+      <tr><th scope="row">54</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1KYUv7nSvXx4642TKeuC2SNdTk326uUpFy" title="1KYUv7nSvXx4642TKeuC2SNdTk326uUpFy" translate="no">1KYUv7nS…UpFy</a></td></tr>
+      <tr><th scope="row">55</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1LzhS3k3e9Ub8i2W1V8xQFdB8n2MYCHPCa" title="1LzhS3k3e9Ub8i2W1V8xQFdB8n2MYCHPCa" translate="no">1LzhS3k3…HPCa</a></td></tr>
+      <tr><th scope="row">56</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/17aPYR1m6pVAacXg1PTDDU7XafvK1dxvhi" title="17aPYR1m6pVAacXg1PTDDU7XafvK1dxvhi" translate="no">17aPYR1m…xvhi</a></td></tr>
+      <tr><th scope="row">57</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/15c9mPGLku1HuW9LRtBf4jcHVpBUt8txKz" title="15c9mPGLku1HuW9LRtBf4jcHVpBUt8txKz" translate="no">15c9mPGL…txKz</a></td></tr>
+      <tr><th scope="row">58</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1Dn8NF8qDyyfHMktmuoQLGyjWmZXgvosXf" title="1Dn8NF8qDyyfHMktmuoQLGyjWmZXgvosXf" translate="no">1Dn8NF8q…osXf</a></td></tr>
+      <tr><th scope="row">59</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1HAX2n9Uruu9YDt4cqRgYcvtGvZj1rbUyt" title="1HAX2n9Uruu9YDt4cqRgYcvtGvZj1rbUyt" translate="no">1HAX2n9U…bUyt</a></td></tr>
+      <tr><th scope="row">60</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1Kn5h2qpgw9mWE5jKpk8PP4qvvJ1QVy8su" title="1Kn5h2qpgw9mWE5jKpk8PP4qvvJ1QVy8su" translate="no">1Kn5h2qp…y8su</a></td></tr>
+      <tr><th scope="row">61</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1AVJKwzs9AskraJLGHAZPiaZcrpDr1U6AB" title="1AVJKwzs9AskraJLGHAZPiaZcrpDr1U6AB" translate="no">1AVJKwzs…U6AB</a></td></tr>
+      <tr><th scope="row">62</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1Me6EfpwZK5kQziBwBfvLiHjaPGxCKLoJi" title="1Me6EfpwZK5kQziBwBfvLiHjaPGxCKLoJi" translate="no">1Me6Efpw…LoJi</a></td></tr>
+      <tr><th scope="row">63</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1NpYjtLira16LfGbGwZJ5JbDPh3ai9bjf4" title="1NpYjtLira16LfGbGwZJ5JbDPh3ai9bjf4" translate="no">1NpYjtLi…bjf4</a></td></tr>
+      <tr><th scope="row">64</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/16jY7qLJnxb7CHZyqBP8qca9d51gAjyXQN" title="16jY7qLJnxb7CHZyqBP8qca9d51gAjyXQN" translate="no">16jY7qLJ…yXQN</a></td></tr>
+      <tr><th scope="row">65</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/18ZMbwUFLMHoZBbfpCjUJQTCMCbktshgpe" title="18ZMbwUFLMHoZBbfpCjUJQTCMCbktshgpe" translate="no">18ZMbwUF…hgpe</a></td></tr>
+      <tr><th scope="row">66</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/13zb1hQbWVsc2S7ZTZnP2G4undNNpdh5so" title="13zb1hQbWVsc2S7ZTZnP2G4undNNpdh5so" translate="no">13zb1hQb…h5so</a></td></tr>
+      <tr><th scope="row">67</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1BY8GQbnueYofwSuFAT3USAhGjPrkxDdW9" title="1BY8GQbnueYofwSuFAT3USAhGjPrkxDdW9" translate="no">1BY8GQbn…DdW9</a></td></tr>
+      <tr><th scope="row">68</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1MVDYgVaSN6iKKEsbzRUAYFrYJadLYZvvZ" title="1MVDYgVaSN6iKKEsbzRUAYFrYJadLYZvvZ" translate="no">1MVDYgVa…ZvvZ</a></td></tr>
+      <tr><th scope="row">69</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/19vkiEajfhuZ8bs8Zu2jgmC6oqZbWqhxhG" title="19vkiEajfhuZ8bs8Zu2jgmC6oqZbWqhxhG" translate="no">19vkiEaj…hxhG</a></td></tr>
+      <tr><th scope="row">70</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/19YZECXj3SxEZMoUeJ1yiPsw8xANe7M7QR" title="19YZECXj3SxEZMoUeJ1yiPsw8xANe7M7QR" translate="no">19YZECXj…M7QR</a></td></tr>
+      <tr class="unsolved"><th scope="row"><a href="../puzzle-71/">71</a></th><td>Unsolved</td><td>7.10198782 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU" title="1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU" translate="no">1PWo3JeB…VzXU</a></td></tr>
+      <tr class="unsolved"><th scope="row">72</th><td>Unsolved</td><td>7.20014379 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1JTK7s9YVYywfm5XUH7RNhHJH1LshCaRFR" title="1JTK7s9YVYywfm5XUH7RNhHJH1LshCaRFR" translate="no">1JTK7s9Y…aRFR</a></td></tr>
+      <tr class="unsolved"><th scope="row">73</th><td>Unsolved</td><td>7.30013849 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/12VVRNPi4SJqUTsp6FmqDqY5sGosDtysn4" title="12VVRNPi4SJqUTsp6FmqDqY5sGosDtysn4" translate="no">12VVRNPi…ysn4</a></td></tr>
+      <tr class="unsolved"><th scope="row">74</th><td>Unsolved</td><td>7.40004977 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1FWGcVDK3JGzCC3WtkYetULPszMaK2Jksv" title="1FWGcVDK3JGzCC3WtkYetULPszMaK2Jksv" translate="no">1FWGcVDK…Jksv</a></td></tr>
+      <tr><th scope="row">75</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1J36UjUByGroXcCvmj13U6uwaVv9caEeAt" title="1J36UjUByGroXcCvmj13U6uwaVv9caEeAt" translate="no">1J36UjUB…EeAt</a></td></tr>
+      <tr class="unsolved"><th scope="row">76</th><td>Unsolved</td><td>7.6 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1DJh2eHFYQfACPmrvpyWc8MSTYKh7w9eRF" title="1DJh2eHFYQfACPmrvpyWc8MSTYKh7w9eRF" translate="no">1DJh2eHF…9eRF</a></td></tr>
+      <tr class="unsolved"><th scope="row">77</th><td>Unsolved</td><td>7.70002426 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1Bxk4CQdqL9p22JEtDfdXMsng1XacifUtE" title="1Bxk4CQdqL9p22JEtDfdXMsng1XacifUtE" translate="no">1Bxk4CQd…fUtE</a></td></tr>
+      <tr class="unsolved"><th scope="row">78</th><td>Unsolved</td><td>7.8 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/15qF6X51huDjqTmF9BJgxXdt1xcj46Jmhb" title="15qF6X51huDjqTmF9BJgxXdt1xcj46Jmhb" translate="no">15qF6X51…Jmhb</a></td></tr>
+      <tr class="unsolved"><th scope="row">79</th><td>Unsolved</td><td>7.9 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1ARk8HWJMn8js8tQmGUJeQHjSE7KRkn2t8" title="1ARk8HWJMn8js8tQmGUJeQHjSE7KRkn2t8" translate="no">1ARk8HWJ…n2t8</a></td></tr>
+      <tr><th scope="row">80</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1BCf6rHUW6m3iH2ptsvnjgLruAiPQQepLe" title="1BCf6rHUW6m3iH2ptsvnjgLruAiPQQepLe" translate="no">1BCf6rHU…epLe</a></td></tr>
+      <tr class="unsolved"><th scope="row">81</th><td>Unsolved</td><td>8.100015 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/15qsCm78whspNQFydGJQk5rexzxTQopnHZ" title="15qsCm78whspNQFydGJQk5rexzxTQopnHZ" translate="no">15qsCm78…pnHZ</a></td></tr>
+      <tr class="unsolved"><th scope="row">82</th><td>Unsolved</td><td>8.2 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/13zYrYhhJxp6Ui1VV7pqa5WDhNWM45ARAC" title="13zYrYhhJxp6Ui1VV7pqa5WDhNWM45ARAC" translate="no">13zYrYhh…ARAC</a></td></tr>
+      <tr class="unsolved"><th scope="row">83</th><td>Unsolved</td><td>8.30002046 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/14MdEb4eFcT3MVG5sPFG4jGLuHJSnt1Dk2" title="14MdEb4eFcT3MVG5sPFG4jGLuHJSnt1Dk2" translate="no">14MdEb4e…1Dk2</a></td></tr>
+      <tr class="unsolved"><th scope="row">84</th><td>Unsolved</td><td>8.400015 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1CMq3SvFcVEcpLMuuH8PUcNiqsK1oicG2D" title="1CMq3SvFcVEcpLMuuH8PUcNiqsK1oicG2D" translate="no">1CMq3SvF…cG2D</a></td></tr>
+      <tr><th scope="row">85</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1Kh22PvXERd2xpTQk3ur6pPEqFeckCJfAr" title="1Kh22PvXERd2xpTQk3ur6pPEqFeckCJfAr" translate="no">1Kh22PvX…JfAr</a></td></tr>
+      <tr class="unsolved"><th scope="row">86</th><td>Unsolved</td><td>8.6 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1K3x5L6G57Y494fDqBfrojD28UJv4s5JcK" title="1K3x5L6G57Y494fDqBfrojD28UJv4s5JcK" translate="no">1K3x5L6G…5JcK</a></td></tr>
+      <tr class="unsolved"><th scope="row">87</th><td>Unsolved</td><td>8.7 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1PxH3K1Shdjb7gSEoTX7UPDZ6SH4qGPrvq" title="1PxH3K1Shdjb7gSEoTX7UPDZ6SH4qGPrvq" translate="no">1PxH3K1S…Prvq</a></td></tr>
+      <tr class="unsolved"><th scope="row">88</th><td>Unsolved</td><td>8.8 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/16AbnZjZZipwHMkYKBSfswGWKDmXHjEpSf" title="16AbnZjZZipwHMkYKBSfswGWKDmXHjEpSf" translate="no">16AbnZjZ…EpSf</a></td></tr>
+      <tr class="unsolved"><th scope="row">89</th><td>Unsolved</td><td>8.9 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/19QciEHbGVNY4hrhfKXmcBBCrJSBZ6TaVt" title="19QciEHbGVNY4hrhfKXmcBBCrJSBZ6TaVt" translate="no">19QciEHb…TaVt</a></td></tr>
+      <tr><th scope="row">90</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1L12FHH2FHjvTviyanuiFVfmzCy46RRATU" title="1L12FHH2FHjvTviyanuiFVfmzCy46RRATU" translate="no">1L12FHH2…RATU</a></td></tr>
+      <tr class="unsolved"><th scope="row">91</th><td>Unsolved</td><td>9.1 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1EzVHtmbN4fs4MiNk3ppEnKKhsmXYJ4s74" title="1EzVHtmbN4fs4MiNk3ppEnKKhsmXYJ4s74" translate="no">1EzVHtmb…4s74</a></td></tr>
+      <tr class="unsolved"><th scope="row">92</th><td>Unsolved</td><td>9.2 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1AE8NzzgKE7Yhz7BWtAcAAxiFMbPo82NB5" title="1AE8NzzgKE7Yhz7BWtAcAAxiFMbPo82NB5" translate="no">1AE8Nzzg…2NB5</a></td></tr>
+      <tr class="unsolved"><th scope="row">93</th><td>Unsolved</td><td>9.3 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/17Q7tuG2JwFFU9rXVj3uZqRtioH3mx2Jad" title="17Q7tuG2JwFFU9rXVj3uZqRtioH3mx2Jad" translate="no">17Q7tuG2…2Jad</a></td></tr>
+      <tr class="unsolved"><th scope="row">94</th><td>Unsolved</td><td>9.4 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1K6xGMUbs6ZTXBnhw1pippqwK6wjBWtNpL" title="1K6xGMUbs6ZTXBnhw1pippqwK6wjBWtNpL" translate="no">1K6xGMUb…tNpL</a></td></tr>
+      <tr><th scope="row">95</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/19eVSDuizydXxhohGh8Ki9WY9KsHdSwoQC" title="19eVSDuizydXxhohGh8Ki9WY9KsHdSwoQC" translate="no">19eVSDui…woQC</a></td></tr>
+      <tr class="unsolved"><th scope="row">96</th><td>Unsolved</td><td>9.600006 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/15ANYzzCp5BFHcCnVFzXqyibpzgPLWaD8b" title="15ANYzzCp5BFHcCnVFzXqyibpzgPLWaD8b" translate="no">15ANYzzC…aD8b</a></td></tr>
+      <tr class="unsolved"><th scope="row">97</th><td>Unsolved</td><td>9.70002613 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/18ywPwj39nGjqBrQJSzZVq2izR12MDpDr8" title="18ywPwj39nGjqBrQJSzZVq2izR12MDpDr8" translate="no">18ywPwj3…pDr8</a></td></tr>
+      <tr class="unsolved"><th scope="row">98</th><td>Unsolved</td><td>9.8 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1CaBVPrwUxbQYYswu32w7Mj4HR4maNoJSX" title="1CaBVPrwUxbQYYswu32w7Mj4HR4maNoJSX" translate="no">1CaBVPrw…oJSX</a></td></tr>
+      <tr class="unsolved"><th scope="row">99</th><td>Unsolved</td><td>9.91257338 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1JWnE6p6UN7ZJBN7TtcbNDoRcjFtuDWoNL" title="1JWnE6p6UN7ZJBN7TtcbNDoRcjFtuDWoNL" translate="no">1JWnE6p6…WoNL</a></td></tr>
+      <tr><th scope="row">100</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1KCgMv8fo2TPBpddVi9jqmMmcne9uSNJ5F" title="1KCgMv8fo2TPBpddVi9jqmMmcne9uSNJ5F" translate="no">1KCgMv8f…NJ5F</a></td></tr>
+      <tr class="unsolved"><th scope="row">101</th><td>Unsolved</td><td>10.1 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1CKCVdbDJasYmhswB6HKZHEAnNaDpK7W4n" title="1CKCVdbDJasYmhswB6HKZHEAnNaDpK7W4n" translate="no">1CKCVdbD…7W4n</a></td></tr>
+      <tr class="unsolved"><th scope="row">102</th><td>Unsolved</td><td>10.2 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1PXv28YxmYMaB8zxrKeZBW8dt2HK7RkRPX" title="1PXv28YxmYMaB8zxrKeZBW8dt2HK7RkRPX" translate="no">1PXv28Yx…kRPX</a></td></tr>
+      <tr class="unsolved"><th scope="row">103</th><td>Unsolved</td><td>10.3 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1AcAmB6jmtU6AiEcXkmiNE9TNVPsj9DULf" title="1AcAmB6jmtU6AiEcXkmiNE9TNVPsj9DULf" translate="no">1AcAmB6j…DULf</a></td></tr>
+      <tr class="unsolved"><th scope="row">104</th><td>Unsolved</td><td>10.400016 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1EQJvpsmhazYCcKX5Au6AZmZKRnzarMVZu" title="1EQJvpsmhazYCcKX5Au6AZmZKRnzarMVZu" translate="no">1EQJvpsm…MVZu</a></td></tr>
+      <tr><th scope="row">105</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1CMjscKB3QW7SDyQ4c3C3DEUHiHRhiZVib" title="1CMjscKB3QW7SDyQ4c3C3DEUHiHRhiZVib" translate="no">1CMjscKB…ZVib</a></td></tr>
+      <tr class="unsolved"><th scope="row">106</th><td>Unsolved</td><td>10.6 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/18KsfuHuzQaBTNLASyj15hy4LuqPUo1FNB" title="18KsfuHuzQaBTNLASyj15hy4LuqPUo1FNB" translate="no">18KsfuHu…1FNB</a></td></tr>
+      <tr class="unsolved"><th scope="row">107</th><td>Unsolved</td><td>10.7 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/15EJFC5ZTs9nhsdvSUeBXjLAuYq3SWaxTc" title="15EJFC5ZTs9nhsdvSUeBXjLAuYq3SWaxTc" translate="no">15EJFC5Z…axTc</a></td></tr>
+      <tr class="unsolved"><th scope="row">108</th><td>Unsolved</td><td>10.8 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1HB1iKUqeffnVsvQsbpC6dNi1XKbyNuqao" title="1HB1iKUqeffnVsvQsbpC6dNi1XKbyNuqao" translate="no">1HB1iKUq…uqao</a></td></tr>
+      <tr class="unsolved"><th scope="row">109</th><td>Unsolved</td><td>10.900105 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1GvgAXVCbA8FBjXfWiAms4ytFeJcKsoyhL" title="1GvgAXVCbA8FBjXfWiAms4ytFeJcKsoyhL" translate="no">1GvgAXVC…oyhL</a></td></tr>
+      <tr><th scope="row">110</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/12JzYkkN76xkwvcPT6AWKZtGX6w2LAgsJg" title="12JzYkkN76xkwvcPT6AWKZtGX6w2LAgsJg" translate="no">12JzYkkN…gsJg</a></td></tr>
+      <tr class="unsolved"><th scope="row">111</th><td>Unsolved</td><td>11.1001 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1824ZJQ7nKJ9QFTRBqn7z7dHV5EGpzUpH3" title="1824ZJQ7nKJ9QFTRBqn7z7dHV5EGpzUpH3" translate="no">1824ZJQ7…UpH3</a></td></tr>
+      <tr class="unsolved"><th scope="row">112</th><td>Unsolved</td><td>11.2 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/18A7NA9FTsnJxWgkoFfPAFbQzuQxpRtCos" title="18A7NA9FTsnJxWgkoFfPAFbQzuQxpRtCos" translate="no">18A7NA9F…tCos</a></td></tr>
+      <tr class="unsolved"><th scope="row">113</th><td>Unsolved</td><td>11.3 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1NeGn21dUDDeqFQ63xb2SpgUuXuBLA4WT4" title="1NeGn21dUDDeqFQ63xb2SpgUuXuBLA4WT4" translate="no">1NeGn21d…4WT4</a></td></tr>
+      <tr class="unsolved"><th scope="row">114</th><td>Unsolved</td><td>11.4 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/174SNxfqpdMGYy5YQcfLbSTK3MRNZEePoy" title="174SNxfqpdMGYy5YQcfLbSTK3MRNZEePoy" translate="no">174SNxfq…ePoy</a></td></tr>
+      <tr><th scope="row">115</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1NLbHuJebVwUZ1XqDjsAyfTRUPwDQbemfv" title="1NLbHuJebVwUZ1XqDjsAyfTRUPwDQbemfv" translate="no">1NLbHuJe…emfv</a></td></tr>
+      <tr class="unsolved"><th scope="row">116</th><td>Unsolved</td><td>11.6000121 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1MnJ6hdhvK37VLmqcdEwqC3iFxyWH2PHUV" title="1MnJ6hdhvK37VLmqcdEwqC3iFxyWH2PHUV" translate="no">1MnJ6hdh…PHUV</a></td></tr>
+      <tr class="unsolved"><th scope="row">117</th><td>Unsolved</td><td>11.7 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1KNRfGWw7Q9Rmwsc6NT5zsdvEb9M2Wkj5Z" title="1KNRfGWw7Q9Rmwsc6NT5zsdvEb9M2Wkj5Z" translate="no">1KNRfGWw…kj5Z</a></td></tr>
+      <tr class="unsolved"><th scope="row">118</th><td>Unsolved</td><td>11.80000661 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1PJZPzvGX19a7twf5HyD2VvNiPdHLzm9F6" title="1PJZPzvGX19a7twf5HyD2VvNiPdHLzm9F6" translate="no">1PJZPzvG…m9F6</a></td></tr>
+      <tr class="unsolved"><th scope="row">119</th><td>Unsolved</td><td>11.9 BTC</td><td>Not known</td><td>Scan</td><td><a href="https://mempool.space/address/1GuBBhf61rnvRe4K8zu8vdQB3kHzwFqSy7" title="1GuBBhf61rnvRe4K8zu8vdQB3kHzwFqSy7" translate="no">1GuBBhf6…qSy7</a></td></tr>
+      <tr><th scope="row">120</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/17s2b9ksz5y7abUm92cHwG8jEPCzK3dLnT" title="17s2b9ksz5y7abUm92cHwG8jEPCzK3dLnT" translate="no">17s2b9ks…dLnT</a></td></tr>
+      <tr class="unsolved"><th scope="row">121</th><td>Unsolved</td><td>12.1 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/1GDSuiThEV64c166LUFC9uDcVdGjqkxKyh" title="1GDSuiThEV64c166LUFC9uDcVdGjqkxKyh" translate="no">1GDSuiTh…xKyh</a></td></tr>
+      <tr class="unsolved"><th scope="row">122</th><td>Unsolved</td><td>12.2 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/1Me3ASYt5JCTAK2XaC32RMeH34PdprrfDx" title="1Me3ASYt5JCTAK2XaC32RMeH34PdprrfDx" translate="no">1Me3ASYt…rfDx</a></td></tr>
+      <tr class="unsolved"><th scope="row">123</th><td>Unsolved</td><td>12.3 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/1CdufMQL892A69KXgv6UNBD17ywWqYpKut" title="1CdufMQL892A69KXgv6UNBD17ywWqYpKut" translate="no">1CdufMQL…pKut</a></td></tr>
+      <tr class="unsolved"><th scope="row">124</th><td>Unsolved</td><td>12.4 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/1BkkGsX9ZM6iwL3zbqs7HWBV7SvosR6m8N" title="1BkkGsX9ZM6iwL3zbqs7HWBV7SvosR6m8N" translate="no">1BkkGsX9…6m8N</a></td></tr>
+      <tr><th scope="row">125</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1PXAyUB8ZoH3WD8n5zoAthYjN15yN5CVq5" title="1PXAyUB8ZoH3WD8n5zoAthYjN15yN5CVq5" translate="no">1PXAyUB8…CVq5</a></td></tr>
+      <tr class="unsolved"><th scope="row">126</th><td>Unsolved</td><td>12.6 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/1AWCLZAjKbV1P7AHvaPNCKiB7ZWVDMxFiz" title="1AWCLZAjKbV1P7AHvaPNCKiB7ZWVDMxFiz" translate="no">1AWCLZAj…xFiz</a></td></tr>
+      <tr class="unsolved"><th scope="row">127</th><td>Unsolved</td><td>12.7 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/1G6EFyBRU86sThN3SSt3GrHu1sA7w7nzi4" title="1G6EFyBRU86sThN3SSt3GrHu1sA7w7nzi4" translate="no">1G6EFyBR…nzi4</a></td></tr>
+      <tr class="unsolved"><th scope="row">128</th><td>Unsolved</td><td>12.8 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/1MZ2L1gFrCtkkn6DnTT2e4PFUTHw9gNwaj" title="1MZ2L1gFrCtkkn6DnTT2e4PFUTHw9gNwaj" translate="no">1MZ2L1gF…Nwaj</a></td></tr>
+      <tr class="unsolved"><th scope="row">129</th><td>Unsolved</td><td>12.9 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/1Hz3uv3nNZzBVMXLGadCucgjiCs5W9vaGz" title="1Hz3uv3nNZzBVMXLGadCucgjiCs5W9vaGz" translate="no">1Hz3uv3n…vaGz</a></td></tr>
+      <tr><th scope="row">130</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/1Fo65aKq8s8iquMt6weF1rku1moWVEd5Ua" title="1Fo65aKq8s8iquMt6weF1rku1moWVEd5Ua" translate="no">1Fo65aKq…d5Ua</a></td></tr>
+      <tr class="unsolved"><th scope="row">131</th><td>Unsolved</td><td>13.1 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/16zRPnT8znwq42q7XeMkZUhb1bKqgRogyy" title="16zRPnT8znwq42q7XeMkZUhb1bKqgRogyy" translate="no">16zRPnT8…ogyy</a></td></tr>
+      <tr class="unsolved"><th scope="row">132</th><td>Unsolved</td><td>13.2 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/1KrU4dHE5WrW8rhWDsTRjR21r8t3dsrS3R" title="1KrU4dHE5WrW8rhWDsTRjR21r8t3dsrS3R" translate="no">1KrU4dHE…rS3R</a></td></tr>
+      <tr class="unsolved"><th scope="row">133</th><td>Unsolved</td><td>13.3 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/17uDfp5r4n441xkgLFmhNoSW1KWp6xVLD" title="17uDfp5r4n441xkgLFmhNoSW1KWp6xVLD" translate="no">17uDfp5r…xVLD</a></td></tr>
+      <tr class="unsolved"><th scope="row">134</th><td>Unsolved</td><td>13.4 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/13A3JrvXmvg5w9XGvyyR4JEJqiLz8ZySY3" title="13A3JrvXmvg5w9XGvyyR4JEJqiLz8ZySY3" translate="no">13A3JrvX…ySY3</a></td></tr>
+      <tr><th scope="row">135</th><td>Solved</td><td>—</td><td>—</td><td>—</td><td><a href="https://mempool.space/address/16RGFo6hjq9ym6Pj7N5H7L1NR1rVPJyw2v" title="16RGFo6hjq9ym6Pj7N5H7L1NR1rVPJyw2v" translate="no">16RGFo6h…yw2v</a></td></tr>
+      <tr class="unsolved"><th scope="row">136</th><td>Unsolved</td><td>13.6 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/1UDHPdovvR985NrWSkdWQDEQ1xuRiTALq" title="1UDHPdovvR985NrWSkdWQDEQ1xuRiTALq" translate="no">1UDHPdov…TALq</a></td></tr>
+      <tr class="unsolved"><th scope="row">137</th><td>Unsolved</td><td>13.7 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/15nf31J46iLuK1ZkTnqHo7WgN5cARFK3RA" title="15nf31J46iLuK1ZkTnqHo7WgN5cARFK3RA" translate="no">15nf31J4…K3RA</a></td></tr>
+      <tr class="unsolved"><th scope="row">138</th><td>Unsolved</td><td>13.8 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/1Ab4vzG6wEQBDNQM1B2bvUz4fqXXdFk2WT" title="1Ab4vzG6wEQBDNQM1B2bvUz4fqXXdFk2WT" translate="no">1Ab4vzG6…k2WT</a></td></tr>
+      <tr class="unsolved"><th scope="row">139</th><td>Unsolved</td><td>13.9 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/1Fz63c775VV9fNyj25d9Xfw3YHE6sKCxbt" title="1Fz63c775VV9fNyj25d9Xfw3YHE6sKCxbt" translate="no">1Fz63c77…Cxbt</a></td></tr>
+      <tr class="unsolved"><th scope="row"><a href="../puzzle-140/">140</a></th><td>Unsolved</td><td>14.0000288 BTC</td><td>On chain</td><td>Kangaroo</td><td><a href="https://mempool.space/address/1QKBaU6WAeycb3DbKbLBkX7vJiaS8r42Xo" title="1QKBaU6WAeycb3DbKbLBkX7vJiaS8r42Xo" translate="no">1QKBaU6W…42Xo</a></td></tr>
+      <tr class="unsolved"><th scope="row">141</th><td>Unsolved</td><td>14.10014846 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/1CD91Vm97mLQvXhrnoMChhJx4TP9MaQkJo" title="1CD91Vm97mLQvXhrnoMChhJx4TP9MaQkJo" translate="no">1CD91Vm9…QkJo</a></td></tr>
+      <tr class="unsolved"><th scope="row">142</th><td>Unsolved</td><td>14.2 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/15MnK2jXPqTMURX4xC3h4mAZxyCcaWWEDD" title="15MnK2jXPqTMURX4xC3h4mAZxyCcaWWEDD" translate="no">15MnK2jX…WEDD</a></td></tr>
+      <tr class="unsolved"><th scope="row">143</th><td>Unsolved</td><td>14.3 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/13N66gCzWWHEZBxhVxG18P8wyjEWF9Yoi1" title="13N66gCzWWHEZBxhVxG18P8wyjEWF9Yoi1" translate="no">13N66gCz…Yoi1</a></td></tr>
+      <tr class="unsolved"><th scope="row">144</th><td>Unsolved</td><td>14.4 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/1NevxKDYuDcCh1ZMMi6ftmWwGrZKC6j7Ux" title="1NevxKDYuDcCh1ZMMi6ftmWwGrZKC6j7Ux" translate="no">1NevxKDY…j7Ux</a></td></tr>
+      <tr class="unsolved"><th scope="row">145</th><td>Unsolved</td><td>14.500006 BTC</td><td>On chain</td><td>Kangaroo</td><td><a href="https://mempool.space/address/19GpszRNUej5yYqxXoLnbZWKew3KdVLkXg" title="19GpszRNUej5yYqxXoLnbZWKew3KdVLkXg" translate="no">19GpszRN…LkXg</a></td></tr>
+      <tr class="unsolved"><th scope="row">146</th><td>Unsolved</td><td>14.6 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/1M7ipcdYHey2Y5RZM34MBbpugghmjaV89P" title="1M7ipcdYHey2Y5RZM34MBbpugghmjaV89P" translate="no">1M7ipcdY…V89P</a></td></tr>
+      <tr class="unsolved"><th scope="row">147</th><td>Unsolved</td><td>14.7 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/18aNhurEAJsw6BAgtANpexk5ob1aGTwSeL" title="18aNhurEAJsw6BAgtANpexk5ob1aGTwSeL" translate="no">18aNhurE…wSeL</a></td></tr>
+      <tr class="unsolved"><th scope="row">148</th><td>Unsolved</td><td>14.8 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/1FwZXt6EpRT7Fkndzv6K4b4DFoT4trbMrV" title="1FwZXt6EpRT7Fkndzv6K4b4DFoT4trbMrV" translate="no">1FwZXt6E…bMrV</a></td></tr>
+      <tr class="unsolved"><th scope="row">149</th><td>Unsolved</td><td>14.90001 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/1CXvTzR6qv8wJ7eprzUKeWxyGcHwDYP1i2" title="1CXvTzR6qv8wJ7eprzUKeWxyGcHwDYP1i2" translate="no">1CXvTzR6…P1i2</a></td></tr>
+      <tr class="unsolved"><th scope="row">150</th><td>Unsolved</td><td>15.000016 BTC</td><td>On chain</td><td>Kangaroo</td><td><a href="https://mempool.space/address/1MUJSJYtGPVGkBCTqGspnxyHahpt5Te8jy" title="1MUJSJYtGPVGkBCTqGspnxyHahpt5Te8jy" translate="no">1MUJSJYt…e8jy</a></td></tr>
+      <tr class="unsolved"><th scope="row">151</th><td>Unsolved</td><td>15.10001 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/13Q84TNNvgcL3HJiqQPvyBb9m4hxjS3jkV" title="13Q84TNNvgcL3HJiqQPvyBb9m4hxjS3jkV" translate="no">13Q84TNN…3jkV</a></td></tr>
+      <tr class="unsolved"><th scope="row">152</th><td>Unsolved</td><td>15.20001 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/1LuUHyrQr8PKSvbcY1v1PiuGuqFjWpDumN" title="1LuUHyrQr8PKSvbcY1v1PiuGuqFjWpDumN" translate="no">1LuUHyrQ…DumN</a></td></tr>
+      <tr class="unsolved"><th scope="row">153</th><td>Unsolved</td><td>15.30001 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/18192XpzzdDi2K11QVHR7td2HcPS6Qs5vg" title="18192XpzzdDi2K11QVHR7td2HcPS6Qs5vg" translate="no">18192Xpz…s5vg</a></td></tr>
+      <tr class="unsolved"><th scope="row">154</th><td>Unsolved</td><td>15.40001 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/1NgVmsCCJaKLzGyKLFJfVequnFW9ZvnMLN" title="1NgVmsCCJaKLzGyKLFJfVequnFW9ZvnMLN" translate="no">1NgVmsCC…nMLN</a></td></tr>
+      <tr class="unsolved"><th scope="row">155</th><td>Unsolved</td><td>15.500116 BTC</td><td>On chain</td><td>Kangaroo</td><td><a href="https://mempool.space/address/1AoeP37TmHdFh8uN72fu9AqgtLrUwcv2wJ" title="1AoeP37TmHdFh8uN72fu9AqgtLrUwcv2wJ" translate="no">1AoeP37T…v2wJ</a></td></tr>
+      <tr class="unsolved"><th scope="row">156</th><td>Unsolved</td><td>15.60001 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/1FTpAbQa4h8trvhQXjXnmNhqdiGBd1oraE" title="1FTpAbQa4h8trvhQXjXnmNhqdiGBd1oraE" translate="no">1FTpAbQa…oraE</a></td></tr>
+      <tr class="unsolved"><th scope="row">157</th><td>Unsolved</td><td>15.70001 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/14JHoRAdmJg3XR4RjMDh6Wed6ft6hzbQe9" title="14JHoRAdmJg3XR4RjMDh6Wed6ft6hzbQe9" translate="no">14JHoRAd…bQe9</a></td></tr>
+      <tr class="unsolved"><th scope="row">158</th><td>Unsolved</td><td>15.80001 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/19z6waranEf8CcP8FqNgdwUe1QRxvUNKBG" title="19z6waranEf8CcP8FqNgdwUe1QRxvUNKBG" translate="no">19z6wara…NKBG</a></td></tr>
+      <tr class="unsolved"><th scope="row">159</th><td>Unsolved</td><td>15.900026 BTC</td><td>Not known</td><td>—</td><td><a href="https://mempool.space/address/14u4nA5sugaswb6SZgn5av2vuChdMnD9E5" title="14u4nA5sugaswb6SZgn5av2vuChdMnD9E5" translate="no">14u4nA5s…D9E5</a></td></tr>
+      <tr class="unsolved"><th scope="row">160</th><td>Unsolved</td><td>16.00123082 BTC</td><td>On chain</td><td>Kangaroo</td><td><a href="https://mempool.space/address/1NBC8uXJy1GiJ6drkiZa1WuKn51ps7EPTv" title="1NBC8uXJy1GiJ6drkiZa1WuKn51ps7EPTv" translate="no">1NBC8uXJ…EPTv</a></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <!-- puzzle-table:end -->
+</section>
+
+</main>
+
+<footer class="foot">
+  <p><a href="../">BTC Puzzle Box</a> is open source under the MIT License. It is not affiliated with the creator of the Bitcoin puzzles.</p>
+</footer>
+
+<script src="../site.js" defer></script>
+</body>
+</html>

@@ -136,6 +136,15 @@ pre code { font: 500 13px/1.6 var(--mono); color: var(--text); }
 .js-os .os-panel + .os-panel { margin-top: 0; }
 .js-os .os-title { display: none; }
 .os-title { margin-bottom: 14px !important; font-size: 21px !important; color: var(--accent); }
+/* ---- All puzzles: a plain table that scrolls sideways on a narrow screen; the unsolved rows stand out ---- */
+.table-wrap { overflow-x: auto; }
+.puzzle-table { width: 100%; border-collapse: collapse; font-size: 15px; color: var(--muted); white-space: nowrap; }
+.puzzle-table caption { padding: 0 0 10px; text-align: left; color: var(--muted); }
+.puzzle-table th, .puzzle-table td { padding: 7px 12px; border: 1px solid var(--line); text-align: left; }
+.puzzle-table thead th { color: var(--text); }
+.puzzle-table td:last-child { font: 500 13px/1.6 var(--mono); }
+.puzzle-table .unsolved { background: var(--sunk); color: var(--text); box-shadow: inset 3px 0 0 var(--accent); }
+
 .fp code { overflow-wrap: anywhere; color: var(--text); }
 #numbers code { overflow-wrap: anywhere; }   /* a public key and a 43-digit range end are wider than a phone */
 .os-preview { margin: 14px 0 0; font-size: 14px; color: var(--muted); }
