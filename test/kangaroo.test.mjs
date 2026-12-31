@@ -42,6 +42,25 @@ test("parameters: three jump tables, DP bits, the centre and an id that pins the
   assert.throws(() => kangarooParams({ start: 10n, end: 12n }), /too small/);
 });
 
+test("bigSqrt is the exact floor of the square root, and quick at #160", () => {
+  for (let n = 0n, r = 0n; n <= 2000n; n++) {
+    if ((r + 1n) * (r + 1n) <= n) r++;
+    assert.equal(bigSqrt(n), r, `n=${n}`);
+  }
+  assert.equal(bigSqrt(-5n), -5n);
+  const near = [-3n, -2n, -1n, 0n, 1n, 2n, 3n].map((d) => (1n << 26n) + d);
+  for (const k of [...near, 94906265n, 94906266n, 94906267n, 1n << 27n, 1n << 69n, (1n << 80n) - 1n, 0x1234567890abcdef12345n]) {   // 94906265 is about 2^26.5
+    assert.equal(bigSqrt(k * k), k, `k^2, k=${k}`);
+    assert.equal(bigSqrt(k * k - 1n), k - 1n, `k^2 - 1, k=${k}`);
+    assert.equal(bigSqrt(k * k + 2n * k), k, `k^2 + 2k, k=${k}`);
+  }
+  for (const n of [2n ** 159n, (1n << 160n) - 1n]) {
+    const t = performance.now(), s = bigSqrt(n), ms = performance.now() - t;
+    assert.ok(s * s <= n && (s + 1n) * (s + 1n) > n);
+    assert.ok(ms < 200, `took ${ms} ms`);
+  }
+});
+
 test("jump choice and the distinguished-point test read the agreed bits of x; distances are signed", () => {
   assert.equal(jumpIndex(0x1234567f5n), 0x1f5);
   assert.equal(isDistinguished(0xabc_00000000_12345678n, 12), true);

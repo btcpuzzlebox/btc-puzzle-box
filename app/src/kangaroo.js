@@ -49,12 +49,16 @@ export const decompressPubkey = (hex) => {
   return [x, y];
 };
 
+// floor(sqrt(n)) by Newton's method, from a power of two above it. Not seeded from Math.sqrt: a double keeps 53 bits, so
+// on #160 that seed was off by about 10^8, and walking it back one step at a time froze the page for seconds.
 export const bigSqrt = (n) => {
   if (n < 2n) return n;
-  let x = BigInt(Math.floor(Math.sqrt(Number(n))));
-  while (x * x > n) x--;
-  while ((x + 1n) * (x + 1n) <= n) x++;
-  return x;
+  let x = 1n << BigInt((n.toString(2).length >> 1) + 1);
+  for (;;) {
+    const y = (x + n / x) >> 1n;
+    if (y >= x) return x;
+    x = y;
+  }
 };
 
 // 512 jump sizes in [1, 2*mean], pseudo-random from a fixed seed per table, so every implementation and every session

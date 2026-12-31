@@ -4,8 +4,17 @@ What changed in each release, for people who use the app. The release script (`n
 section for the version it releases as the GitHub release notes, so write it before releasing: rename *Unreleased* to
 the version number.
 
-## Unreleased
+## 5.3.0
 
+A security fix for vanity addresses (read the first entry if one search ever gave you more than one), more kinds of
+vanity address, and a found key that is never lost with its claim.
+
+- **Vanity keys found close together** (security fix): addresses that one search found within about a minute of each
+  other could have private keys close to each other, so anyone holding one of those keys and knowing another of the
+  addresses could work out its key in seconds. Now every address found gets its own fresh random starting key. This
+  affects every version up to 5.2.0. If one search gave you more than one address and you gave away or exposed one of
+  their keys, move the coins off the others. A search that found one address, and keys nobody else has seen, are not at
+  risk.
 - **Your own claim is no longer called someone else's**: after a restart, or when the app sent the claim again, it could
   say the puzzle was solved by someone else, or stay silent about a puzzle it had no claim of.
 - **"No claim was built yet"**: when the app will try again, the found key's box now says so.
@@ -19,12 +28,6 @@ the version number.
 - **Rarer cases**: saving a claim is tried again when another program holds the file for a moment (Windows); a failed
   save no longer leaves an extra unencrypted copy of the key behind; and a kangaroo key found just before a crash is
   found again at the next start.
-- **Vanity keys found close together** (security fix): addresses that one search found within about a minute of each
-  other could have private keys close to each other, so anyone holding one of those keys and knowing another of the
-  addresses could work out its key in seconds. Now every address found gets its own fresh random starting key. This
-  affects every version up to 5.2.0. If one search gave you more than one address and you gave away or exposed one of
-  their keys, move the coins off the others. A search that found one address, and keys nobody else has seen, are not at
-  risk.
 - **A found key is never deleted with its claim**: every key found for a prize puzzle now gets its own FOUND-KEY file,
   also with the WebGPU engine. A claim that a pool accepted, or that you stopped, ends only once that file is written.
   And a disk that is nearly full no longer damages a claim in progress.
@@ -38,7 +41,8 @@ the version number.
 - **The search says what it is doing**: a line under the payout address says why a search is paused, or that it stopped.
   The speed shows "—" meanwhile, and the Search tab's dot turns saffron while paused.
 - **Kangaroo puzzles**: expected work, percent done and time left now count the 1.4 × √range jumps a search needs on
-  average, so the time left is longer than before. The panel no longer overlaps the devices.
+  average, so the time left is longer than before. The panel no longer overlaps the devices. Starting #160 no longer
+  freezes the page for several seconds.
 - **Odds**: very long times are written as a power of ten, the same way on every row. The jump count for kangaroo
   puzzles was twice too high there and now agrees with the Kangaroo panel (2⁷⁰ for #140, not 2⁷¹).
 - **Payout address**: an address typed while the engine is still starting is now kept.
