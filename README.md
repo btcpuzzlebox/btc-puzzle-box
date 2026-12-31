@@ -214,6 +214,8 @@ of 2^139 keys. It needs the native engine (CUDA, Vulkan or CPU).
 - The **Kangaroo search** panel shows the expected work, the work done, the speed and the time left at that speed. It is
   honest: #140 on one laptop GPU takes tens of thousands of years.
 
+More on the [kangaroo mode page](https://btcpuzzlebox.github.io/btc-puzzle-box/kangaroo/).
+
 ## Why there is no shortcut
 
 For the puzzles whose public key is not known (#71-#120 here), every key has to be tried. The usual shortcuts fail:
@@ -226,6 +228,8 @@ For the puzzles whose public key is not known (#71-#120 here), every key has to 
 - **Patterns in solved keys.** The keys found so far look random inside their ranges. The app treats the key as
   uniform in the range.
 - **The real shortcut** needs the public key: that is the kangaroo search above, for #140-#160.
+
+The same, with the numbers for #71, on the [Puzzle 71 page](https://btcpuzzlebox.github.io/btc-puzzle-box/puzzle-71/#shortcuts).
 
 ## Your keys and data
 

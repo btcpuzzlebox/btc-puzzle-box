@@ -38,6 +38,9 @@ export const WIN_WORKERS = ["puzzlebox-cuda.exe", "puzzlebox-vulkan.exe", "puzzl
 
 const cmp = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
 
+// Every release page ends with the web page, so the release links back to it.
+export const SITE_LINE = "Web page: <https://btcpuzzlebox.github.io/btc-puzzle-box/> ([Puzzle 71](https://btcpuzzlebox.github.io/btc-puzzle-box/puzzle-71/), [kangaroo mode](https://btcpuzzlebox.github.io/btc-puzzle-box/kangaroo/), [FAQ](https://btcpuzzlebox.github.io/btc-puzzle-box/faq/))";
+
 // The notes for one version: its "## x.y.z" section of CHANGELOG.md, without the heading (null when there is none).
 export function releaseNotes(changelog, version) {
   const lines = String(changelog || "").split("\n");
@@ -123,7 +126,7 @@ async function main() {
     if (sh("dpkg-deb", ["-f", path.join(built, deb), "Version"]) !== version) throw new Error(`${deb} does not carry version ${version}`);
     writeSums({ dir: built, version, sign: !buildOnly, key: IDENTITY.email });
     const notes = releaseNotes(fs.readFileSync(path.join(wt, "CHANGELOG.md"), "utf8"), version);
-    if (notes) fs.writeFileSync(path.join(built, "RELEASE-NOTES.md"), `${notes}\n`);
+    if (notes) fs.writeFileSync(path.join(built, "RELEASE-NOTES.md"), `${notes}\n\n${SITE_LINE}\n`);
     if (!buildOnly) run("gpg", ["--verify", "SHA256SUMS.asc", "SHA256SUMS"], { cwd: built });
     run("sha256sum", ["--check", "--ignore-missing", "SHA256SUMS"], { cwd: built });
     // the files only, not the build's unpacked app folders
